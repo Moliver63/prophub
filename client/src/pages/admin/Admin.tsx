@@ -1,4 +1,4 @@
-import PtaxTicker from "../../components/PtaxTicker";
+import MarketStrip from "../../components/MarketStrip";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { trpc } from "../../lib/trpc";
@@ -12,19 +12,44 @@ import Boletador from "./Boletador";
 import Integrations from "./Integrations";
 import { CambioDesk, PartnersAdmin, Ecosystem } from "./HubAdmin";
 import Crm from "./Crm";
+import Mercado from "./Mercado";
+import Inicio from "./Inicio";
 
-const ICON: Record<string, string> = { "/admin": "nav_dash", "/admin/pipeline": "nav_pipe", "/admin/clientes": "user", "/admin/fechamentos": "nav_fech", "/admin/cambio": "cambio", "/admin/parceiros": "nav_inst", "/admin/ecossistema": "nav_eco", "/admin/boletador": "nav_bol", "/admin/indicadores": "link", "/admin/integracoes": "nav_plug", "/admin/usuarios": "consorcio", "/admin/crm": "nav_fech" };
-const NAV: [string, string, string?][] = [
-  ["/admin", "Dashboard"], ["/admin/pipeline", "Pipeline"], ["/admin/clientes", "Clientes"], ["/admin/fechamentos", "Fechamentos"],
-  ["/admin/cambio", "Câmbio (hub)"], ["/admin/parceiros", "Instituições"], ["/admin/ecossistema", "Ecossistema"], ["/admin/boletador", "Boletador"], ["/admin/crm", "Base CRM"], ["/admin/indicadores", "Indicadores"], ["/admin/integracoes", "Integrações", "master"], ["/admin/usuarios", "Equipe e acessos", "master"],
+type Item = { to: string; label: string; icon: string; master?: boolean; match?: (loc: string) => boolean };
+/** Mesma ordem e mesmos nomes das abas do CRM de origem. */
+const MAIN: Item[] = [
+  { to: "/admin", label: "Início", icon: "home_equity" },
+  { to: "/admin/crm/dashboard", label: "Dashboard Gestão", icon: "nav_dash", match: (l) => l === "/admin/crm" || l.startsWith("/admin/crm/dashboard") },
+  { to: "/admin/crm/clientes", label: "Base de Clientes", icon: "user" },
+  { to: "/admin/crm/pipeline", label: "Pipeline", icon: "nav_pipe" },
+  { to: "/admin/mercado", label: "Notícias Mercado", icon: "link" },
+  { to: "/admin/boletador", label: "Boletador", icon: "nav_bol" },
+  { to: "/admin/crm/cambio", label: "Câmbios Fechados", icon: "cambio" },
+  { to: "/admin/crm/outras", label: "Demais operações", icon: "briefcase" },
+  { to: "/admin/crm/mfo", label: "MFO Clientes", icon: "fidc" },
+  { to: "/admin/crm/financeiro", label: "Financeiro", icon: "credito" },
+  { to: "/admin/crm/parceiros", label: "Parceiros", icon: "nav_inst" },
+  { to: "/admin/crm/leads", label: "Leads", icon: "consorcio" },
+  { to: "/admin/crm/importar", label: "Base e revisão", icon: "nav_plug" },
+  { to: "/admin/usuarios", label: "Usuários", icon: "nav_lock", master: true },
+];
+/** Telas do hub financeiro, mantidas num grupo à parte. */
+const HUB: Item[] = [
+  { to: "/admin/painel", label: "Painel do hub", icon: "nav_dash" },
+  { to: "/admin/pipeline", label: "Demandas", icon: "nav_pipe", match: (l) => l === "/admin/pipeline" || l.startsWith("/admin/demanda/") },
+  { to: "/admin/clientes", label: "Clientes do hub", icon: "user" },
+  { to: "/admin/fechamentos", label: "Fechamentos", icon: "nav_fech" },
+  { to: "/admin/cambio", label: "Câmbio (hub)", icon: "cambio" },
+  { to: "/admin/parceiros", label: "Instituições", icon: "nav_inst" },
+  { to: "/admin/ecossistema", label: "Ecossistema", icon: "nav_eco" },
+  { to: "/admin/indicadores", label: "Indicadores", icon: "link" },
+  { to: "/admin/integracoes", label: "Integrações", icon: "nav_plug", master: true },
 ];
 
 export default function Admin() {
   const [loc, go] = useLocation();
   const [open, setOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem("ph_side") === "1"; } catch { return false; } });
   useEffect(() => { setOpen(false); }, [loc]);
-  useEffect(() => { try { localStorage.setItem("ph_side", collapsed ? "1" : "0"); } catch {} }, [collapsed]);
   useEffect(() => { if (!open) return; const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false); document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, [open]);
   const me = trpc.auth.me.useQuery();
   const utils = trpc.useUtils();
@@ -37,6 +62,8 @@ export default function Admin() {
   if (demandMatch) page = <DemandDetail id={Number(demandMatch[1])} />;
   else if (loc === "/admin/crm" || loc.startsWith("/admin/crm/")) page = <Crm canImport={!!me.data.canImport} />;
   else switch (loc) {
+    case "/admin/mercado": page = <Mercado />; break;
+    case "/admin/painel": page = <Dashboard />; break;
     case "/admin/pipeline": page = <Pipeline />; break;
     case "/admin/clientes": page = <Clients />; break;
     case "/admin/fechamentos": page = <Closings />; break;
@@ -47,20 +74,28 @@ export default function Admin() {
     case "/admin/indicadores": page = <Indicators master={isMaster} />; break;
     case "/admin/integracoes": page = isMaster ? <Integrations /> : null; break;
     case "/admin/usuarios": page = isMaster ? <Users /> : null; break;
-    default: page = <Dashboard />;
+    default: page = <Inicio />;
   }
+  const on = (i: Item) => (i.match ? i.match(loc) : loc === i.to);
+  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span></Link>;
   return (
-    <div className={`app ${collapsed ? "collapsed" : ""}`}>
-      <aside className={`side ${open ? "open" : ""}`}>
-        <div className="side-top">
-          <Link href="/" aria-label="Propósito Partners. Ir ao site"><Logo /><Mark /></Link>
-          <button className="side-toggle desk" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expandir menu lateral" : "Recolher menu lateral"} aria-pressed={collapsed}><Icon name="menu" size={20} /></button>
-          <button className="side-toggle mob" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="painel-nav" aria-label={open ? "Fechar menu" : "Abrir menu"}><Icon name={open ? "close" : "menu"} size={20} /></button>
-        </div>
-        <nav id="painel-nav" aria-label="Painel">{NAV.filter((n) => !n[2] || isMaster).map(([to, label]) => <Link key={to} href={to} title={label} aria-current={loc === to ? "page" : undefined} className={loc === to || (to === "/admin/pipeline" && !!demandMatch) || (to === "/admin/crm" && loc.startsWith("/admin/crm")) ? "on" : ""}><span className="ini" aria-hidden="true"><Icon name={ICON[to] ?? "nav_dash"} size={20} /></span><span className="lbl">{label}</span></Link>)}</nav>
-        <div className="who">{me.data.email}<br />{isMaster ? "Master" : "Analista"} · <Link href="/conta" style={{ color: "#d9bd86" }}>Minha conta</Link> · <button className="linkbtn small" style={{ color: "#d9bd86" }} onClick={() => logout.mutate()}>Sair</button></div>
-      </aside>
-      <div className="main" id="conteudo"><PtaxTicker variant="admin" />{page}</div>
+    <div className="adm">
+      <header className="adm-head">
+        <div className="adm-brand"><Link href="/" aria-label="Propósito Partners. Ir ao site"><Logo /></Link><h1>Plataforma Propósito Partners</h1></div>
+        <div className="adm-user"><span>{me.data.email} · {isMaster ? "Master" : "Analista"}</span><Link href="/conta" className="adm-btn">Minha conta</Link><button type="button" className="adm-btn" onClick={() => logout.mutate()}>Sair</button></div>
+      </header>
+      <div className="adm-bar"><MarketStrip /></div>
+      <div className="adm-layout">
+        <aside className="adm-side">
+          <button type="button" className="adm-menu" aria-expanded={open} aria-controls="painel-nav" onClick={() => setOpen(!open)}>Menu de abas</button>
+          <nav id="painel-nav" className={open ? "open" : ""} aria-label="Seções">
+            {MAIN.filter((i) => !i.master || isMaster).map(btn)}
+            <p className="nb-group">Hub financeiro</p>
+            {HUB.filter((i) => !i.master || isMaster).map(btn)}
+          </nav>
+        </aside>
+        <div className="main" id="conteudo">{page}</div>
+      </div>
     </div>
   );
 }
