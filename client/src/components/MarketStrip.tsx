@@ -40,8 +40,8 @@ export default function MarketStrip() {
           <a className="strip-src" href={MARKET} target="_blank" rel="noopener noreferrer">TradingView <small>· cotações com possível atraso</small></a>
           <div className="strip-win">
             <div className="strip-track">
-              <iframe className="strip-frame" title="Cotações do TradingView" src={SRC} sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" onLoad={onLoad} onError={() => setState("unavailable")} />
-              <iframe className="strip-frame" title="Cotações do TradingView (continuação)" src={SRC} sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" aria-hidden="true" tabIndex={-1} onLoad={onLoad} />
+              <iframe className="strip-frame" scrolling="no" title="Cotações do TradingView" src={SRC} sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" onLoad={onLoad} onError={() => setState("unavailable")} />
+              <iframe className="strip-frame" scrolling="no" title="Cotações do TradingView (continuação)" src={SRC} sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" aria-hidden="true" tabIndex={-1} onLoad={onLoad} />
             </div>
           </div>
           <button type="button" className="strip-btn" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Retomar cotações" : "Pausar cotações"}</button>

@@ -49,6 +49,9 @@ const HUB: Item[] = [
 export default function Admin() {
   const [loc, go] = useLocation();
   const [open, setOpen] = useState(false);
+  const inHub = HUB.some((i) => (i.match ? i.match(loc) : loc === i.to));
+  const [hubOpen, setHubOpen] = useState(inHub);
+  useEffect(() => { if (inHub) setHubOpen(true); }, [inHub]);
   useEffect(() => { setOpen(false); }, [loc]);
   useEffect(() => { if (!open) return; const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false); document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, [open]);
   const me = trpc.auth.me.useQuery();
@@ -90,8 +93,10 @@ export default function Admin() {
           <button type="button" className="adm-menu" aria-expanded={open} aria-controls="painel-nav" onClick={() => setOpen(!open)}>Menu de abas</button>
           <nav id="painel-nav" className={open ? "open" : ""} aria-label="Seções">
             {MAIN.filter((i) => !i.master || isMaster).map(btn)}
-            <p className="nb-group">Hub financeiro</p>
-            {HUB.filter((i) => !i.master || isMaster).map(btn)}
+            <details className="nb-hub" open={hubOpen} onToggle={(e) => setHubOpen(e.currentTarget.open)}>
+              <summary>Hub financeiro</summary>
+              <div className="nb-hub-list">{HUB.filter((i) => !i.master || isMaster).map(btn)}</div>
+            </details>
           </nav>
         </aside>
         <div className="main" id="conteudo">{page}</div>
