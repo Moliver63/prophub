@@ -3,6 +3,8 @@ import { useLocation } from "wouter";
 import { trpc, errMsg } from "../lib/trpc";
 import { Field } from "../components/ui";
 import { Turnstile } from "../components/Turnstile";
+import { maskDoc, maskPhone } from "../lib/mask";
+import { Button } from "../components/ui";
 
 export default function IndicatorLanding() {
   const [, go] = useLocation();
@@ -40,22 +42,22 @@ export default function IndicatorLanding() {
           <h2 className="display" style={{ fontSize: 40, marginBottom: 20 }}>Cadastre-se</h2>
           <div className="card"><h3>Seus dados de acesso</h3><div className="grid2">
             <Field label="Nome completo"><input value={f.name} onChange={set("name")} autoComplete="name" /></Field>
-            <Field label="Telefone"><input type="tel" value={f.phone} onChange={set("phone")} /></Field>
+            <Field label="Telefone"><input type="tel" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: maskPhone(e.target.value) })} autoComplete="tel" /></Field>
             <Field label="E-mail"><input type="email" value={f.email} onChange={set("email")} autoComplete="email" /></Field>
             <Field label="Senha" hint="Mínimo de 8 caracteres."><input type="password" value={f.password} onChange={set("password")} autoComplete="new-password" /></Field></div></div>
           <div className="card"><h3>Parte contratante (PARTE1)</h3><div className="grid2">
             <Field label="Razão social ou nome completo"><input value={f.legalName} onChange={set("legalName")} /></Field>
-            <Field label="CNPJ ou CPF"><input value={f.document} onChange={set("document")} /></Field>
+            <Field label="CNPJ ou CPF"><input inputMode="numeric" value={f.document} onChange={(e) => setF({ ...f, document: maskDoc(e.target.value) })} /></Field>
             <Field label="Endereço completo" className="full"><input value={f.address} onChange={set("address")} /></Field>
             <Field label="Chave PIX para recebimento" className="full" hint="O contrato prevê pagamento por PIX na chave informada aqui."><input value={f.pixKey} onChange={set("pixKey")} /></Field></div></div>
           <div className="card"><h3>Contrato</h3>
             <p className="small muted">O percentual da sua comissão é definido na aprovação e fica registrado no seu painel. O texto abaixo é o que você aceita.</p>
-            <div className="contract" tabIndex={0} aria-label="Texto do contrato">{preview.data?.text}</div>
+            <div className="contract" tabIndex={0} role="region" aria-label="Texto do contrato">{preview.data?.text}</div>
             <label className="check" style={{ marginTop: 14 }}><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /><span>Li e aceito o contrato (versão {preview.data?.version}).</span></label>
             <div style={{ marginTop: 14 }}><Field label="Digite seu nome completo para assinar"><input value={f.signerName} onChange={set("signerName")} /></Field></div></div>
           <Turnstile onToken={setToken} />
           {err && <p className="err" role="alert">{err}</p>}
-          <div style={{ marginTop: 20 }}><button className="btn primary lg" disabled={apply.isPending}>{apply.isPending ? "Enviando…" : "Aceitar e enviar cadastro"}</button></div>
+          <div className="actionbar"><Button className="primary lg" loading={apply.isPending}>{apply.isPending ? "Enviando…" : "Aceitar e enviar cadastro"}</Button></div>
         </form>
       </section>
     </>

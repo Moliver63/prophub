@@ -219,5 +219,5 @@ function Scenario({ currency, amount, direction }: { currency: string; amount: n
   );
 }
 const Band = ({ lo, mid, hi }: { lo: number; mid: number; hi: number }) => (
-  <svg viewBox="0 0 200 22" className="band" role="img" aria-label={`Faixa de ${lo.toFixed(3)} a ${hi.toFixed(3)}`}><rect x="6" y="9" width="188" height="4" rx="2" fill="#dcd9d0" /><rect x="40" y="6" width="120" height="10" rx="5" fill="#a98443" opacity=".55" /><line x1="100" x2="100" y1="3" y2="19" stroke="#000f2e" strokeWidth="2" /><title>{`mediana ${mid.toFixed(3)}`}</title></svg>
+  <svg viewBox="0 0 200 22" className="rangebar" role="img" aria-label={`Faixa de ${lo.toFixed(3)} a ${hi.toFixed(3)}`}><rect x="6" y="9" width="188" height="4" rx="2" fill="#dcd9d0" /><rect x="40" y="6" width="120" height="10" rx="5" fill="#a98443" opacity=".55" /><line x1="100" x2="100" y1="3" y2="19" stroke="#000f2e" strokeWidth="2" /><title>{`mediana ${mid.toFixed(3)}`}</title></svg>
 );

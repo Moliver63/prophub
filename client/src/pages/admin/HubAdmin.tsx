@@ -35,14 +35,14 @@ export function PartnersAdmin() {
   const set = (k: string) => (e: any) => setF({ ...f!, [k]: e.target.value });
   return (
     <div>
-      <div className="row between"><h1 className="h2">Parceiros</h1><button className="btn primary sm" onClick={() => { setErr(""); setF({ ...blank }); }}>Novo parceiro</button></div>
-      <p className="muted small">Cada parceiro entra por um de três modos: <b>parametrizado</b> (simulação com as condições cadastradas), <b>manual</b> (a equipe lança a proposta recebida) ou <b>API</b> (consulta assinada, resposta vira proposta formal). Os valores abaixo são os que você cadastrar. Nada aqui vem de fonte externa.</p>
+      <div className="row between"><h1 className="h2">Instituições financeiras</h1><button className="btn primary sm" onClick={() => { setErr(""); setF({ ...blank }); }}>Nova instituição</button></div>
+      <p className="muted small">Cada instituição entra por um de três modos: <b>parametrizado</b> (simulação com as condições cadastradas), <b>manual</b> (a equipe lança a proposta recebida) ou <b>API</b> (consulta assinada, resposta vira proposta formal). Os valores abaixo são os que você cadastrar. Nada aqui vem de fonte externa.</p>
       <div className="tablewrap"><table><thead><tr><th>Parceiro</th><th>Tipo</th><th>Modo</th><th>Spread</th><th>Prazo</th><th>Status</th><th></th></tr></thead><tbody>
         {(q.data ?? []).map((p) => { const c = (p.config.cambio ?? {}) as any; return <tr key={p.id}><td><b>{p.name}</b>{p.demo && <span className="pill warn" style={{ marginLeft: 8 }}>demonstração</span>}</td><td>{p.kind.replace("_", " ")}</td><td>{p.connectorMode}</td><td>{c.spreadPct ?? "—"}%</td><td>D+{c.settlementDays ?? "—"}</td><td><span className={`pill ${p.active ? "ok" : ""}`}>{p.active ? "Ativo" : "Inativo"}</span></td><td><button className="linkbtn" onClick={() => edit(p)}>Editar</button></td></tr>; })}
       </tbody></table></div>
       {f && (
         <form className="card" style={{ marginTop: 20 }} onSubmit={(e) => { e.preventDefault(); setErr(""); save.mutate({ id: f.id, name: f.name, kind: f.kind, connectorMode: f.connectorMode, active: f.active, cambio: { spreadPct: n(f.spreadPct), feeBrl: n(f.feeBrl), feeForeign: n(f.feeForeign), iofPct: n(f.iofPct), irPct: Number(f.irPct) as 0 | 15 | 25, settlementDays: Number(f.settlementDays), validityMinutes: Number(f.validityMinutes), cutoff: f.cutoff || undefined }, httpUrl: f.httpUrl || undefined, httpSecret: f.httpSecret || undefined }); }}>
-          <h3>{f.id ? "Editar parceiro" : "Novo parceiro"}</h3>
+          <h3>{f.id ? "Editar instituição" : "Nova instituição"}</h3>
           <div className="grid3">
             <Field label="Nome"><input value={f.name} onChange={set("name")} /></Field>
             <Field label="Tipo"><select value={f.kind} onChange={set("kind")}><option value="corretora_cambio">Corretora de câmbio</option><option value="banco">Banco</option></select></Field>

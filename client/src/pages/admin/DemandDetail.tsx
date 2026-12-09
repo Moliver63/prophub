@@ -37,7 +37,7 @@ export default function DemandDetail({ id }: { id: number }) {
       <div className="card"><div className="row between"><h3 style={{ margin: 0 }}>Resumo da triagem</h3><button className="btn sm" disabled={tri.isPending} onClick={() => tri.mutate({ id })}>{tri.isPending ? "Gerando…" : d.aiSummary ? "Atualizar resumo" : "Gerar resumo"}</button></div>
         <p style={{ margin: "10px 0 0", whiteSpace: "pre-wrap" }} className={d.aiSummary ? "" : "muted"}>{d.aiSummary ?? "Gera um resumo a partir dos dados da demanda e do que falta. A IA só usa o que está cadastrado."}</p>
         {tri.error && <p className="err">{errMsg(tri.error)}</p>}</div>
-      <div className="tabs" style={{ marginTop: 20 }}>{(["docs", "dados", "interno"] as const).map((k) => <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{{ docs: "Conferência de documentos", dados: "Dados informados", interno: "Controle interno" }[k]}</button>)}</div>
+      <div className="tabs" role="tablist" style={{ marginTop: 20 }}>{(["docs", "dados", "interno"] as const).map((k) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{{ docs: "Conferência de documentos", dados: "Dados informados", interno: "Controle interno" }[k]}</button>)}</div>
 
       {tab === "docs" && <div className="card">{groups.map(([g, items]) => <div key={g} style={{ marginBottom: 18 }}><p className="eyebrow" style={{ margin: "0 0 4px" }}>{g}</p>
         {items.map((x: any) => <div className="doc" key={x.id}><div><div className="t">{x.label}{x.required ? "" : " · opcional"}</div>

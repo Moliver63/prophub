@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { trpc } from "../../lib/trpc";
-import { Logo } from "../../components/ui";
+import { Logo, Mark } from "../../components/ui";
+import { Icon } from "../../components/icons";
 import Dashboard from "./Dashboard";
 import Pipeline from "./Pipeline";
 import DemandDetail from "./DemandDetail";
@@ -9,13 +11,19 @@ import Boletador from "./Boletador";
 import Integrations from "./Integrations";
 import { CambioDesk, PartnersAdmin, Ecosystem } from "./HubAdmin";
 
+const ICON: Record<string, string> = { "/admin": "nav_dash", "/admin/pipeline": "nav_pipe", "/admin/clientes": "user", "/admin/fechamentos": "nav_fech", "/admin/cambio": "cambio", "/admin/parceiros": "nav_inst", "/admin/ecossistema": "nav_eco", "/admin/boletador": "nav_bol", "/admin/indicadores": "link", "/admin/integracoes": "nav_plug", "/admin/usuarios": "consorcio" };
 const NAV: [string, string, string?][] = [
   ["/admin", "Dashboard"], ["/admin/pipeline", "Pipeline"], ["/admin/clientes", "Clientes"], ["/admin/fechamentos", "Fechamentos"],
-  ["/admin/cambio", "Câmbio (hub)"], ["/admin/parceiros", "Parceiros"], ["/admin/ecossistema", "Ecossistema"], ["/admin/boletador", "Boletador"], ["/admin/indicadores", "Indicadores"], ["/admin/integracoes", "Integrações", "master"], ["/admin/usuarios", "Usuários", "master"],
+  ["/admin/cambio", "Câmbio (hub)"], ["/admin/parceiros", "Instituições"], ["/admin/ecossistema", "Ecossistema"], ["/admin/boletador", "Boletador"], ["/admin/indicadores", "Indicadores"], ["/admin/integracoes", "Integrações", "master"], ["/admin/usuarios", "Usuários", "master"],
 ];
 
 export default function Admin() {
   const [loc, go] = useLocation();
+  const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem("ph_side") === "1"; } catch { return false; } });
+  useEffect(() => { setOpen(false); }, [loc]);
+  useEffect(() => { try { localStorage.setItem("ph_side", collapsed ? "1" : "0"); } catch {} }, [collapsed]);
+  useEffect(() => { if (!open) return; const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false); document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, [open]);
   const me = trpc.auth.me.useQuery();
   const utils = trpc.useUtils();
   const logout = trpc.auth.logout.useMutation({ onSuccess: async () => { await utils.auth.me.invalidate(); go("/entrar"); } });
@@ -39,13 +47,17 @@ export default function Admin() {
     default: page = <Dashboard />;
   }
   return (
-    <div className="app">
-      <aside className="side">
-        <Link href="/"><Logo /></Link>
-        <nav aria-label="Painel">{NAV.filter((n) => !n[2] || isMaster).map(([to, label]) => <Link key={to} href={to} className={loc === to || (to === "/admin/pipeline" && !!demandMatch) ? "on" : ""}>{label}</Link>)}</nav>
-        <div className="who">{me.data.email}<br />{isMaster ? "Master" : "Analista"} · <button className="linkbtn" style={{ color: "#d9bd86" }} onClick={() => logout.mutate()}>Sair</button></div>
+    <div className={`app ${collapsed ? "collapsed" : ""}`}>
+      <aside className={`side ${open ? "open" : ""}`}>
+        <div className="side-top">
+          <Link href="/" aria-label="Propósito Partners. Ir ao site"><Logo /><Mark /></Link>
+          <button className="side-toggle desk" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expandir menu lateral" : "Recolher menu lateral"} aria-pressed={collapsed}><Icon name="menu" size={20} /></button>
+          <button className="side-toggle mob" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="painel-nav" aria-label={open ? "Fechar menu" : "Abrir menu"}><Icon name={open ? "close" : "menu"} size={20} /></button>
+        </div>
+        <nav id="painel-nav" aria-label="Painel">{NAV.filter((n) => !n[2] || isMaster).map(([to, label]) => <Link key={to} href={to} title={label} aria-current={loc === to ? "page" : undefined} className={loc === to || (to === "/admin/pipeline" && !!demandMatch) ? "on" : ""}><span className="ini" aria-hidden="true"><Icon name={ICON[to] ?? "nav_dash"} size={20} /></span><span className="lbl">{label}</span></Link>)}</nav>
+        <div className="who">{me.data.email}<br />{isMaster ? "Master" : "Analista"} · <button className="linkbtn small" style={{ color: "#d9bd86" }} onClick={() => logout.mutate()}>Sair</button></div>
       </aside>
-      <div className="main">{page}</div>
+      <div className="main" id="conteudo">{page}</div>
     </div>
   );
 }

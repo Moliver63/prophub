@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { trpc, errMsg } from "../lib/trpc";
-import { Field, DynamicField } from "../components/ui";
+import { Field, DynamicField, Button } from "../components/ui";
+import { maskPhone } from "../lib/mask";
 import { Turnstile } from "../components/Turnstile";
 import { SERVICES, SERVICE_BY_KEY, KYC_PJ_SECTIONS, FIDC_FIELDS, buildChecklist, extraFieldsFor, needsFidc, needsKycPj, type Profile, type ServiceKey } from "@shared/catalog";
 
@@ -76,12 +77,12 @@ export default function DemandWizard() {
     <div className="narrow" style={{ padding: "48px 0 0" }}>
       <span className="eyebrow">Nova demanda</span>
       <h1 className="page-title" style={{ margin: "10px 0 28px" }}>Conte o que você precisa.</h1>
-      <ol className="wiz-steps">{steps.map((s, i) => <li key={s} className={i === step ? "on" : i < step ? "done" : ""}>{i + 1}. {s}</li>)}</ol>
+      <ol className="wiz-steps">{steps.map((s, i) => <li key={s} aria-current={i === step ? "step" : undefined} className={i === step ? "on" : i < step ? "done" : ""}>{i + 1}. {s}</li>)}</ol>
 
       {name === "Perfil e serviços" && (
         <div className="stack">
           <div><p className="lab" style={{ marginBottom: 8 }}>Você é</p>
-            <div className="seg" role="radiogroup"><button type="button" className={profile === "PJ" ? "on" : ""} onClick={() => setProfile("PJ")}>Pessoa jurídica</button><button type="button" className={profile === "PF" ? "on" : ""} onClick={() => setProfile("PF")}>Pessoa física</button></div></div>
+            <div className="seg" role="radiogroup" aria-label="Tipo de perfil"><button type="button" role="radio" aria-checked={profile === "PJ"} className={profile === "PJ" ? "on" : ""} onClick={() => setProfile("PJ")}>Pessoa jurídica</button><button type="button" role="radio" aria-checked={profile === "PF"} className={profile === "PF" ? "on" : ""} onClick={() => setProfile("PF")}>Pessoa física</button></div></div>
           <div><p className="lab" style={{ marginBottom: 8 }}>O que você precisa? Marque quantas quiser.</p>
             <div className="grid2">{available.map((s) => (
               <label key={s.key} className={`check ${services.includes(s.key) ? "on" : ""}`}>
@@ -117,7 +118,7 @@ export default function DemandWizard() {
           <Field label="Nome completo *"><input value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} autoComplete="name" /></Field>
           <Field label="Cargo ou função"><input value={c.role} onChange={(e) => setC({ ...c, role: e.target.value })} /></Field>
           <Field label="E-mail *"><input type="email" value={c.email} onChange={(e) => setC({ ...c, email: e.target.value })} autoComplete="email" /></Field>
-          <Field label="Telefone ou WhatsApp"><input type="tel" value={c.phone} onChange={(e) => setC({ ...c, phone: e.target.value })} autoComplete="tel" /></Field>
+          <Field label="Telefone ou WhatsApp"><input type="tel" inputMode="tel" value={c.phone} onChange={(e) => setC({ ...c, phone: maskPhone(e.target.value) })} autoComplete="tel" /></Field>
           <Field label={profile === "PJ" ? "Razão social" : "Nome do titular, se diferente"} className="full"><input value={c.who} onChange={(e) => setC({ ...c, who: e.target.value })} /></Field>
         </div></div>
       )}
@@ -135,9 +136,9 @@ export default function DemandWizard() {
       )}
 
       {error && <p className="err" role="alert">{error}</p>}
-      <div className="row between" style={{ marginTop: 28 }}>
-        <button className="btn" disabled={step === 0} onClick={() => { setStep(step - 1); setError(""); }}>Voltar</button>
-        {step < last ? <button className="btn primary" onClick={next}>Continuar</button> : <button className="btn primary lg" disabled={create.isPending} onClick={submit}>{create.isPending ? "Enviando…" : "Enviar demanda"}</button>}
+      <div className="actionbar">
+        <button className="btn" disabled={step === 0} onClick={() => { setStep(step - 1); setError(""); window.scrollTo({ top: 0 }); }}>Voltar</button>
+        {step < last ? <button className="btn primary" onClick={next}>Continuar</button> : <Button className="primary lg" loading={create.isPending} onClick={submit}>{create.isPending ? "Enviando…" : "Enviar demanda"}</Button>}
       </div>
     </div>
   );

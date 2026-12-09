@@ -25,3 +25,11 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Ranking por preferências com motivos (`shared/fx.ts`), cenários por volatilidade histórica (`shared/forecast.ts`, recusa série < 30 pontos), alertas de custo-alvo (avaliador a cada 5 min), outbox com retentativa (30 s).
 - Rotas: /hub, /hub/cambio/nova, /hub/consulta/:id, /hub/alertas; admin: /admin/cambio, /admin/parceiros, /admin/ecossistema. Papel novo: assessor.
 - Pendente: home equity e financiamento (mesmo fluxo), seguros, planejamento (Open Finance/ERP), WhatsApp com modelo aprovado, conector de CRM nativo, revisão jurídica de IOF/IR parametrizados.
+
+## Sessão 3 (09/12/2026): auditoria de UI/UX (branch ui-ux-refinement)
+- Achados críticos: logo sem altura no login (1000 px, estourava a tela), classe `.band` do hub quebrava a faixa de indicadores da home, KPIs do painel com overflow horizontal em 14 larguras, favicon cortado, wordmark do logo ilegível a 38 px.
+- Logo: arquivos recortados sem margem e reduzidos (480x216, proporção original), símbolo quadrado (`mark-*.png`), favicons e ícones do manifest novos. Cabeçalho 52 px (desktop) / 44 px (celular) com rótulo "Hub Financeiro" ao lado da marca Propósito Partners.
+- Design system: tokens em `:root` (cores, espaços 4/8, `--brass-ink` para texto de acento em fundo claro), botões em 4 níveis (primário, secundário, `.ghost`, `.danger`), `Button` com loading e bloqueio de clique duplo, `Skeleton`, `Icon`, máscaras (`client/src/lib/mask.ts`), foco visível, skip link, reduced-motion.
+- Navegação: Soluções, Parceiros, Indicadores, Acompanhar demanda; menu móvel fecha com Esc, toque fora e seleção. Painel com menu lateral recolhível (ícones) e menu móvel. "Parceiros" financeiros passaram a ser "Instituições" na interface (rota mantida).
+- Home: nova proposta de valor, seção de três perfis (cliente, parceiro profissional, indicador). White label aparece como "em avaliação", sem simular funcionalidade.
+- Pendências: páginas de Privacidade e Termos de uso não existem (rodapé não linka); contato institucional não cadastrado; cadastro de parceiro profissional e white label seguem sem implementação; cabeçalhos de cache dos estáticos no servidor.
