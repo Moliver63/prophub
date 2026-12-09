@@ -9,6 +9,7 @@ import Login from "./pages/Login";
 import Portal from "./pages/Portal";
 import Account from "./pages/Account";
 import Invite from "./pages/Invite";
+import PtaxPanel from "./components/PtaxPanel";
 import HubHome from "./pages/hub/HubHome";
 import FxNew from "./pages/hub/FxNew";
 import Inquiry from "./pages/hub/Inquiry";
@@ -34,7 +35,7 @@ function Analytics() {
 export default function App() {
   return (
     <>
-      <ScrollTop /><Analytics />
+      <ScrollTop /><Analytics /><PtaxPanel />
       <Switch>
         <Route path="/entrar" component={Login} />
         <Route path="/convite/:token">{(p) => <Invite token={p.token} />}</Route>
