@@ -24,7 +24,7 @@ async function bootstrap() {
   const [anyMaster] = await db.select({ id: users.id }).from(users).where(eq(users.role, "master")).limit(1);
   if (!anyMaster) {
     const pw = env.masterPassword || crypto.randomBytes(9).toString("base64url");
-    await db.insert(users).values({ email: env.masterEmail.toLowerCase(), name: "Master", role: "master", passwordHash: hashPassword(pw) });
+    await db.insert(users).values({ email: env.masterEmail.toLowerCase(), username: "admin", name: "Master", role: "master", passwordHash: hashPassword(pw) });
     console.log(env.masterPassword ? `[bootstrap] Master criado: ${env.masterEmail}` : `[bootstrap] Master criado: ${env.masterEmail} | senha temporária: ${pw}`);
   }
   if (process.env.SEED_DEMO === "1") { const m = await import("./seed"); await m.seedDemo(); await m.seedHubDemo(); }

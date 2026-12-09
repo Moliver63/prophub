@@ -3,6 +3,8 @@ import { pgTable, serial, text, timestamp, integer, jsonb, numeric, boolean, ind
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
   email: text("email").notNull(),
+  /** Alternativa ao e-mail no login. Minúsculas, único, opcional. */
+  username: text("username"),
   name: text("name").notNull(),
   passwordHash: text("password_hash").notNull(),
   /** master | analista | cliente | indicador */
@@ -15,7 +17,7 @@ export const users = pgTable("users", {
   approved: boolean("approved").notNull().default(true),
   approvedAt: timestamp("approved_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-}, (t) => ({ emailIdx: uniqueIndex("users_email_idx").on(t.email) }));
+}, (t) => ({ emailIdx: uniqueIndex("users_email_idx").on(t.email), usernameIdx: uniqueIndex("users_username_idx").on(t.username) }));
 
 /** Identidades externas (Google). Só identifica a pessoa; papel e permissões ficam em users.role e nas regras do Hub. */
 export const authIdentities = pgTable("auth_identities", {

@@ -76,3 +76,100 @@ export async function getHistory(symbol: string, days = 150): Promise<{ closes: 
     histCache.set(symbol, out); return out;
   } catch { return { closes: [], last: null }; }
 }
+
+/* ---------- Painel PTAX: série por período, boletins do dia e consulta por data ---------- */
+import { delta, periodStats, pickOnOrBefore, isIsoDate, MIN_DATE, type PtaxDay } from "../../../shared/ptaxstats";
+
+export interface Bulletin { time: string; label: string; buy: number; sell: number }
+export interface DayRow extends PtaxDay { bulletins: Bulletin[] }
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const bcbDate = (isoDate: string) => `${isoDate.slice(5, 7)}-${isoDate.slice(8, 10)}-${isoDate.slice(0, 4)}`;
+
+/** Série sintética e determinística, só para desenvolvimento e testes (FX_REF_OVERRIDE definido). */
+function devSeries(symbol: string, start: string, end: string): DayRow[] | null {
+  const raw = process.env.FX_REF_OVERRIDE; if (!raw) return null;
+  const hit = raw.split(",").map((x) => x.split("=")).find(([k]) => k.trim() === symbol);
+  const base = hit ? Number(hit[1]) : NaN; if (!Number.isFinite(base)) return null;
+  const rows: DayRow[] = [];
+  const t0 = new Date(start + "T12:00:00Z").getTime(), t1 = new Date(end + "T12:00:00Z").getTime();
+  for (let t = t0; t <= t1; t += 86400000) {
+    const d = new Date(t); if ([0, 6].includes(d.getUTCDay())) continue;
+    const k = Math.floor(t / 86400000);
+    const wave = Math.sin(k / 6) * 0.09 + Math.sin(k / 2.3) * 0.035 + Math.cos(k / 17) * 0.12;
+    const close = base * (1 + wave / 5.4);
+    const labels = ["Abertura", "Intermediário", "Intermediário", "Intermediário", "Fechamento"], hours = ["10:09", "11:06", "12:07", "13:06", "13:09"];
+    const bulletins = labels.map((label, i) => { const v = close * (1 + (Math.sin(k + i * 1.7) * 0.0025) * (4 - i) / 4); return { time: hours[i], label, buy: +(v * 0.9993).toFixed(4), sell: +v.toFixed(4) }; });
+    const last = bulletins[4]; rows.push({ date: iso(d), buy: last.buy, sell: last.sell, bulletins });
+  }
+  return rows;
+}
+
+const periodCache = new Map<string, { at: number; rows: DayRow[] }>();
+async function fetchPeriod(symbol: string, start: string, end: string): Promise<DayRow[]> {
+  const dev = devSeries(symbol, start, end); if (dev) return dev;
+  const key = `${symbol}|${start}|${end}`;
+  const c = periodCache.get(key);
+  if (c && Date.now() - c.at < 15 * 60 * 1000) return c.rows;
+  const a = bcbDate(start), b = bcbDate(end);
+  const url = symbol === "USD"
+    ? `${BASE}/CotacaoDolarPeriodo(dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)?@dataInicial='${a}'&@dataFinalCotacao='${b}'&$format=json&$top=5000`
+    : `${BASE}/CotacaoMoedaPeriodo(moeda=@moeda,dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)?@moeda='${symbol}'&@dataInicial='${a}'&@dataFinalCotacao='${b}'&$format=json&$top=5000`;
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error("bcb");
+    const j = (await r.json()) as { value?: { cotacaoCompra: number; cotacaoVenda: number; dataHoraCotacao: string; tipoBoletim?: string }[] };
+    const byDay = new Map<string, Bulletin[]>();
+    for (const x of j.value ?? []) {
+      const d = x.dataHoraCotacao.slice(0, 10);
+      const list = byDay.get(d) ?? []; list.push({ time: x.dataHoraCotacao.slice(11, 16), label: x.tipoBoletim ?? "Boletim", buy: x.cotacaoCompra, sell: x.cotacaoVenda }); byDay.set(d, list);
+    }
+    const rows: DayRow[] = [...byDay.entries()].sort(([x], [y]) => x.localeCompare(y)).map(([date, bulletins]) => {
+      bulletins.sort((p, q) => p.time.localeCompare(q.time));
+      const close = bulletins.find((x) => x.label.startsWith("Fechamento")) ?? bulletins[bulletins.length - 1];
+      return { date, buy: close.buy, sell: close.sell, bulletins };
+    });
+    periodCache.set(key, { at: Date.now(), rows });
+    return rows;
+  } catch {
+    if (c) return c.rows; // BCB fora do ar: mostra a última leitura conhecida
+    throw new Error("PTAX indisponível");
+  }
+}
+
+const SOURCE = () => (process.env.FX_REF_OVERRIDE ? "REFERÊNCIA MANUAL (desenvolvimento)" : "BCB PTAX");
+
+/** Dados do painel: série do período, último dia com boletins, variação do dia e do período. */
+export async function getPanel(symbol: string, days: number) {
+  const end = new Date(), start = new Date(Date.now() - (days + 6) * 86400000);
+  try {
+    const all = await fetchPeriod(symbol, iso(start), iso(end));
+    if (all.length === 0) return { available: false as const, symbol, source: SOURCE() };
+    const cut = iso(new Date(Date.now() - days * 86400000));
+    const rows = all.filter((r) => r.date >= cut); const series = rows.length >= 2 ? rows : all.slice(-2);
+    const last = all[all.length - 1], prev = all.length > 1 ? all[all.length - 2] : null;
+    return {
+      available: true as const, symbol, source: SOURCE(), refDate: last.date,
+      series: series.map(({ date, buy, sell }) => ({ date, buy, sell })),
+      last: { date: last.date, buy: last.buy, sell: last.sell, bulletins: last.bulletins },
+      prev: prev ? { date: prev.date, sell: prev.sell } : null,
+      day: delta(prev?.sell, last.sell),
+      period: { change: delta(series[0].sell, last.sell), stats: periodStats(series.map(({ date, buy, sell }) => ({ date, buy, sell }))) },
+    };
+  } catch { return { available: false as const, symbol, source: "indisponível" }; }
+}
+
+/** Consulta por data. Fim de semana e feriado retornam o pregão anterior, avisando. */
+export async function getOnDate(symbol: string, date: string) {
+  if (!isIsoDate(date)) return { ok: false as const, error: "Data inválida." };
+  const today = iso(new Date());
+  if (date > today) return { ok: false as const, error: "A PTAX de uma data futura ainda não existe." };
+  if (date < MIN_DATE) return { ok: false as const, error: "Consulta disponível a partir de 03/01/2000." };
+  const start = iso(new Date(new Date(date + "T12:00:00Z").getTime() - 10 * 86400000));
+  try {
+    const rows = await fetchPeriod(symbol, start, date);
+    const hit = pickOnOrBefore(rows, date);
+    if (!hit) return { ok: false as const, error: "Sem cotação encontrada nesse período." };
+    const full = rows.find((r) => r.date === hit.row.date)!;
+    return { ok: true as const, symbol, requested: date, date: hit.row.date, exact: hit.exact, buy: hit.row.buy, sell: hit.row.sell, bulletins: full.bulletins, prevDate: hit.prev?.date ?? null, day: delta(hit.prev?.sell, hit.row.sell), source: SOURCE() };
+  } catch { return { ok: false as const, error: "O Banco Central não respondeu agora. Tente de novo em instantes." }; }
+}
