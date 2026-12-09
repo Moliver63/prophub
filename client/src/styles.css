@@ -316,7 +316,10 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space:
 .login .back { display: flex; justify-content: center; margin-bottom: var(--s5); }
 .code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; background: #f0ede4; padding: 2px 6px; border-radius: 4px; word-break: break-all; }
 .toast { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); right: 20px; max-width: calc(100vw - 40px); background: var(--navy-900); color: #fff; padding: 12px 18px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,10,31,.3); z-index: 99; font-size: 14px; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } .skel { animation: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } .skel { animation: none; }
+  /* Faixas de cotação seguem em movimento (pedido do cliente); o botão Pausar cotações atende quem precisa parar. */
+  .strip-row[data-state="ready"] .strip-track { animation-duration: 38s !important; animation-iteration-count: infinite !important; }
+  .mq-track { animation-duration: var(--mq-dur, 40s) !important; animation-iteration-count: infinite !important; } }
 
 /* ===== Hub financeiro ===== */
 .hub .eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--brass-ink); font-weight: 700; }
@@ -486,9 +489,6 @@ fieldset.chk { border: 0; padding: 0; margin: 0; display: flex; flex-direction: 
 .mq-state { padding: 8px 0; color: #9fb0cc; }
 .mq.admin { margin: 0 0 var(--s5); padding: 0 12px; border-radius: 12px; background: var(--navy-900); box-shadow: 0 1px 0 rgba(255,255,255,.06) inset; }
 @media (max-width: 760px) { .mq-tag { display: none; } }
-@media (prefers-reduced-motion: reduce) {
-  .mq-track { animation: none; width: auto; } .mq-set:not(:first-child) { display: none; } .mq-viewport { overflow-x: auto; scrollbar-width: none; } .mq-pause { display: none; }
-}
 
 /* ===== Rodapé legal, documentos e aviso de cookies ===== */
 .footer .linkfoot { display: block; background: none; border: 0; padding: 6px 0; font: inherit; color: #c8d3e8; text-align: left; cursor: pointer; }
@@ -652,7 +652,6 @@ fieldset.chk { border: 0; padding: 0; margin: 0; display: flex; flex-direction: 
 .strip-ptax .mq { margin: 0; background: transparent; box-shadow: none; padding: 0; }
 @keyframes strip-roll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 @media (max-width: 700px) { .strip-row { flex-wrap: wrap; gap: 4px 10px; min-height: 0; padding-block: 6px; } .strip-src small { display: none; } .strip-win { flex-basis: 100%; order: 3; } .strip-frame { height: 72px; } }
-@media (prefers-reduced-motion: reduce) { .strip-row[data-state="ready"] .strip-track { animation: none; } .strip-win { overflow: auto; } }
 @media print { .adm-bar, .adm-side { display: none; } }
 
 /* Início e notícias */

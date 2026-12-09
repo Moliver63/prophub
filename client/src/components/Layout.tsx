@@ -2,15 +2,15 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { trpc } from "../lib/trpc";
 import { Logo } from "./ui";
-import PtaxTicker from "./PtaxTicker";
+import MarketStrip from "./MarketStrip";
 import { Icon } from "./icons";
 import { SERVICES } from "@shared/catalog";
 import { LEGAL_PATHS, COPYRIGHT_YEAR, CREATOR } from "@shared/legal";
 import { PROPOSITO_ENTITIES, PROPOSITO_ADDRESS } from "@shared/contract";
 
-/** Faixa de cotações no topo, em rolagem. A PTAX é referência oficial do BC, não cotação comercial executável. */
+/** Faixa de cotações do TradingView no topo, em movimento. Se o serviço não responder, mostra a PTAX do BC (referência oficial, não cotação comercial executável). */
 function Ticker() {
-  return <div className="topbar"><div className="wrap"><PtaxTicker /></div></div>;
+  return <div className="topbar"><MarketStrip /></div>;
 }
 
 const NAV: { to: string; label: string; hash?: string }[] = [
