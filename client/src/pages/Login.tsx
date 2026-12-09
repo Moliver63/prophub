@@ -31,7 +31,7 @@ export default function Login() {
         const r = await confirm.mutateAsync({ password: f.password });
         await utils.auth.me.invalidate(); return go(r.home);
       }
-      const r = mode === "in" ? await login.mutateAsync({ email: f.email, password: f.password }) : await reg.mutateAsync(f);
+      const r = mode === "in" ? await login.mutateAsync({ identifier: f.email, password: f.password }) : await reg.mutateAsync(f);
       await utils.auth.me.invalidate();
       go(dest(r.role));
     } catch (e) { setErr(errMsg(e)); }
@@ -101,7 +101,7 @@ export default function Login() {
             </>)}
             <div className="stack">
               {mode === "up" && <Field label="Nome completo"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="name" /></Field>}
-              <Field label="E-mail"><input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
+              <Field label={mode === "in" ? "E-mail ou usuário" : "E-mail"}><input type={mode === "in" ? "text" : "email"} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete={mode === "in" ? "username" : "email"} autoCapitalize="none" spellCheck={false} /></Field>
               <Field label="Senha" hint={mode === "up" ? "Mínimo de 8 caracteres." : undefined}><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete={mode === "in" ? "current-password" : "new-password"} /></Field>
             </div>
             {err && <p className="err" role="alert">{err}</p>}

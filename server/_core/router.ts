@@ -7,6 +7,7 @@ import { env } from "../env";
 import { users, authIdentities, staffInvites, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog } from "../schema";
 import { router, publicProcedure, authed, authedAny, staffProcedure, masterProcedure, audit } from "./trpc";
 import { hashPassword, verifyPassword, signSession, setSession, COOKIE } from "./auth";
+import { normalizeUsername, usernameError } from "../../shared/username";
 import { INVITE_DAYS, STAFF_ROLES, canChangeRole, inviteState, ROLE_LABEL } from "../../shared/staff";
 import { googleEnabled, readPending, clearPending, linkIdentity, tooManyTries, resetTries, homeFor } from "./google";
 import { ensureChecklistRows, demandReadiness, newProtocol, newIndicatorCode, registerClosing, stageCounts } from "./services";
@@ -25,10 +26,13 @@ const rec = z.record(z.string(), z.record(z.string(), z.string().max(4000)));
 const flat = z.record(z.string(), z.string().max(4000));
 
 const authRouter = router({
-  me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, role: ctx.user.role, approved: ctx.user.approved } : null),
-  login: publicProcedure.input(z.object({ email: str(160).email(), password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
-    const [u] = await db.select().from(users).where(eq(users.email, input.email.toLowerCase())).limit(1);
-    if (!u || !u.active || !verifyPassword(input.password, u.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "E-mail ou senha incorretos." });
+  me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, username: ctx.user.username, role: ctx.user.role, approved: ctx.user.approved } : null),
+  /** Entra com e-mail ou nome de usuário. A mesma mensagem para qualquer erro, para não revelar quais contas existem. */
+  login: publicProcedure.input(z.object({ identifier: str(160).optional(), email: str(160).optional(), password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
+    const id = (input.identifier ?? input.email ?? "").trim().toLowerCase();
+    if (!id) throw new TRPCError({ code: "BAD_REQUEST", message: "Informe o e-mail ou o usuário." });
+    const [u] = await db.select().from(users).where(id.includes("@") ? eq(users.email, id) : eq(users.username, id)).limit(1);
+    if (!u || !u.active || !verifyPassword(input.password, u.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "E-mail/usuário ou senha incorretos." });
     setSession(ctx.res, signSession(u.id, u.role));
     return { role: u.role, name: u.name };
   }),
@@ -134,6 +138,16 @@ const authRouter = router({
     resetTries(`email:${ctx.user.id}`);
     await audit(email, "user.email.change", "user", ctx.user.id, { from: ctx.user.email, to: email });
     return { email };
+  }),
+  setUsername: authedAny.input(z.object({ username: str(40) })).mutation(async ({ input, ctx }) => {
+    const bad = usernameError(input.username);
+    if (bad) throw new TRPCError({ code: "BAD_REQUEST", message: bad });
+    const username = normalizeUsername(input.username);
+    const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.username, username)).limit(1);
+    if (dup && dup.id !== ctx.user.id) throw new TRPCError({ code: "CONFLICT", message: "Esse usuário já está em uso." });
+    await db.update(users).set({ username }).where(eq(users.id, ctx.user.id));
+    await audit(ctx.user.email, "user.username.set", "user", ctx.user.id, { username });
+    return { username };
   }),
   changePassword: authedAny.input(z.object({ current: z.string().min(1).max(200), password: z.string().min(10).max(200) })).mutation(async ({ input, ctx }) => {
     if (!ctx.user.passwordSet) throw new TRPCError({ code: "BAD_REQUEST", message: "Use Criar senha." });

@@ -14,6 +14,8 @@ export default function Account() {
   const ids = trpc.auth.identities.useQuery(undefined, { enabled: !!me.data });
   const unlink = trpc.auth.unlinkGoogle.useMutation();
   const setPw = trpc.auth.setPassword.useMutation();
+  const setUser = trpc.auth.setUsername.useMutation();
+  const [un, setUn] = useState("");
   const chEmail = trpc.auth.changeEmail.useMutation();
   const chPw = trpc.auth.changePassword.useMutation();
   const [em, setEm] = useState({ email: "", password: "" });
@@ -33,6 +35,7 @@ export default function Account() {
 
   const isStaff = ["master", "analista", "assessor"].includes(me.data.role);
   const doEmail = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { const r = await chEmail.mutateAsync(em); setEm({ email: "", password: "" }); setOk(`E-mail de login alterado para ${r.email}.`); await utils.auth.me.invalidate(); } catch (x) { setErr(errMsg(x)); } };
+  const doUser = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { const r = await setUser.mutateAsync({ username: un }); setUn(""); setOk(`Usuário definido: ${r.username}. Agora você entra com ele ou com o e-mail.`); await utils.auth.me.invalidate(); } catch (x) { setErr(errMsg(x)); } };
   const doChPw = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { await chPw.mutateAsync(cp); setCp({ current: "", password: "" }); setOk("Senha alterada."); } catch (x) { setErr(errMsg(x)); } };
 
   return (
@@ -41,7 +44,7 @@ export default function Account() {
       <h1 className="page-title" style={{ margin: "10px 0 24px" }}>{me.data.name}</h1>
       <div className="card">
         <h3>Acesso</h3>
-        <p style={{ margin: 0 }}><b>{me.data.email}</b></p>
+        <p style={{ margin: 0 }}><b>{me.data.email}</b>{me.data.username && <span className="muted"> · usuário {me.data.username}</span>}</p>
         <p className="muted small" style={{ margin: "4px 0 0" }}>Perfil: {ROLE[me.data.role] ?? me.data.role}. O perfil e as permissões são definidos pelo Hub e não mudam ao vincular o Google.</p>
       </div>
       {err && <p className="err" role="alert">{err}</p>}
@@ -68,6 +71,12 @@ export default function Account() {
           <Button className="primary" style={{ marginTop: 14 }} loading={setPw.isPending}>Salvar senha</Button>
         </form>
       )}
+      <form className="card" onSubmit={doUser}>
+        <h3>Nome de usuário</h3>
+        <p className="muted small">Uma segunda forma de entrar, junto com o e-mail. {me.data.username ? <>Seu usuário atual é <b>{me.data.username}</b>.</> : "Você ainda não definiu um."} Use de 3 a 32 caracteres: letras, números, ponto, hífen e sublinhado.</p>
+        <Field label={me.data.username ? "Novo usuário" : "Usuário"}><input value={un} onChange={(e) => setUn(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} required /></Field>
+        <Button className="primary" style={{ marginTop: 14 }} loading={setUser.isPending}>Salvar usuário</Button>
+      </form>
       {ids.data?.passwordSet && (
         <form className="card" onSubmit={doChPw}>
           <h3>Alterar senha</h3>

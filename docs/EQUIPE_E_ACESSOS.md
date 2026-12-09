@@ -38,3 +38,9 @@ Continua sendo criado no boot por `MASTER_EMAIL` e `MASTER_PASSWORD`.
 - `auth.changeEmail`: só equipe (master, analista, assessor), exige a senha atual, recusa e-mail já usado, limita tentativas e registra `user.email.change`. A sessão continua. Clientes não trocam e-mail por aqui, porque as demandas deles ligam pelo e-mail de contato.
 - `auth.changePassword`: exige a senha atual (mínimo de 10 caracteres) e registra `password.change`.
 - `MASTER_EMAIL` só vale quando não existe nenhum Master. Depois disso o e-mail se troca por esta tela.
+
+## Login por e-mail ou usuário
+- A tela de entrada aceita **e-mail ou nome de usuário** no mesmo campo (se tem `@`, é e-mail).
+- Usuário: minúsculas, 3 a 32 caracteres (letras, números, `.`, `-`, `_`), único, nunca com `@`. Cada pessoa define o seu em **Minha conta**. O Master criado no primeiro boot já nasce com `admin`.
+- A mensagem de erro é a mesma para usuário inexistente e senha errada.
+- Auditoria: `user.username.set`. Migração 0005 (coluna e índice único, aditiva).
