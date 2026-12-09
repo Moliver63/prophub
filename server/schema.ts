@@ -326,3 +326,17 @@ export const outbox = pgTable("outbox", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   deliveredAt: timestamp("delivered_at"),
 }, (t) => ({ stIdx: index("outbox_status_idx").on(t.status, t.nextAttemptAt) }));
+
+/** Convites para a equipe (master, analista, assessor). O token aparece uma vez; aqui só o hash SHA-256. */
+export const staffInvites = pgTable("staff_invites", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull(),
+  role: text("role").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  invitedBy: integer("invited_by").notNull().references(() => users.id),
+  acceptedAt: timestamp("accepted_at"),
+  acceptedBy: integer("accepted_by").references(() => users.id),
+  revokedAt: timestamp("revoked_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ tokenIdx: uniqueIndex("staff_invites_token_idx").on(t.tokenHash), emailIdx: index("staff_invites_email_idx").on(t.email) }));

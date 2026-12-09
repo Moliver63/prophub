@@ -5,7 +5,8 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { and, eq } from "drizzle-orm";
 import { env } from "../env";
 import { db } from "../db";
-import { users, authIdentities } from "../schema";
+import { users, authIdentities, staffInvites } from "../schema";
+import { inviteState } from "../../shared/staff";
 import { signSession, setSession, userFromRequest } from "./auth";
 import { audit } from "./trpc";
 import { decideGoogle, type GoogleProfile } from "../../shared/oauth";
@@ -31,14 +32,14 @@ const cookieBase = { httpOnly: true, sameSite: "lax" as const, secure: env.isPro
 
 export const homeFor = (role: string) => (["master", "analista"].includes(role) ? "/admin" : role === "indicador" ? "/portal" : "/hub");
 
-export type Pending = { typ: "link" | "signup"; sub: string; email: string; name: string; uid?: number };
+export type Pending = { typ: "link" | "signup"; sub: string; email: string; name: string; uid?: number; inv?: number };
 export function setPending(res: Response, p: Pending) {
   res.cookie(PENDING_COOKIE, jwt.sign(p, env.jwtSecret, { expiresIn: "15m" }), { ...cookieBase, path: "/", maxAge: 15 * 60 * 1000 });
 }
 export function readPending(req: Request): Pending | null {
   const t = req.cookies?.[PENDING_COOKIE];
   if (!t) return null;
-  try { const { typ, sub, email, name, uid } = jwt.verify(t, env.jwtSecret) as Pending; return { typ, sub, email, name, uid }; } catch { return null; }
+  try { const { typ, sub, email, name, uid, inv } = jwt.verify(t, env.jwtSecret) as Pending; return { typ, sub, email, name, uid, inv }; } catch { return null; }
 }
 export const clearPending = (res: Response) => { res.clearCookie(PENDING_COOKIE, { path: "/" }); };
 
@@ -134,9 +135,13 @@ export function registerGoogleRoutes(app: Express) {
           setPending(res, { typ: "link", sub: profile.sub, email: profile.email, name: profile.name, uid: out.userId });
           return res.redirect("/entrar?google=vincular");
         }
-        case "primeiro_acesso":
-          setPending(res, { typ: "signup", sub: profile.sub, email: profile.email, name: profile.name });
+        case "primeiro_acesso": {
+          // Convite ativo para este e-mail (verificado pelo Google): oferece aceitar o convite em vez do cadastro de cliente.
+          const invs = await db.select().from(staffInvites).where(eq(staffInvites.email, profile.email));
+          const inv = invs.find((i) => inviteState(i) === "pendente");
+          setPending(res, { typ: "signup", sub: profile.sub, email: profile.email, name: profile.name, inv: inv?.id });
           return res.redirect("/entrar?google=cadastro");
+        }
       }
     } catch (e: any) {
       console.error("[google] falha no callback:", e?.message ?? e);

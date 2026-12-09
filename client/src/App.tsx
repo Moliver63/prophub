@@ -8,6 +8,7 @@ import IndicatorLanding from "./pages/IndicatorLanding";
 import Login from "./pages/Login";
 import Portal from "./pages/Portal";
 import Account from "./pages/Account";
+import Invite from "./pages/Invite";
 import HubHome from "./pages/hub/HubHome";
 import FxNew from "./pages/hub/FxNew";
 import Inquiry from "./pages/hub/Inquiry";
@@ -36,6 +37,7 @@ export default function App() {
       <ScrollTop /><Analytics />
       <Switch>
         <Route path="/entrar" component={Login} />
+        <Route path="/convite/:token">{(p) => <Invite token={p.token} />}</Route>
         <Route path="/admin/:rest*" component={Admin} />
         <Route path="/admin" component={Admin} />
         <Route>

@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { trpc, errMsg } from "../lib/trpc";
 import { Field, Logo, Button, GoogleG } from "../components/ui";
 import { GOOGLE_ERRORS } from "@shared/oauth";
+import { ROLE_LABEL } from "@shared/staff";
 
 export default function Login() {
   const [, go] = useLocation();
@@ -11,6 +12,7 @@ export default function Login() {
   const reg = trpc.auth.register.useMutation();
   const confirm = trpc.auth.confirmGoogleLink.useMutation();
   const signup = trpc.auth.completeGoogleSignup.useMutation();
+  const inviteG = trpc.auth.acceptInviteGoogle.useMutation();
   const g = trpc.auth.google.useQuery();
   const [mode, setMode] = useState<"in" | "up">("in");
   const [f, setF] = useState({ name: "", email: "", password: "", phone: "" });
@@ -39,6 +41,10 @@ export default function Login() {
     try { const r = await signup.mutateAsync({ phone: gphone || undefined }); await utils.auth.me.invalidate(); go(r.home); }
     catch (e) { setErr(errMsg(e)); }
   };
+  const finishInvite = async () => {
+    setErr("");
+    try { const r = await inviteG.mutateAsync(); await utils.auth.me.invalidate(); go(r.home); } catch (e) { setErr(errMsg(e)); }
+  };
   const cancelGoogle = async () => { setErr(""); await fetch("/api/auth/google/cancelar", { method: "POST" }).catch(() => {}); await utils.auth.google.invalidate(); go("/entrar"); };
   const busy = login.isPending || reg.isPending || confirm.isPending;
 
@@ -58,7 +64,17 @@ export default function Login() {
           </form>
         )}
 
-        {pending?.kind === "signup" && (
+        {pending?.kind === "signup" && pending.inviteRole && (
+          <div className="card">
+            <h1 style={{ fontSize: 22, marginBottom: 4 }}>Convite da equipe</h1>
+            <p className="muted small">Google identificou <b>{pending.email}</b> e há um convite ativo para esse e-mail com o perfil <b>{ROLE_LABEL[pending.inviteRole]}</b>.</p>
+            {err && <p className="err" role="alert">{err}</p>}
+            <Button className="primary block" style={{ marginTop: 16 }} loading={inviteG.isPending} onClick={finishInvite} type="button">Aceitar convite e entrar</Button>
+            <p className="small" style={{ textAlign: "center", margin: "12px 0 0" }}><button type="button" className="linkbtn" onClick={cancelGoogle}>Cancelar</button></p>
+          </div>
+        )}
+
+        {pending?.kind === "signup" && !pending.inviteRole && (
           <div className="card">
             <h1 style={{ fontSize: 22, marginBottom: 4 }}>Primeiro acesso</h1>
             <p className="muted small">Google identificou <b>{pending.name}</b> ({pending.email}). Não há conta do Hub com esse e-mail. Como você quer usar a plataforma?</p>

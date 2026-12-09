@@ -14,7 +14,7 @@ import { CambioDesk, PartnersAdmin, Ecosystem } from "./HubAdmin";
 const ICON: Record<string, string> = { "/admin": "nav_dash", "/admin/pipeline": "nav_pipe", "/admin/clientes": "user", "/admin/fechamentos": "nav_fech", "/admin/cambio": "cambio", "/admin/parceiros": "nav_inst", "/admin/ecossistema": "nav_eco", "/admin/boletador": "nav_bol", "/admin/indicadores": "link", "/admin/integracoes": "nav_plug", "/admin/usuarios": "consorcio" };
 const NAV: [string, string, string?][] = [
   ["/admin", "Dashboard"], ["/admin/pipeline", "Pipeline"], ["/admin/clientes", "Clientes"], ["/admin/fechamentos", "Fechamentos"],
-  ["/admin/cambio", "Câmbio (hub)"], ["/admin/parceiros", "Instituições"], ["/admin/ecossistema", "Ecossistema"], ["/admin/boletador", "Boletador"], ["/admin/indicadores", "Indicadores"], ["/admin/integracoes", "Integrações", "master"], ["/admin/usuarios", "Usuários", "master"],
+  ["/admin/cambio", "Câmbio (hub)"], ["/admin/parceiros", "Instituições"], ["/admin/ecossistema", "Ecossistema"], ["/admin/boletador", "Boletador"], ["/admin/indicadores", "Indicadores"], ["/admin/integracoes", "Integrações", "master"], ["/admin/usuarios", "Equipe e acessos", "master"],
 ];
 
 export default function Admin() {

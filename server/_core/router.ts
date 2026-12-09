@@ -4,9 +4,10 @@ import { z } from "zod";
 import { and, desc, eq, sql, ilike, or } from "drizzle-orm";
 import { db, dbDriver } from "../db";
 import { env } from "../env";
-import { users, authIdentities, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog } from "../schema";
+import { users, authIdentities, staffInvites, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog } from "../schema";
 import { router, publicProcedure, authed, staffProcedure, masterProcedure, audit } from "./trpc";
 import { hashPassword, verifyPassword, signSession, setSession, COOKIE } from "./auth";
+import { INVITE_DAYS, STAFF_ROLES, canChangeRole, inviteState, ROLE_LABEL } from "../../shared/staff";
 import { googleEnabled, readPending, clearPending, linkIdentity, tooManyTries, resetTries, homeFor } from "./google";
 import { ensureChecklistRows, demandReadiness, newProtocol, newIndicatorCode, registerClosing, stageCounts } from "./services";
 import { getQuotes, getQuote, SYMBOLS } from "./integrations/ptax";
@@ -41,8 +42,41 @@ const authRouter = router({
   }),
   logout: publicProcedure.mutation(({ ctx }) => { ctx.res.clearCookie(COOKIE, { path: "/" }); return { ok: true }; }),
 
+  inviteInfo: publicProcedure.input(z.object({ token: z.string().min(20).max(200) })).query(async ({ input }) => {
+    const [i] = await db.select().from(staffInvites).where(eq(staffInvites.tokenHash, crypto.createHash("sha256").update(input.token).digest("hex"))).limit(1);
+    if (!i) return { valid: false as const, reason: "Convite não encontrado." };
+    const st = inviteState(i);
+    if (st !== "pendente") return { valid: false as const, reason: st === "aceito" ? "Este convite já foi usado." : st === "expirado" ? "Este convite expirou. Peça um novo ao administrador." : "Este convite foi revogado." };
+    return { valid: true as const, email: i.email, role: i.role };
+  }),
+  acceptInvite: publicProcedure.input(z.object({ token: z.string().min(20).max(200), name: str(120).min(2), password: z.string().min(10).max(200) })).mutation(async ({ input, ctx }) => {
+    const [i] = await db.select().from(staffInvites).where(eq(staffInvites.tokenHash, crypto.createHash("sha256").update(input.token).digest("hex"))).limit(1);
+    if (!i || inviteState(i) !== "pendente") throw new TRPCError({ code: "BAD_REQUEST", message: "Convite inválido, usado ou expirado." });
+    const [has] = await db.select({ id: users.id }).from(users).where(eq(users.email, i.email)).limit(1);
+    if (has) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Entre com a sua senha." });
+    const [u] = await db.insert(users).values({ email: i.email, name: input.name, role: i.role, passwordHash: hashPassword(input.password) }).returning();
+    await db.update(staffInvites).set({ acceptedAt: new Date(), acceptedBy: u.id }).where(eq(staffInvites.id, i.id));
+    setSession(ctx.res, signSession(u.id, u.role));
+    await audit(u.email, "admin.invite.accept", "invite", i.id, { role: i.role });
+    return { role: u.role, home: homeFor(u.role) };
+  }),
+  /** Convite aceito com Google: o e-mail verificado pelo Google precisa ser o do convite. */
+  acceptInviteGoogle: publicProcedure.mutation(async ({ ctx }) => {
+    const p = readPending(ctx.req);
+    if (!p || p.typ !== "signup" || !p.inv) throw new TRPCError({ code: "BAD_REQUEST", message: "O login com Google expirou. Comece de novo." });
+    const [i] = await db.select().from(staffInvites).where(eq(staffInvites.id, p.inv)).limit(1);
+    if (!i || inviteState(i) !== "pendente" || i.email !== p.email) throw new TRPCError({ code: "BAD_REQUEST", message: "Convite inválido, usado ou expirado." });
+    const [has] = await db.select({ id: users.id }).from(users).where(eq(users.email, i.email)).limit(1);
+    if (has) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta." });
+    const [u] = await db.insert(users).values({ email: i.email, name: p.name, role: i.role, passwordSet: false, passwordHash: hashPassword(crypto.randomBytes(24).toString("hex")) }).returning();
+    await linkIdentity(u.id, p);
+    await db.update(staffInvites).set({ acceptedAt: new Date(), acceptedBy: u.id }).where(eq(staffInvites.id, i.id));
+    clearPending(ctx.res); setSession(ctx.res, signSession(u.id, u.role));
+    await audit(u.email, "admin.invite.accept", "invite", i.id, { role: i.role, via: "google" });
+    return { role: u.role, home: homeFor(u.role) };
+  }),
   /** Estado do login com Google: botão ativo e vínculo/cadastro pendente (cookie assinado, 15 min). */
-  google: publicProcedure.query(({ ctx }) => { const p = readPending(ctx.req); return { enabled: googleEnabled(), pending: p ? { kind: p.typ, email: p.email, name: p.name } : null }; }),
+  google: publicProcedure.query(async ({ ctx }) => { const p = readPending(ctx.req); let inviteRole: string | null = null; if (p?.inv) { const [i] = await db.select().from(staffInvites).where(eq(staffInvites.id, p.inv)).limit(1); if (i && inviteState(i) === "pendente") inviteRole = i.role; } return { enabled: googleEnabled(), pending: p ? { kind: p.typ, email: p.email, name: p.name, inviteRole } : null }; }),
   /** Mesmo e-mail já cadastrado: o vínculo só vale depois de provar acesso com a senha da conta existente. */
   confirmGoogleLink: publicProcedure.input(z.object({ password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
     const p = readPending(ctx.req);
@@ -284,6 +318,8 @@ const adminRouter = router({
   }),
   users: masterProcedure.query(async () => db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt)).limit(300)),
   createStaff: masterProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(10).max(200), role: z.enum(["analista", "master", "assessor"]) })).mutation(async ({ input, ctx }) => {
+    const [dupe] = await db.select({ id: users.id }).from(users).where(eq(users.email, input.email.toLowerCase())).limit(1);
+    if (dupe) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Use Mudar perfil na lista." });
     await db.insert(users).values({ name: input.name, email: input.email.toLowerCase(), role: input.role, passwordHash: hashPassword(input.password) });
     await audit(ctx.user.email, "user.create", "user", input.email);
     return { ok: true };
@@ -291,8 +327,41 @@ const adminRouter = router({
   setUserActive: masterProcedure.input(z.object({ id: z.number(), active: z.boolean() })).mutation(async ({ input, ctx }) => {
     if (input.id === ctx.user.id) throw new TRPCError({ code: "BAD_REQUEST", message: "Você não pode desativar a si mesmo." });
     await db.update(users).set({ active: input.active }).where(eq(users.id, input.id));
+    await audit(ctx.user.email, input.active ? "user.reactivate" : "user.deactivate", "user", input.id);
     return { ok: true };
   }),
+  /** Convite por link de uso único (7 dias). O token só aparece aqui; no banco fica o hash. */
+  inviteStaff: masterProcedure.input(z.object({ email: str(160).email(), role: z.enum(STAFF_ROLES) })).mutation(async ({ input, ctx }) => {
+    const email = input.email.toLowerCase();
+    const [has] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+    if (has) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Use Mudar perfil na lista da equipe." });
+    const open = (await db.select().from(staffInvites).where(eq(staffInvites.email, email))).find((i) => inviteState(i) === "pendente");
+    if (open) throw new TRPCError({ code: "CONFLICT", message: "Já existe um convite ativo para esse e-mail. Revogue o anterior para criar outro." });
+    const token = crypto.randomBytes(32).toString("hex");
+    const [inv] = await db.insert(staffInvites).values({ email, role: input.role, tokenHash: crypto.createHash("sha256").update(token).digest("hex"), expiresAt: new Date(Date.now() + INVITE_DAYS * 86400_000), invitedBy: ctx.user.id }).returning();
+    const link = `${env.appUrl.replace(/\/$/, "")}/convite/${token}`;
+    const mail = await sendMail(email, "Convite para a equipe do Propósito Hub", mailLayout("Você foi convidado", `<p>${ctx.user.name} convidou você para o Propósito Hub Financeiro como <b>${ROLE_LABEL[input.role]}</b>.</p><p><a href="${link}">Aceitar convite</a></p><p style="color:#5b6b82;font-size:13px">O link vale por ${INVITE_DAYS} dias e só pode ser usado uma vez. Você pode aceitar com e-mail e senha ou com a conta Google deste e-mail.</p>`)).catch(() => null) as any;
+    await audit(ctx.user.email, "admin.invite", "invite", inv.id, { email, role: input.role });
+    return { id: inv.id, link, emailed: !!mail && mail.ok === true && !mail.dev };
+  }),
+  invites: masterProcedure.query(async () => (await db.select().from(staffInvites).orderBy(desc(staffInvites.createdAt)).limit(100)).map((i) => ({ id: i.id, email: i.email, role: i.role, state: inviteState(i), expiresAt: i.expiresAt.toISOString(), createdAt: i.createdAt.toISOString() }))),
+  revokeInvite: masterProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
+    const [i] = await db.select().from(staffInvites).where(eq(staffInvites.id, input.id)).limit(1);
+    if (!i || inviteState(i) !== "pendente") throw new TRPCError({ code: "BAD_REQUEST", message: "Só convites pendentes podem ser revogados." });
+    await db.update(staffInvites).set({ revokedAt: new Date() }).where(eq(staffInvites.id, i.id));
+    await audit(ctx.user.email, "admin.invite.revoke", "invite", i.id);
+    return { ok: true };
+  }),
+  changeRole: masterProcedure.input(z.object({ id: z.number(), role: z.enum(STAFF_ROLES) })).mutation(async ({ input, ctx }) => {
+    const [t] = await db.select().from(users).where(eq(users.id, input.id)).limit(1);
+    if (!t) throw new TRPCError({ code: "NOT_FOUND" });
+    const why = canChangeRole(ctx.user.id, t, input.role);
+    if (why) throw new TRPCError({ code: "BAD_REQUEST", message: why });
+    await db.update(users).set({ role: input.role }).where(eq(users.id, t.id));
+    await audit(ctx.user.email, "admin.role", "user", t.id, { from: t.role, to: input.role });
+    return { ok: true };
+  }),
+  auditTrail: masterProcedure.query(async () => (await db.select().from(auditLog).where(sql`${auditLog.action} like 'admin.%' or ${auditLog.action} like 'user.%' or ${auditLog.action} like 'google.%' or ${auditLog.action} like 'password.%'`).orderBy(desc(auditLog.id)).limit(60)).map((a) => ({ id: a.id, actor: a.actor, action: a.action, entityId: a.entityId, meta: a.meta, createdAt: a.createdAt.toISOString() }))),
   // Integrações
   integrations: masterProcedure.query(async () => ({
     status: { database: dbDriver, resend: !!env.resendKey, groq: !!env.groqKey, gemini: !!env.geminiKey, whatsapp: !!(env.whatsappToken && env.whatsappPhoneId), turnstile: !!env.turnstileSecret, ga4: !!env.ga4, ptax: true },

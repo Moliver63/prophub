@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { trpc, errMsg } from "../../lib/trpc";
-import { Field, useToast } from "../../components/ui";
+import { Field, Button, useToast } from "../../components/ui";
+import { STAFF_ROLES, ROLE_LABEL, ROLE_HELP, type StaffRole } from "@shared/staff";
 import { brl, dateBR, parseNum } from "@shared/format";
 import { commissionFor } from "@shared/commission";
 
@@ -83,18 +84,66 @@ export function Indicators({ master }: { master: boolean }) {
 
 export function Users() {
   const q = trpc.admin.users.useQuery();
+  const inv = trpc.admin.invites.useQuery();
+  const trail = trpc.admin.auditTrail.useQuery();
   const utils = trpc.useUtils();
-  const create = trpc.admin.createStaff.useMutation({ onSuccess: () => utils.admin.users.invalidate() });
-  const toggle = trpc.admin.setUserActive.useMutation({ onSuccess: () => utils.admin.users.invalidate() });
-  const [f, setF] = useState({ name: "", email: "", password: "", role: "analista" as "analista" | "master" | "assessor" });
+  const refresh = () => { utils.admin.users.invalidate(); utils.admin.invites.invalidate(); utils.admin.auditTrail.invalidate(); };
+  const invite = trpc.admin.inviteStaff.useMutation({ onSuccess: refresh });
+  const revoke = trpc.admin.revokeInvite.useMutation({ onSuccess: refresh });
+  const role = trpc.admin.changeRole.useMutation({ onSuccess: refresh });
+  const create = trpc.admin.createStaff.useMutation({ onSuccess: refresh });
+  const toggle = trpc.admin.setUserActive.useMutation({ onSuccess: refresh });
+  const me = trpc.auth.me.useQuery();
+  const [f, setF] = useState({ email: "", role: "analista" as StaffRole });
+  const [made, setMade] = useState<{ link: string; emailed: boolean; email: string } | null>(null);
+  const [direct, setDirect] = useState({ name: "", email: "", password: "", role: "analista" as StaffRole });
   const [err, setErr] = useState("");
-  return (<><h1>Usuários</h1><p className="sub">Equipe e contas cadastradas.</p>
-    <form className="card" onSubmit={async (e) => { e.preventDefault(); setErr(""); try { await create.mutateAsync(f); setF({ name: "", email: "", password: "", role: "analista" }); } catch (x) { setErr(errMsg(x)); } }}><h3>Nova conta da equipe</h3><div className="grid4">
-      <Field label="Nome"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
-      <Field label="E-mail"><input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></Field>
-      <Field label="Senha (10+ caracteres)"><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required minLength={10} /></Field>
-      <Field label="Perfil"><select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as any })}><option value="analista">Analista</option><option value="assessor">Assessor</option><option value="master">Master</option></select></Field></div>
-      {err && <p className="err">{err}</p>}<div style={{ marginTop: 14 }}><button className="btn primary">Criar conta</button></div></form>
-    <div className="tablewrap" style={{ marginTop: 16 }}><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Criada em</th><th /></tr></thead><tbody>
-      {(q.data ?? []).map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td><span className="pill">{u.role}</span></td><td>{dateBR(u.createdAt)}</td><td className="n"><button className="btn sm" onClick={() => toggle.mutate({ id: u.id, active: !u.active }, { onError: (e) => alert(errMsg(e)) })}>{u.active ? "Desativar" : "Reativar"}</button></td></tr>)}</tbody></table></div></>);
+  const [msg, setMsg] = useState("");
+  const copy = async (t: string) => { try { await navigator.clipboard.writeText(t); setMsg("Link copiado."); } catch { setMsg("Copie o link manualmente."); } };
+  const act = (fn: () => Promise<unknown>) => async () => { setErr(""); setMsg(""); try { await fn(); } catch (x) { setErr(errMsg(x)); } };
+  const STATE: Record<string, string> = { pendente: "warn", aceito: "ok", expirado: "", revogado: "bad" };
+  const staff = (q.data ?? []).filter((u) => ["master", "analista", "assessor"].includes(u.role));
+  const others = (q.data ?? []).filter((u) => !["master", "analista", "assessor"].includes(u.role));
+  return (<><h1>Equipe e acessos</h1><p className="sub">Quem entra no painel e no hub, com qual perfil. O perfil é definido aqui, nunca pelo login com Google.</p>
+    {err && <p className="err" role="alert">{err}</p>}{msg && <p className="okmsg" role="status">{msg}</p>}
+
+    <form className="card" onSubmit={async (e) => { e.preventDefault(); setErr(""); setMsg(""); setMade(null); try { const r = await invite.mutateAsync(f); setMade({ link: r.link, emailed: r.emailed, email: f.email }); setF({ email: "", role: f.role }); } catch (x) { setErr(errMsg(x)); } }}>
+      <h3>Convidar para a equipe</h3>
+      <div className="grid3">
+        <Field label="E-mail da pessoa"><input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></Field>
+        <Field label="Perfil" hint={ROLE_HELP[f.role]}><select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as StaffRole })}>{STAFF_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></Field>
+        <div style={{ alignSelf: "end" }}><Button className="primary" loading={invite.isPending}>Gerar convite</Button></div>
+      </div>
+      {made && <div className="banner ok" role="status"><b>Convite criado para {made.email}.</b> {made.emailed ? "Enviamos por e-mail e o link também está abaixo." : "O envio por e-mail não está ativo, então envie o link você mesmo."} O link aparece só agora e vale por 7 dias, uso único.
+        <div className="row" style={{ marginTop: 8 }}><span className="code">{made.link}</span><button type="button" className="btn sm" onClick={() => copy(made.link)}>Copiar link</button></div></div>}
+    </form>
+
+    <h3 style={{ margin: "24px 0 8px" }}>Convites</h3>
+    <div className="tablewrap"><table><thead><tr><th>E-mail</th><th>Perfil</th><th>Situação</th><th>Vale até</th><th /></tr></thead><tbody>
+      {(inv.data ?? []).length === 0 && <tr><td colSpan={5} className="empty">Nenhum convite ainda.</td></tr>}
+      {(inv.data ?? []).map((i) => <tr key={i.id}><td>{i.email}</td><td>{ROLE_LABEL[i.role] ?? i.role}</td><td><span className={`pill ${STATE[i.state]}`}>{i.state}</span></td><td>{dateBR(i.expiresAt)}</td><td className="n">{i.state === "pendente" && <button className="btn sm danger" onClick={act(() => revoke.mutateAsync({ id: i.id }))}>Revogar</button>}</td></tr>)}</tbody></table></div>
+
+    <h3 style={{ margin: "24px 0 8px" }}>Equipe</h3>
+    <div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Desde</th><th /></tr></thead><tbody>
+      {staff.map((u) => { const self = u.id === me.data?.id; return <tr key={u.id}><td>{u.name}{self && <span className="tag">você</span>}</td><td>{u.email}</td>
+        <td>{self ? <span className="pill">{ROLE_LABEL[u.role]}</span> : <select className="sel" aria-label={`Perfil de ${u.name}`} value={u.role} onChange={(e) => act(() => role.mutateAsync({ id: u.id, role: e.target.value as StaffRole }))()}>{STAFF_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>}</td>
+        <td>{dateBR(u.createdAt)}</td><td className="n">{!self && <button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button>}{!u.active && <span className="pill bad" style={{ marginLeft: 6 }}>desativado</span>}</td></tr>; })}</tbody></table></div>
+
+    <details className="card" style={{ marginTop: 16 }}><summary style={{ cursor: "pointer", fontWeight: 600 }}>Criar conta com senha definida por você</summary>
+      <p className="muted small">Use só quando a pessoa não puder aceitar o convite por link. Combine a senha por um canal seguro e peça para ela trocar.</p>
+      <form onSubmit={async (e) => { e.preventDefault(); await act(async () => { await create.mutateAsync(direct); setDirect({ name: "", email: "", password: "", role: "analista" }); setMsg("Conta criada."); })(); }}><div className="grid4">
+        <Field label="Nome"><input value={direct.name} onChange={(e) => setDirect({ ...direct, name: e.target.value })} required /></Field>
+        <Field label="E-mail"><input type="email" value={direct.email} onChange={(e) => setDirect({ ...direct, email: e.target.value })} required /></Field>
+        <Field label="Senha (10+ caracteres)"><input type="password" value={direct.password} onChange={(e) => setDirect({ ...direct, password: e.target.value })} required minLength={10} autoComplete="new-password" /></Field>
+        <Field label="Perfil"><select value={direct.role} onChange={(e) => setDirect({ ...direct, role: e.target.value as StaffRole })}>{STAFF_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></Field></div>
+        <div style={{ marginTop: 14 }}><Button className="primary" loading={create.isPending}>Criar conta</Button></div></form></details>
+
+    {others.length > 0 && <><h3 style={{ margin: "24px 0 8px" }}>Clientes e indicadores</h3><div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th /></tr></thead><tbody>
+      {others.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td><span className="pill">{ROLE_LABEL[u.role] ?? u.role}</span></td><td className="n"><button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button></td></tr>)}</tbody></table></div></>}
+
+    <h3 style={{ margin: "24px 0 8px" }}>Registro de acessos</h3>
+    <div className="tablewrap"><table><thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Detalhe</th></tr></thead><tbody>
+      {(trail.data ?? []).length === 0 && <tr><td colSpan={4} className="empty">Sem registros.</td></tr>}
+      {(trail.data ?? []).map((a) => <tr key={a.id}><td className="num">{new Date(a.createdAt).toLocaleString("pt-BR")}</td><td>{a.actor}</td><td><span className="code">{a.action}</span></td><td className="small muted">{a.meta ? Object.entries(a.meta).map(([k, v]) => `${k}: ${String(v)}`).join(" · ") : ""}</td></tr>)}</tbody></table></div>
+  </>);
 }
