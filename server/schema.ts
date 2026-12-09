@@ -16,6 +16,8 @@ export const users = pgTable("users", {
   /** Cadastro próprio (cliente) só ganha acesso completo depois do ok do Master. Contas antigas e convidadas nascem aprovadas. */
   approved: boolean("approved").notNull().default(true),
   approvedAt: timestamp("approved_at"),
+  /** Analista só importa dados na Base CRM se o Master liberar. Master sempre pode. */
+  canImport: boolean("can_import").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ emailIdx: uniqueIndex("users_email_idx").on(t.email), usernameIdx: uniqueIndex("users_username_idx").on(t.username) }));
 

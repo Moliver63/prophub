@@ -18,3 +18,7 @@ export function canChangeRole(actorId: number, target: { id: number; role: strin
   if (target.role === to) return "A pessoa já tem esse perfil.";
   return null;
 }
+
+/** Importar dados na Base CRM: Master sempre; analista só com a liberação do Master e conta ativa. */
+export const canImportCrm = (u: { role: string; canImport?: boolean | null; active?: boolean | null }) =>
+  u.role === "master" || (u.role === "analista" && !!u.canImport && u.active !== false);

@@ -13,3 +13,13 @@ test("estados do convite", () => {
   assert.equal(inviteState({ expiresAt: f, revokedAt: p }), "revogado");
   assert.equal(inviteState({ expiresAt: p, acceptedAt: p }), "aceito");
 });
+
+import { canImportCrm } from "./staff";
+test("importar a Base CRM: Master sempre; analista só liberado e ativo; demais nunca", () => {
+  assert.equal(canImportCrm({ role: "master" }), true);
+  assert.equal(canImportCrm({ role: "analista", canImport: false }), false);
+  assert.equal(canImportCrm({ role: "analista", canImport: true, active: true }), true);
+  assert.equal(canImportCrm({ role: "analista", canImport: true, active: false }), false);
+  assert.equal(canImportCrm({ role: "assessor", canImport: true }), false);
+  assert.equal(canImportCrm({ role: "cliente", canImport: true }), false);
+});

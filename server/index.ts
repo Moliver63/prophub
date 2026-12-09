@@ -89,12 +89,13 @@ async function bootstrap() {
       res.json({ ok: true });
     } catch (e: any) { res.status(500).json({ error: "Falha no envio." }); }
   });
-  // Importação da base do CRM. Só Master. Os arquivos têm dados pessoais: ficam só na memória e vão direto ao banco.
+  // Importação da base do CRM. Master, ou analista com a permissão liberada pelo Master. Os arquivos têm dados pessoais: ficam só na memória e vão direto ao banco.
   const crmUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024, files: 1 } });
   const masterOnly = async (req: express.Request, res: express.Response) => {
     const { userFromRequest } = await import("./_core/auth");
+    const { canImportCrm } = await import("../shared/staff");
     const u = await userFromRequest(req);
-    if (!u || u.role !== "master") { res.status(403).json({ error: "Acesso restrito ao Master." }); return null; }
+    if (!u || !canImportCrm(u)) { res.status(403).json({ error: "Importar a base exige permissão do Master." }); return null; }
     return u;
   };
   /** HTML ou JSON do CRM de origem. mode=merge (padrão) ou replace. */

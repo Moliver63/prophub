@@ -14,7 +14,7 @@ const PAGE = 50;
 
 const TABS: [string, string][] = [["dashboard", "Metas e resultados"], ["clientes", "Base de clientes"], ["pipeline", "Pipeline"], ["cambio", "Câmbios fechados"], ["outras", "Demais operações"], ["mfo", "MFO clientes"], ["financeiro", "Financeiro"], ["parceiros", "Parceiros"], ["leads", "Leads"], ["importar", "Importar base"]];
 
-export default function Crm({ master }: { master: boolean }) {
+export default function Crm({ canImport }: { canImport: boolean }) {
   const [loc] = useLocation();
   const tab = loc.split("/")[3] || "dashboard";
   const ov = trpc.crm.overview.useQuery();
@@ -22,13 +22,13 @@ export default function Crm({ master }: { master: boolean }) {
   return (
     <div className="crm">
       <div className="row between"><div><h1>Base CRM</h1><p className="sub">{ov.data?.last ? `Importada de ${ov.data.last.source} em ${dateBR(ov.data.last.at)}.` : "Nenhuma base importada ainda."}</p></div></div>
-      <nav className="tabs crm-tabs" aria-label="Abas da base CRM">{TABS.filter(([k]) => k !== "importar" || master).map(([k, l]) => <Link key={k} href={`/admin/crm/${k}`} aria-current={tab === k ? "page" : undefined} className={tab === k ? "on" : ""}>{l}</Link>)}</nav>
-      {ov.isSuccess && total === 0 && tab !== "importar" ? <div className="card"><h2>Sem dados</h2><p className="muted">{master ? <>Importe o arquivo do CRM em <Link href="/admin/crm/importar">Importar base</Link>.</> : "Peça ao Master para importar a base."}</p></div> : <TabBody tab={tab} master={master} counts={ov.data?.counts ?? {}} />}
+      <nav className="tabs crm-tabs" aria-label="Abas da base CRM">{TABS.filter(([k]) => k !== "importar" || canImport).map(([k, l]) => <Link key={k} href={`/admin/crm/${k}`} aria-current={tab === k ? "page" : undefined} className={tab === k ? "on" : ""}>{l}</Link>)}</nav>
+      {ov.isSuccess && total === 0 && tab !== "importar" ? <div className="card"><h2>Sem dados</h2><p className="muted">{canImport ? <>Importe o arquivo do CRM em <Link href="/admin/crm/importar">Importar base</Link>.</> : "Peça ao Master para importar a base ou liberar a importação para você."}</p></div> : <TabBody tab={tab} canImport={canImport} counts={ov.data?.counts ?? {}} />}
     </div>
   );
 }
 
-function TabBody({ tab, master, counts }: { tab: string; master: boolean; counts: Record<string, number> }) {
+function TabBody({ tab, canImport, counts }: { tab: string; canImport: boolean; counts: Record<string, number> }) {
   switch (tab) {
     case "clientes": return <Clientes />;
     case "pipeline": return <Pipeline />;
@@ -38,7 +38,7 @@ function TabBody({ tab, master, counts }: { tab: string; master: boolean; counts
     case "financeiro": return <Financeiro />;
     case "parceiros": return <Parceiros />;
     case "leads": return <Leads />;
-    case "importar": return master ? <Importar counts={counts} /> : null;
+    case "importar": return canImport ? <Importar counts={counts} /> : <div className="card"><h2>Importar base</h2><p className="muted">Você não tem permissão para importar. Peça ao Master em Equipe e acessos.</p></div>;
     default: return <Metas />;
   }
 }

@@ -2,7 +2,8 @@
 
 Telas em **Admin > Base CRM** (`/admin/crm/<aba>`): Metas e resultados, Base de clientes, Pipeline (quadro e lista), Câmbios fechados, Demais operações, MFO clientes, Financeiro, Parceiros, Leads e Importar base (só Master). Código em `client/src/pages/admin/Crm.tsx`, API em `server/_core/crm/router.ts` (`crm.*`, equipe autenticada).
 
-## Importação (Admin > Base CRM > Importar base, só Master)
+## Importação (Admin > Base CRM > Importar base)
+Quem importa: o **Master** sempre. O **analista** só depois que o Master liberar em **Equipe e acessos** (coluna "Importar base"). Sem permissão, a aba mostra o aviso e as rotas respondem 403. Rebaixar o perfil tira a permissão. Auditoria: `user.import.grant` e `user.import.revoke`. Regra em `canImportCrm` (`shared/staff.ts`), coluna `users.can_import` (migração 0007).
 Duas entradas, com prévia e dois modos:
 - **Planilha .xlsx por aba** (`POST /api/admin/crm-sheet`, `step=headers|preview|commit`): lê a primeira aba (até 20 mil linhas), sugere o mapeamento das colunas pelo título, converte data e número em formato brasileiro e **simula antes de gravar** (novos, atualizados, sem mudança, removidos, com erro e a linha de cada erro). Tipos: clientes, leads, câmbios, demais operações, pipeline, parceiros B2B. Colunas por tipo em `shared/crmsheet.ts`.
 - **Arquivo completo do CRM** (`POST /api/admin/crm-import`): HTML ou JSON de origem.

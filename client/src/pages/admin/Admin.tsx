@@ -35,7 +35,7 @@ export default function Admin() {
   const demandMatch = loc.match(/^\/admin\/demanda\/(\d+)/);
   let page;
   if (demandMatch) page = <DemandDetail id={Number(demandMatch[1])} />;
-  else if (loc === "/admin/crm" || loc.startsWith("/admin/crm/")) page = <Crm master={isMaster} />;
+  else if (loc === "/admin/crm" || loc.startsWith("/admin/crm/")) page = <Crm canImport={!!me.data.canImport} />;
   else switch (loc) {
     case "/admin/pipeline": page = <Pipeline />; break;
     case "/admin/clientes": page = <Clients />; break;

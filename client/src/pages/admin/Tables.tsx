@@ -95,6 +95,7 @@ export function Users() {
   const reject = trpc.admin.rejectUser.useMutation({ onSuccess: refresh });
   const create = trpc.admin.createStaff.useMutation({ onSuccess: refresh });
   const toggle = trpc.admin.setUserActive.useMutation({ onSuccess: refresh });
+  const grant = trpc.admin.setCanImport.useMutation({ onSuccess: refresh });
   const me = trpc.auth.me.useQuery();
   const [f, setF] = useState({ email: "", role: "analista" as StaffRole });
   const [made, setMade] = useState<{ link: string; emailed: boolean; email: string } | null>(null);
@@ -132,9 +133,10 @@ export function Users() {
       {(inv.data ?? []).map((i) => <tr key={i.id}><td>{i.email}</td><td>{ROLE_LABEL[i.role] ?? i.role}</td><td><span className={`pill ${STATE[i.state]}`}>{i.state}</span></td><td>{dateBR(i.expiresAt)}</td><td className="n">{i.state === "pendente" && <button className="btn sm danger" onClick={act(() => revoke.mutateAsync({ id: i.id }))}>Revogar</button>}</td></tr>)}</tbody></table></div>
 
     <h3 style={{ margin: "24px 0 8px" }}>Equipe</h3>
-    <div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Desde</th><th /></tr></thead><tbody>
+    <div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Importar base</th><th>Desde</th><th /></tr></thead><tbody>
       {staff.map((u) => { const self = u.id === me.data?.id; return <tr key={u.id}><td>{u.name}{self && <span className="tag">você</span>}</td><td>{u.email}</td>
         <td>{self ? <span className="pill">{ROLE_LABEL[u.role]}</span> : <select className="sel" aria-label={`Perfil de ${u.name}`} value={u.role} onChange={(e) => act(() => role.mutateAsync({ id: u.id, role: e.target.value as StaffRole }))()}>{STAFF_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>}</td>
+        <td>{u.role === "master" ? <span className="small muted">sempre</span> : u.role === "analista" ? <label className="inline"><input type="checkbox" checked={!!u.canImport} onChange={(e) => act(() => grant.mutateAsync({ id: u.id, allow: e.target.checked }))()} aria-label={`Liberar importação da Base CRM para ${u.name}`} /><span className="small">{u.canImport ? "liberado" : "bloqueado"}</span></label> : <span className="small muted">n/a</span>}</td>
         <td>{dateBR(u.createdAt)}</td><td className="n">{!self && <button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button>}{!u.active && <span className="pill bad" style={{ marginLeft: 6 }}>desativado</span>}</td></tr>; })}</tbody></table></div>
 
     <details className="card" style={{ marginTop: 16 }}><summary style={{ cursor: "pointer", fontWeight: 600 }}>Criar conta com senha definida por você</summary>

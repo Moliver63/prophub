@@ -47,4 +47,5 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 ## Sessão 6 (09/12/2026): importação por planilha e modo mesclar (branch crm-import-xlsx)
 - Importação de .xlsx por aba, com mapeamento de colunas, simulação e gravação. Modo padrão passou a ser "acrescentar e atualizar" (não apaga); "substituir tudo" é opcional e confirmado. Vale também para o HTML de origem: importar duas vezes seguidas dá 0 mudanças.
 - Dependência nova: `read-excel-file` (só servidor). Identidade dos registros em `shared/crmsheet.ts` (`identity`).
-- Pendente: escolher se o analista também importa (hoje só Master); ler outras abas do mesmo .xlsx; baixar modelo de planilha por tipo.
+- Decisão: o analista importa se o Master liberar (migração 0007, `users.can_import`; checkbox em Equipe e acessos).
+- Pendente: ler outras abas do mesmo .xlsx; baixar modelo de planilha por tipo.
