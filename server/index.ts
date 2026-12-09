@@ -17,6 +17,8 @@ import { ensureChecklistRows } from "./_core/services";
 import { buildChecklist, type Profile, type ServiceKey } from "../shared/catalog";
 import { emitEvent } from "./_core/integrations/notify";
 import { registerGoogleRoutes } from "./_core/google";
+import { RateLimiter, APP_RULES } from "../shared/ratelimit";
+import { verifyUpload, KIND_EXT, SAFE_NAME } from "../shared/uploadcheck";
 
 async function bootstrap() {
   await initDb();
@@ -34,6 +36,28 @@ async function bootstrap() {
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
 
+  // Cabeçalhos de segurança básicos.
+  app.use((_q, r, n) => { r.setHeader("X-Content-Type-Options", "nosniff"); r.setHeader("X-Frame-Options", "SAMEORIGIN"); r.setHeader("Referrer-Policy", "strict-origin-when-cross-origin"); n(); });
+
+  // Limite de requisições por IP (login, cadastro, demanda, acompanhamento, upload).
+  const limiter = new RateLimiter(APP_RULES);
+  setInterval(() => limiter.sweep(), 5 * 60_000).unref();
+  app.use(["/api", "/uploads"], (req, res, next) => {
+    if (req.path === "/health") return next();
+    const full = req.baseUrl + req.path;
+    const key = full.startsWith("/api/trpc") ? full.slice("/api/trpc".length) : full; // tRPC: nome do procedimento; demais: caminho completo
+    const hit = limiter.check(req.ip || "?", key);
+    if (!hit) return next();
+    res.setHeader("Retry-After", String(hit.retryAfter));
+    const msg = "Muitas tentativas. Aguarde alguns minutos e tente de novo.";
+    if (full.startsWith("/api/trpc")) {
+      const err = { error: { message: msg, code: -32600, data: { code: "TOO_MANY_REQUESTS", httpStatus: 429 } } };
+      const n = key.split(",").length;
+      return res.status(429).json(n > 1 ? Array(n).fill(err) : err);
+    }
+    res.status(429).json({ error: msg });
+  });
+
   app.get("/api/health", (_q, r) => r.json({ ok: true, db: dbDriver }));
   registerGoogleRoutes(app);
   app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));
@@ -41,18 +65,22 @@ async function bootstrap() {
 
   // Upload de documentos. Acesso: protocolo + e-mail de contato (sem login) ou usuário logado dono da demanda.
   fs.mkdirSync(env.uploadDir, { recursive: true });
-  const ALLOWED = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.google-earth.kmz", "application/zip", "application/octet-stream"]);
-  const upload = multer({ storage: multer.diskStorage({ destination: env.uploadDir, filename: (_q, f, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(4).toString("hex")}${path.extname(f.originalname).slice(0, 8).replace(/[^.\w]/g, "")}`) }), limits: { fileSize: 15 * 1024 * 1024, files: 1 }, fileFilter: (_q, f, cb) => cb(null, ALLOWED.has(f.mimetype)) });
+  // O arquivo é lido em memória (máx. 15 MB), verificado pelo conteúdo real e só então gravado com extensão derivada do tipo.
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 }, fileFilter: (_q, f, cb) => cb(null, path.extname(f.originalname).toLowerCase() in KIND_EXT) });
   app.post("/api/upload", upload.single("file"), async (req, res) => {
     try {
       const { protocol, email, itemId } = req.body as Record<string, string>;
       if (!req.file) return res.status(400).json({ error: "Arquivo inválido. Envie PDF, imagem, Word, Excel ou KMZ de até 15 MB." });
+      const verdict = verifyUpload(path.extname(req.file.originalname).toLowerCase(), req.file.buffer);
+      if (!verdict.ok) return res.status(400).json({ error: verdict.reason });
       const [d] = await db.select().from(demands).where(and(eq(demands.protocol, String(protocol).toUpperCase()), eq(demands.contactEmail, String(email).toLowerCase()))).limit(1);
-      if (!d) { fs.rmSync(req.file.path, { force: true }); return res.status(404).json({ error: "Demanda não encontrada." }); }
+      if (!d) { return res.status(404).json({ error: "Demanda não encontrada." }); }
       const valid = buildChecklist(d.profile as Profile, d.services as ServiceKey[]).some((i) => i.id === itemId);
-      if (!valid) { fs.rmSync(req.file.path, { force: true }); return res.status(400).json({ error: "Documento não faz parte do checklist." }); }
+      if (!valid) { return res.status(400).json({ error: "Documento não faz parte do checklist." }); }
       await ensureChecklistRows(d.id, d.profile as Profile, d.services as ServiceKey[]);
-      const url = `/uploads/${req.file.filename}`;
+      const stored = `${Date.now()}-${crypto.randomBytes(8).toString("hex")}${SAFE_NAME(verdict.kind)}`;
+      fs.writeFileSync(path.join(env.uploadDir, stored), req.file.buffer, { mode: 0o640 });
+      const url = `/uploads/${stored}`;
       const [blank] = await db.select().from(demandDocs).where(and(eq(demandDocs.demandId, d.id), eq(demandDocs.itemId, itemId))).limit(1);
       const name = req.file.originalname.slice(0, 160);
       if (blank && !blank.fileName) await db.update(demandDocs).set({ fileName: name, fileUrl: url, status: "recebido", updatedAt: new Date() }).where(eq(demandDocs.id, blank.id));
