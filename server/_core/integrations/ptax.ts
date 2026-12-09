@@ -94,7 +94,7 @@ function devSeries(symbol: string, start: string, end: string): DayRow[] | null 
   const t0 = new Date(start + "T12:00:00Z").getTime(), t1 = new Date(end + "T12:00:00Z").getTime();
   for (let t = t0; t <= t1; t += 86400000) {
     const d = new Date(t); if ([0, 6].includes(d.getUTCDay())) continue;
-    const k = Math.floor(t / 86400000);
+    const k = Math.floor(t / 86400000) + [...symbol].reduce((a, c) => a + c.charCodeAt(0), 0) * 3;
     const wave = Math.sin(k / 6) * 0.09 + Math.sin(k / 2.3) * 0.035 + Math.cos(k / 17) * 0.12;
     const close = base * (1 + wave / 5.4);
     const labels = ["Abertura", "Intermediário", "Intermediário", "Intermediário", "Fechamento"], hours = ["10:09", "11:06", "12:07", "13:06", "13:09"];
@@ -172,4 +172,10 @@ export async function getOnDate(symbol: string, date: string) {
     const full = rows.find((r) => r.date === hit.row.date)!;
     return { ok: true as const, symbol, requested: date, date: hit.row.date, exact: hit.exact, buy: hit.row.buy, sell: hit.row.sell, bulletins: full.bulletins, prevDate: hit.prev?.date ?? null, day: delta(hit.prev?.sell, hit.row.sell), source: SOURCE() };
   } catch { return { ok: false as const, error: "O Banco Central não respondeu agora. Tente de novo em instantes." }; }
+}
+
+/** Faixa de cotações: último fechamento e variação contra o dia anterior, de todas as moedas. */
+export async function getTicker() {
+  const all = await Promise.all(SYMBOLS.map((sym) => getPanel(sym, 7)));
+  return all.flatMap((x) => (x.available ? [{ symbol: x.symbol, sell: x.last.sell, buy: x.last.buy, refDate: x.last.date, day: x.day, source: x.source }] : []));
 }

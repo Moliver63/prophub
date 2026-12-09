@@ -1,26 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { trpc } from "../lib/trpc";
-import { Logo, Skeleton } from "./ui";
+import { Logo } from "./ui";
+import PtaxTicker from "./PtaxTicker";
 import { Icon } from "./icons";
 import { SERVICES } from "@shared/catalog";
-import { num } from "@shared/format";
 
-/** Faixa única de cotações. A PTAX é referência oficial do BC, não cotação comercial executável. */
+/** Faixa de cotações no topo, em rolagem. A PTAX é referência oficial do BC, não cotação comercial executável. */
 function Ticker() {
-  const q = trpc.public.quotes.useQuery(undefined, { refetchInterval: 5 * 60 * 1000 });
-  const live = (q.data ?? []).filter((x) => x.sell != null);
-  const ref = live[0]?.refDate?.split("-").reverse().join("/");
-  return (
-    <div className="topbar">
-      <div className="wrap ticker" role="group" aria-label="Cotações PTAX do Banco Central">
-        {q.isLoading ? <><Skeleton h={12} w={70} /><Skeleton h={12} w={70} /><Skeleton h={12} w={70} /></>
-          : live.length === 0 ? <span>PTAX do Banco Central indisponível no momento.</span>
-          : live.map((x) => <span key={x.symbol} className="num"><b>{x.symbol}</b>{num(x.sell!, 4)}</span>)}
-        {live.length > 0 && <span className="tag" title="Referência oficial de fechamento. Não é cotação comercial executável.">PTAX · Banco Central · ref. {ref}{live.some((x) => x.stale) ? " · última leitura" : ""}</span>}
-      </div>
-    </div>
-  );
+  return <div className="topbar"><div className="wrap"><PtaxTicker /></div></div>;
 }
 
 const NAV: { to: string; label: string; hash?: string }[] = [
