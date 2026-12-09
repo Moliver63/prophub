@@ -345,3 +345,36 @@ export const staffInvites = pgTable("staff_invites", {
   revokedAt: timestamp("revoked_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ tokenIdx: uniqueIndex("staff_invites_token_idx").on(t.tokenHash), emailIdx: index("staff_invites_email_idx").on(t.email) }));
+
+/* ===== Base do CRM de gestão (importada da planilha/HTML da Propósito) ===== */
+
+/**
+ * Registros do CRM em formato único: o que varia por tipo vive em `data` (jsonb). Tipos novos entram sem migração.
+ * kind: client | pipe | cambio | other | contact | partner | partner_access | referral | institution | position | position_asset
+ */
+export const crmRecords = pgTable("crm_records", {
+  id: serial("id").primaryKey(),
+  kind: text("kind").notNull(),
+  /** chave estável dentro do tipo (linha da planilha, id do pipe). Reimportar atualiza em vez de duplicar. */
+  ref: text("ref").notNull(),
+  line: integer("line"),
+  name: text("name"),
+  data: jsonb("data").$type<Record<string, any>>().notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ refIdx: uniqueIndex("crm_records_kind_ref_idx").on(t.kind, t.ref), nameIdx: index("crm_records_kind_name_idx").on(t.kind, t.name) }));
+
+/** Conjuntos que não são lista de linhas: cabeçalhos, séries financeiras, metas, scorecard, planilha de fechamentos. */
+export const crmDatasets = pgTable("crm_datasets", {
+  key: text("key").primaryKey(),
+  payload: jsonb("payload").$type<any>().notNull(),
+  source: text("source"),
+  importedAt: timestamp("imported_at").notNull().defaultNow(),
+});
+
+export const crmImports = pgTable("crm_imports", {
+  id: serial("id").primaryKey(),
+  actor: text("actor").notNull(),
+  source: text("source"),
+  counts: jsonb("counts").$type<Record<string, number>>().notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});

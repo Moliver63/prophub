@@ -89,6 +89,21 @@ async function bootstrap() {
       res.json({ ok: true });
     } catch (e: any) { res.status(500).json({ error: "Falha no envio." }); }
   });
+  // Importação da base do CRM (HTML ou JSON do CRM de origem). Só Master. O arquivo traz dados pessoais: fica só na memória e vai direto ao banco.
+  const crmUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024, files: 1 } });
+  app.post("/api/admin/crm-import", crmUpload.single("file"), async (req, res) => {
+    const { userFromRequest } = await import("./_core/auth");
+    const u = await userFromRequest(req);
+    if (!u || u.role !== "master") return res.status(403).json({ error: "Acesso restrito ao Master." });
+    if (!req.file) return res.status(400).json({ error: "Envie o arquivo .html ou .json do CRM." });
+    try {
+      const { importCrm } = await import("./_core/crm/import");
+      const { audit } = await import("./_core/trpc");
+      const out = await importCrm(req.file.buffer.toString("utf8"), u.email);
+      await audit(u.email, "crm.import", "crm", undefined, out.counts);
+      res.json({ ok: true, ...out });
+    } catch (e: any) { res.status(400).json({ error: String(e?.message ?? "Falha na importação.").slice(0, 300) }); }
+  });
   // Arquivos só para equipe autenticada.
   app.get("/uploads/:f", async (req, res) => {
     const { userFromRequest } = await import("./_core/auth");

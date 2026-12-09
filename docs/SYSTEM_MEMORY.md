@@ -37,3 +37,9 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 ## Sessão 4 (09/12/2026): login com Google (branch google-login)
 - Padrão da Shadia Hasan: rotas `/api/auth/google` e `/api/auth/google/callback`, variáveis `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`. Diferença deliberada: aqui o mesmo e-mail NÃO entra direto, exige confirmar a senha da conta existente.
 - Detalhes em docs/GOOGLE_LOGIN.md. Validação do id_token no servidor com `jose`. Pendente: cadastrar o cliente OAuth no Google Cloud e as variáveis no Render; convite por e-mail para assessor/parceiro (hoje a equipe cria o usuário em Usuários e a pessoa vincula o Google).
+
+## Sessão 5 (09/12/2026): Base CRM (branch crm-base-import)
+- Origem: HTML único do CRM de gestão (14 abas, ~3,5 MB de dados). Decisão: dados reais vão para o banco do Render por importação do Master, não para o Git (CPF, conta e e-mail de pessoas). Revisa a pendência 2 da sessão 1: o importador agora existe e usa o HTML do próprio CRM, não o xlsx.
+- Migração 0006 (`crm_records`, `crm_datasets`, `crm_imports`). Detalhes em docs/BASE_CRM.md.
+- Corrigida a rota `/admin/*?` no App.tsx: `/admin/:rest*` não casava caminhos com mais de um segmento.
+- Pendente: rodar a importação em produção (Admin > Base CRM > Importar base) e revisar o jurídico sobre guarda desses dados (docs/PENDENCIAS_JURIDICAS.md, item de prazos de guarda).
