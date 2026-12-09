@@ -11,8 +11,8 @@ const money = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? brl(
 const day = (v: unknown) => isDate(v) ? dateBR(v.slice(0, 10) + "T12:00:00") : v ? String(v) : "—";
 const pct = (v: unknown) => typeof v === "number" ? nf(v * 100, 2) + "%" : "—";
 const PAGE = 50;
+const TITLES: Record<string, string> = { dashboard: "Dashboard Gestão", clientes: "Base de Clientes", pipeline: "Pipeline", cambio: "Câmbios Fechados", outras: "Demais operações", mfo: "MFO Clientes", financeiro: "Financeiro", parceiros: "Parceiros", leads: "Leads", importar: "Base e revisão" };
 
-const TABS: [string, string][] = [["dashboard", "Metas e resultados"], ["clientes", "Base de clientes"], ["pipeline", "Pipeline"], ["cambio", "Câmbios fechados"], ["outras", "Demais operações"], ["mfo", "MFO clientes"], ["financeiro", "Financeiro"], ["parceiros", "Parceiros"], ["leads", "Leads"], ["importar", "Importar base"]];
 
 export default function Crm({ canImport }: { canImport: boolean }) {
   const [loc] = useLocation();
@@ -21,8 +21,7 @@ export default function Crm({ canImport }: { canImport: boolean }) {
   const total = Object.values(ov.data?.counts ?? {}).reduce((s, n) => s + n, 0);
   return (
     <div className="crm">
-      <div className="row between"><div><h1>Base CRM</h1><p className="sub">{ov.data?.last ? `Importada de ${ov.data.last.source} em ${dateBR(ov.data.last.at)}.` : "Nenhuma base importada ainda."}</p></div></div>
-      <nav className="tabs crm-tabs" aria-label="Abas da base CRM">{TABS.filter(([k]) => k !== "importar" || canImport).map(([k, l]) => <Link key={k} href={`/admin/crm/${k}`} aria-current={tab === k ? "page" : undefined} className={tab === k ? "on" : ""}>{l}</Link>)}</nav>
+      <div className="row between"><div><h1>{TITLES[tab] ?? "Base CRM"}</h1><p className="sub">{ov.data?.last ? `Base importada de ${ov.data.last.source} em ${dateBR(ov.data.last.at)}.` : "Nenhuma base importada ainda."}</p></div></div>
       {ov.isSuccess && total === 0 && tab !== "importar" ? <div className="card"><h2>Sem dados</h2><p className="muted">{canImport ? <>Importe o arquivo do CRM em <Link href="/admin/crm/importar">Importar base</Link>.</> : "Peça ao Master para importar a base ou liberar a importação para você."}</p></div> : <TabBody tab={tab} canImport={canImport} counts={ov.data?.counts ?? {}} />}
     </div>
   );

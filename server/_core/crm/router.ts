@@ -3,12 +3,15 @@ import { and, asc, desc, eq, sql, ilike, or, type SQL } from "drizzle-orm";
 import { db } from "../../db";
 import { crmRecords, crmDatasets, crmImports } from "../../schema";
 import { router, staffProcedure } from "../trpc";
+import { marketNews } from "./news";
 
 const KINDS = ["client", "pipe", "cambio", "other", "contact", "partner", "partner_access", "referral", "institution", "position", "position_asset"] as const;
 /** Campos pelos quais a tela pode filtrar. Lista fechada: o nome vai para o SQL. */
 const FILTER_KEYS = ["area", "stage", "side", "currency", "product", "origin", "status", "type", "bank", "company", "year", "owner", "contract"] as const;
 
 export const crmRouter = router({
+  news: staffProcedure.query(() => marketNews()),
+
   overview: staffProcedure.query(async () => {
     const rows: any = await db.execute(sql`select kind, count(*)::int as n from crm_records group by kind`);
     const counts: Record<string, number> = {};

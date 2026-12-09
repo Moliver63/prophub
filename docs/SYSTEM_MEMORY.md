@@ -49,3 +49,9 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Dependência nova: `read-excel-file` (só servidor). Identidade dos registros em `shared/crmsheet.ts` (`identity`).
 - Decisão: o analista importa se o Master liberar (migração 0007, `users.can_import`; checkbox em Equipe e acessos).
 - Pendente: ler outras abas do mesmo .xlsx; baixar modelo de planilha por tipo.
+
+## Sessão 7 (09/12/2026): layout do Admin igual ao CRM de origem (branch crm-layout)
+- Admin agora tem cabeçalho escuro com logo e "Plataforma Propósito Partners", faixa de cotações fixa no topo (TradingView, `MarketStrip.tsx`, com pausa e troca para a PTAX do Banco Central) e menu lateral em botões na ordem do original: Início, Dashboard Gestão, Base de Clientes, Pipeline, Notícias Mercado, Boletador, Câmbios Fechados, Demais operações, MFO Clientes, Financeiro, Parceiros, Leads, Base e revisão, Usuários.
+- As telas do hub (demandas, clientes do hub, fechamentos, câmbio, instituições, ecossistema, indicadores, integrações) ficam num grupo "Hub financeiro" abaixo. O painel antigo do hub passou de `/admin` para `/admin/painel`; `/admin` é o Início.
+- Notícias Mercado: feed RSS da Agência Brasil buscado no servidor (`server/_core/crm/news.ts`), cache de 10 min.
+- Não portado: simulador de mercado e carteira de investimentos da aba Notícias Mercado do original.
