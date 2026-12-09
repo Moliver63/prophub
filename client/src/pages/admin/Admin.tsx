@@ -55,7 +55,7 @@ export default function Admin() {
           <button className="side-toggle mob" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="painel-nav" aria-label={open ? "Fechar menu" : "Abrir menu"}><Icon name={open ? "close" : "menu"} size={20} /></button>
         </div>
         <nav id="painel-nav" aria-label="Painel">{NAV.filter((n) => !n[2] || isMaster).map(([to, label]) => <Link key={to} href={to} title={label} aria-current={loc === to ? "page" : undefined} className={loc === to || (to === "/admin/pipeline" && !!demandMatch) ? "on" : ""}><span className="ini" aria-hidden="true"><Icon name={ICON[to] ?? "nav_dash"} size={20} /></span><span className="lbl">{label}</span></Link>)}</nav>
-        <div className="who">{me.data.email}<br />{isMaster ? "Master" : "Analista"} · <button className="linkbtn small" style={{ color: "#d9bd86" }} onClick={() => logout.mutate()}>Sair</button></div>
+        <div className="who">{me.data.email}<br />{isMaster ? "Master" : "Analista"} · <Link href="/conta" style={{ color: "#d9bd86" }}>Minha conta</Link> · <button className="linkbtn small" style={{ color: "#d9bd86" }} onClick={() => logout.mutate()}>Sair</button></div>
       </aside>
       <div className="main" id="conteudo">{page}</div>
     </div>

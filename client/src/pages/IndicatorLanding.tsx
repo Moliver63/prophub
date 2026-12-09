@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { trpc, errMsg } from "../lib/trpc";
 import { Field } from "../components/ui";
@@ -15,12 +15,15 @@ export default function IndicatorLanding() {
   const [token, setToken] = useState("");
   const [err, setErr] = useState("");
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const g = trpc.auth.google.useQuery();
+  const viaGoogle = new URLSearchParams(location.search).get("google") === "1" && g.data?.pending?.kind === "signup";
+  useEffect(() => { if (viaGoogle && g.data?.pending) setF((x) => ({ ...x, name: x.name || g.data!.pending!.name, email: g.data!.pending!.email })); }, [viaGoogle, g.data]);
   const preview = trpc.indicator.contractPreview.useQuery({ legalName: f.legalName, document: f.document, address: f.address, pixKey: f.pixKey, commissionPct: 0 });
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
     if (!ok) return setErr("Marque o aceite do contrato para continuar.");
-    try { await apply.mutateAsync({ ...f, phone: f.phone || undefined, address: f.address || undefined, accept: true, turnstile: token || undefined }); await utils.auth.me.invalidate(); go("/portal"); }
+    try { await apply.mutateAsync({ ...f, password: viaGoogle ? undefined : f.password, viaGoogle: viaGoogle || undefined, phone: f.phone || undefined, address: f.address || undefined, accept: true, turnstile: token || undefined }); await utils.auth.me.invalidate(); go("/portal"); }
     catch (e) { setErr(errMsg(e)); }
   };
   return (
@@ -43,8 +46,8 @@ export default function IndicatorLanding() {
           <div className="card"><h3>Seus dados de acesso</h3><div className="grid2">
             <Field label="Nome completo"><input value={f.name} onChange={set("name")} autoComplete="name" /></Field>
             <Field label="Telefone"><input type="tel" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: maskPhone(e.target.value) })} autoComplete="tel" /></Field>
-            <Field label="E-mail"><input type="email" value={f.email} onChange={set("email")} autoComplete="email" /></Field>
-            <Field label="Senha" hint="Mínimo de 8 caracteres."><input type="password" value={f.password} onChange={set("password")} autoComplete="new-password" /></Field></div></div>
+            <Field label="E-mail" hint={viaGoogle ? "E-mail confirmado pelo Google." : undefined}><input type="email" value={f.email} onChange={set("email")} autoComplete="email" readOnly={viaGoogle} /></Field>
+            {!viaGoogle && <Field label="Senha" hint="Mínimo de 8 caracteres."><input type="password" value={f.password} onChange={set("password")} autoComplete="new-password" /></Field>}</div></div>
           <div className="card"><h3>Parte contratante (PARTE1)</h3><div className="grid2">
             <Field label="Razão social ou nome completo"><input value={f.legalName} onChange={set("legalName")} /></Field>
             <Field label="CNPJ ou CPF"><input inputMode="numeric" value={f.document} onChange={(e) => setF({ ...f, document: maskDoc(e.target.value) })} /></Field>

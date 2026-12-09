@@ -1,0 +1,66 @@
+import { useEffect, useState } from "react";
+import { Link, useLocation } from "wouter";
+import { trpc, errMsg } from "../lib/trpc";
+import { Field, Button, GoogleG } from "../components/ui";
+import { GOOGLE_ERRORS } from "@shared/oauth";
+import { dateBR } from "@shared/format";
+
+const ROLE: Record<string, string> = { master: "Administrador", analista: "Equipe", assessor: "Assessor", indicador: "Indicador", cliente: "Cliente" };
+
+export default function Account() {
+  const [, go] = useLocation();
+  const utils = trpc.useUtils();
+  const me = trpc.auth.me.useQuery();
+  const ids = trpc.auth.identities.useQuery(undefined, { enabled: !!me.data });
+  const unlink = trpc.auth.unlinkGoogle.useMutation();
+  const setPw = trpc.auth.setPassword.useMutation();
+  const [pw, setPwd] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [err, setErr] = useState("");
+  const [ok, setOk] = useState("");
+  const qs = new URLSearchParams(location.search);
+  useEffect(() => { const e = qs.get("google_erro"); if (e) setErr(GOOGLE_ERRORS[e] ?? GOOGLE_ERRORS.falha); if (qs.get("google") === "vinculado") setOk("Google vinculado. Você já pode entrar com ele."); }, []);
+  useEffect(() => { if (me.isFetched && !me.data) go("/entrar"); }, [me.isFetched, me.data]);
+  if (!me.data) return null;
+  const g = ids.data?.google;
+
+  const doUnlink = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { await unlink.mutateAsync({ password: pw }); setPwd(""); setOk("Google desvinculado."); await utils.auth.identities.invalidate(); } catch (x) { setErr(errMsg(x)); } };
+  const doSetPw = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { await setPw.mutateAsync({ password: newPw }); setNewPw(""); setOk("Senha criada. Agora você entra também com e-mail e senha."); await utils.auth.identities.invalidate(); } catch (x) { setErr(errMsg(x)); } };
+
+  return (
+    <div className="narrow page-head">
+      <span className="eyebrow">Minha conta</span>
+      <h1 className="page-title" style={{ margin: "10px 0 24px" }}>{me.data.name}</h1>
+      <div className="card">
+        <h3>Acesso</h3>
+        <p style={{ margin: 0 }}><b>{me.data.email}</b></p>
+        <p className="muted small" style={{ margin: "4px 0 0" }}>Perfil: {ROLE[me.data.role] ?? me.data.role}. O perfil e as permissões são definidos pelo Hub e não mudam ao vincular o Google.</p>
+      </div>
+      {err && <p className="err" role="alert">{err}</p>}
+      {ok && <p className="okmsg" role="status">{ok}</p>}
+      <div className="card">
+        <h3>Login com Google</h3>
+        {!ids.data?.enabled && <p className="muted small">O login com Google ainda não está ativo neste ambiente.</p>}
+        {ids.data?.enabled && !g && <>
+          <p className="muted small">Vincule sua conta Google para entrar sem digitar a senha. Você continua podendo entrar com e-mail e senha.</p>
+          <a className="btn gbtn" href="/api/auth/google?intent=link"><GoogleG />Vincular conta Google</a></>}
+        {g && <>
+          <p style={{ margin: "0 0 4px" }}><span className="pill ok">Vinculado</span> <b>{g.email}</b></p>
+          <p className="muted small">Desde {dateBR(g.since)}.</p>
+          {ids.data?.passwordSet
+            ? <form onSubmit={doUnlink} className="stack"><Field label="Confirme sua senha para desvincular"><input type="password" value={pw} onChange={(e) => setPwd(e.target.value)} autoComplete="current-password" /></Field><Button className="danger" loading={unlink.isPending}>Desvincular Google</Button></form>
+            : <p className="muted small">Para poder desvincular, crie uma senha abaixo. Sem ela você perderia o acesso.</p>}
+        </>}
+      </div>
+      {ids.data && !ids.data.passwordSet && (
+        <form className="card" onSubmit={doSetPw}>
+          <h3>Criar senha</h3>
+          <p className="muted small">Sua conta foi criada pelo Google e ainda não tem senha.</p>
+          <Field label="Nova senha" hint="Mínimo de 8 caracteres."><input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" /></Field>
+          <Button className="primary" style={{ marginTop: 14 }} loading={setPw.isPending}>Salvar senha</Button>
+        </form>
+      )}
+      <p style={{ marginTop: 24 }}><Link href={["master", "analista"].includes(me.data.role) ? "/admin" : me.data.role === "indicador" ? "/portal" : "/hub"} className="btn">Voltar à minha área</Link></p>
+    </div>
+  );
+}

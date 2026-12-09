@@ -7,6 +7,7 @@ import Track from "./pages/Track";
 import IndicatorLanding from "./pages/IndicatorLanding";
 import Login from "./pages/Login";
 import Portal from "./pages/Portal";
+import Account from "./pages/Account";
 import HubHome from "./pages/hub/HubHome";
 import FxNew from "./pages/hub/FxNew";
 import Inquiry from "./pages/hub/Inquiry";
@@ -45,6 +46,7 @@ export default function App() {
               <Route path="/acompanhar" component={Track} />
               <Route path="/indicador" component={IndicatorLanding} />
               <Route path="/portal" component={Portal} />
+              <Route path="/conta" component={Account} />
               <Route path="/hub" component={HubHome} />
               <Route path="/hub/cambio/nova" component={FxNew} />
               <Route path="/hub/alertas" component={Alerts} />

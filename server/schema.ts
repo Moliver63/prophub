@@ -9,8 +9,21 @@ export const users = pgTable("users", {
   role: text("role").notNull().default("cliente"),
   phone: text("phone"),
   active: boolean("active").notNull().default(true),
+  /** false quando a conta nasceu pelo Google e ainda não tem senha própria. */
+  passwordSet: boolean("password_set").notNull().default(true),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ emailIdx: uniqueIndex("users_email_idx").on(t.email) }));
+
+/** Identidades externas (Google). Só identifica a pessoa; papel e permissões ficam em users.role e nas regras do Hub. */
+export const authIdentities = pgTable("auth_identities", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  provider: text("provider").notNull(),
+  subject: text("subject").notNull(),
+  email: text("email").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  lastLoginAt: timestamp("last_login_at"),
+}, (t) => ({ subjIdx: uniqueIndex("auth_identities_provider_subject_idx").on(t.provider, t.subject), userIdx: uniqueIndex("auth_identities_user_provider_idx").on(t.userId, t.provider) }));
 
 export const demands = pgTable("demands", {
   id: serial("id").primaryKey(),

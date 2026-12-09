@@ -4,9 +4,10 @@ import { z } from "zod";
 import { and, desc, eq, sql, ilike, or } from "drizzle-orm";
 import { db, dbDriver } from "../db";
 import { env } from "../env";
-import { users, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog } from "../schema";
+import { users, authIdentities, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog } from "../schema";
 import { router, publicProcedure, authed, staffProcedure, masterProcedure, audit } from "./trpc";
 import { hashPassword, verifyPassword, signSession, setSession, COOKIE } from "./auth";
+import { googleEnabled, readPending, clearPending, linkIdentity, tooManyTries, resetTries, homeFor } from "./google";
 import { ensureChecklistRows, demandReadiness, newProtocol, newIndicatorCode, registerClosing, stageCounts } from "./services";
 import { getQuotes, getQuote, SYMBOLS } from "./integrations/ptax";
 import { sendMail, mailLayout, emitEvent, whatsappNotify, verifyTurnstile } from "./integrations/notify";
@@ -39,11 +40,62 @@ const authRouter = router({
     return { role: u.role };
   }),
   logout: publicProcedure.mutation(({ ctx }) => { ctx.res.clearCookie(COOKIE, { path: "/" }); return { ok: true }; }),
+
+  /** Estado do login com Google: botão ativo e vínculo/cadastro pendente (cookie assinado, 15 min). */
+  google: publicProcedure.query(({ ctx }) => { const p = readPending(ctx.req); return { enabled: googleEnabled(), pending: p ? { kind: p.typ, email: p.email, name: p.name } : null }; }),
+  /** Mesmo e-mail já cadastrado: o vínculo só vale depois de provar acesso com a senha da conta existente. */
+  confirmGoogleLink: publicProcedure.input(z.object({ password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
+    const p = readPending(ctx.req);
+    if (!p || p.typ !== "link" || !p.uid) throw new TRPCError({ code: "BAD_REQUEST", message: "O login com Google expirou. Comece de novo." });
+    if (tooManyTries(`link:${p.uid}`)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Muitas tentativas. Aguarde alguns minutos." });
+    const [u] = await db.select().from(users).where(eq(users.id, p.uid)).limit(1);
+    if (!u || !u.active || !verifyPassword(input.password, u.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Senha incorreta." });
+    const [taken] = await db.select({ id: authIdentities.id }).from(authIdentities).where(and(eq(authIdentities.provider, "google"), eq(authIdentities.subject, p.sub))).limit(1);
+    if (taken) throw new TRPCError({ code: "CONFLICT", message: "Este Google já está vinculado a uma conta." });
+    const [has] = await db.select({ id: authIdentities.id }).from(authIdentities).where(and(eq(authIdentities.userId, u.id), eq(authIdentities.provider, "google"))).limit(1);
+    if (has) throw new TRPCError({ code: "CONFLICT", message: "Esta conta já tem um Google vinculado. Entre com ele ou desvincule em Minha conta." });
+    await linkIdentity(u.id, p); resetTries(`link:${p.uid}`); clearPending(ctx.res);
+    setSession(ctx.res, signSession(u.id, u.role));
+    await audit(u.email, "google.link", "user", u.id, { googleEmail: p.email, via: "senha" });
+    return { role: u.role, home: homeFor(u.role) };
+  }),
+  /** Primeiro acesso como cliente. Outros papéis seguem convite da equipe ou o cadastro de indicador (com aprovação). */
+  completeGoogleSignup: publicProcedure.input(z.object({ phone: str(40).optional() })).mutation(async ({ input, ctx }) => {
+    const p = readPending(ctx.req);
+    if (!p || p.typ !== "signup") throw new TRPCError({ code: "BAD_REQUEST", message: "O login com Google expirou. Comece de novo." });
+    const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.email, p.email)).limit(1);
+    if (dup) throw new TRPCError({ code: "CONFLICT", message: "Este e-mail já tem cadastro. Entre com Google de novo para vincular." });
+    const [u] = await db.insert(users).values({ email: p.email, name: p.name, phone: input.phone, role: "cliente", passwordSet: false, passwordHash: hashPassword(crypto.randomBytes(24).toString("hex")) }).returning();
+    await linkIdentity(u.id, p); clearPending(ctx.res);
+    setSession(ctx.res, signSession(u.id, u.role));
+    await audit(u.email, "google.signup", "user", u.id);
+    return { role: u.role, home: homeFor(u.role) };
+  }),
+  identities: authed.query(async ({ ctx }) => {
+    const [g] = await db.select().from(authIdentities).where(and(eq(authIdentities.userId, ctx.user.id), eq(authIdentities.provider, "google"))).limit(1);
+    return { google: g ? { email: g.email, since: g.createdAt.toISOString() } : null, passwordSet: ctx.user.passwordSet, enabled: googleEnabled() };
+  }),
+  unlinkGoogle: authed.input(z.object({ password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
+    if (!ctx.user.passwordSet) throw new TRPCError({ code: "BAD_REQUEST", message: "Crie uma senha antes de desvincular o Google, senão você perde o acesso." });
+    if (tooManyTries(`unlink:${ctx.user.id}`)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Muitas tentativas. Aguarde alguns minutos." });
+    if (!verifyPassword(input.password, ctx.user.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Senha incorreta." });
+    await db.delete(authIdentities).where(and(eq(authIdentities.userId, ctx.user.id), eq(authIdentities.provider, "google")));
+    resetTries(`unlink:${ctx.user.id}`);
+    await audit(ctx.user.email, "google.unlink", "user", ctx.user.id);
+    return { ok: true };
+  }),
+  /** Conta criada pelo Google ainda sem senha: define uma para poder entrar também por e-mail. */
+  setPassword: authed.input(z.object({ password: z.string().min(8).max(200) })).mutation(async ({ input, ctx }) => {
+    if (ctx.user.passwordSet) throw new TRPCError({ code: "BAD_REQUEST", message: "Esta conta já tem senha." });
+    await db.update(users).set({ passwordHash: hashPassword(input.password), passwordSet: true }).where(eq(users.id, ctx.user.id));
+    await audit(ctx.user.email, "password.set", "user", ctx.user.id);
+    return { ok: true };
+  }),
 });
 
 const publicRouter = router({
   quotes: publicProcedure.query(() => getQuotes()),
-  config: publicProcedure.query(() => ({ turnstile: !!env.turnstileSecret, ga4: env.ga4 || null, services: SERVICES.length })),
+  config: publicProcedure.query(() => ({ google: googleEnabled(), turnstile: !!env.turnstileSecret, ga4: env.ga4 || null, services: SERVICES.length })),
   indicatorByCode: publicProcedure.input(z.object({ code: str(20) })).query(async ({ input }) => {
     const [i] = await db.select({ code: indicators.code, status: indicators.status }).from(indicators).where(eq(indicators.code, input.code.toUpperCase())).limit(1);
     return i && i.status === "ativo" ? { code: i.code } : null;
@@ -119,15 +171,19 @@ const indicatorRouter = router({
   contractPreview: publicProcedure.input(z.object({ legalName: str(160), document: str(30), address: str(240).optional(), pixKey: str(120).optional(), commissionPct: z.number().min(0).max(100).default(0) })).query(({ input }) =>
     ({ version: CONTRACT_VERSION, text: contractPlainText({ legalName: input.legalName || "(nome)", document: input.document || "(documento)", address: input.address ?? "", pixKey: input.pixKey ?? "", commissionPct: input.commissionPct }) })),
   submitApplication: publicProcedure.input(z.object({
-    name: str(120).min(2), email: str(160).email(), password: z.string().min(8).max(200), phone: str(40).optional(),
+    name: str(120).min(2), email: str(160).email(), password: z.string().min(8).max(200).optional(), viaGoogle: z.boolean().optional(), phone: str(40).optional(),
     legalName: str(160).min(2), document: str(30).min(11), address: str(240).optional(), pixKey: str(120).min(3),
     accept: z.literal(true), signerName: str(160).min(2), turnstile: str(2000).optional(),
   })).mutation(async ({ input, ctx }) => {
     if (!(await verifyTurnstile(input.turnstile, ctx.req.ip))) throw new TRPCError({ code: "FORBIDDEN", message: "Não foi possível validar o envio." });
-    const email = input.email.toLowerCase();
+    const gp = input.viaGoogle ? readPending(ctx.req) : null;
+    if (input.viaGoogle && (!gp || gp.typ !== "signup")) throw new TRPCError({ code: "BAD_REQUEST", message: "O login com Google expirou. Comece de novo." });
+    if (!gp && !input.password) throw new TRPCError({ code: "BAD_REQUEST", message: "Informe uma senha de pelo menos 8 caracteres." });
+    const email = (gp ? gp.email : input.email).toLowerCase();
     const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (dup) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem cadastro." });
-    const [u] = await db.insert(users).values({ email, name: input.name, phone: input.phone, role: "indicador", passwordHash: hashPassword(input.password) }).returning();
+    const [u] = await db.insert(users).values({ email, name: input.name, phone: input.phone, role: "indicador", passwordSet: !gp, passwordHash: hashPassword(gp ? crypto.randomBytes(24).toString("hex") : input.password!) }).returning();
+    if (gp) { await linkIdentity(u.id, gp); clearPending(ctx.res); }
     const [ind] = await db.insert(indicators).values({ userId: u.id, legalName: input.legalName, document: input.document, address: input.address, pixKey: input.pixKey, code: newIndicatorCode(), commissionPct: "0", status: "pendente" }).returning();
     const text = contractPlainText({ legalName: input.legalName, document: input.document, address: input.address ?? "", pixKey: input.pixKey, commissionPct: 0 });
     await db.insert(contractAcceptances).values({ indicatorId: ind.id, version: CONTRACT_VERSION, textHash: crypto.createHash("sha256").update(text).digest("hex"), signerName: input.signerName, signerDocument: input.document, ip: ctx.req.ip, userAgent: String(ctx.req.headers["user-agent"] ?? "").slice(0, 200) });

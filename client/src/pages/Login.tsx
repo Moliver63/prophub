@@ -1,40 +1,99 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { trpc, errMsg } from "../lib/trpc";
-import { Field, Logo, Button } from "../components/ui";
+import { Field, Logo, Button, GoogleG } from "../components/ui";
+import { GOOGLE_ERRORS } from "@shared/oauth";
 
 export default function Login() {
   const [, go] = useLocation();
   const utils = trpc.useUtils();
   const login = trpc.auth.login.useMutation();
   const reg = trpc.auth.register.useMutation();
+  const confirm = trpc.auth.confirmGoogleLink.useMutation();
+  const signup = trpc.auth.completeGoogleSignup.useMutation();
+  const g = trpc.auth.google.useQuery();
   const [mode, setMode] = useState<"in" | "up">("in");
   const [f, setF] = useState({ name: "", email: "", password: "", phone: "" });
   const [err, setErr] = useState("");
+  const [gphone, setGphone] = useState("");
+  const qs = new URLSearchParams(location.search);
+  const gErr = qs.get("google_erro");
+  useEffect(() => { if (gErr) setErr(GOOGLE_ERRORS[gErr] ?? GOOGLE_ERRORS.falha); }, [gErr]);
+  const pending = g.data?.pending ?? null;
+  const dest = (role: string) => (["master", "analista"].includes(role) ? "/admin" : role === "indicador" ? "/portal" : "/hub");
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
     try {
+      if (pending?.kind === "link") {
+        const r = await confirm.mutateAsync({ password: f.password });
+        await utils.auth.me.invalidate(); return go(r.home);
+      }
       const r = mode === "in" ? await login.mutateAsync({ email: f.email, password: f.password }) : await reg.mutateAsync(f);
       await utils.auth.me.invalidate();
-      go(["master", "analista"].includes(r.role) ? "/admin" : r.role === "indicador" ? "/portal" : "/hub");
+      go(dest(r.role));
     } catch (e) { setErr(errMsg(e)); }
   };
+  const finishSignup = async () => {
+    setErr("");
+    try { const r = await signup.mutateAsync({ phone: gphone || undefined }); await utils.auth.me.invalidate(); go(r.home); }
+    catch (e) { setErr(errMsg(e)); }
+  };
+  const cancelGoogle = async () => { setErr(""); await fetch("/api/auth/google/cancelar", { method: "POST" }).catch(() => {}); await utils.auth.google.invalidate(); go("/entrar"); };
+  const busy = login.isPending || reg.isPending || confirm.isPending;
+
   return (
     <div className="login">
       <div>
         <Link href="/" className="back" aria-label="Voltar à página inicial"><Logo /></Link>
-        <form className="card" onSubmit={submit}>
-          <h1 style={{ fontSize: 22, marginBottom: 4 }}>{mode === "in" ? "Entrar" : "Criar conta"}</h1>
-          <p className="muted small">{mode === "in" ? "Clientes, indicadores e equipe usam a mesma entrada." : "Para acompanhar suas demandas em um só lugar."}</p>
-          <div className="stack">
-            {mode === "up" && <Field label="Nome completo"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="name" /></Field>}
-            <Field label="E-mail"><input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
-            <Field label="Senha" hint={mode === "up" ? "Mínimo de 8 caracteres." : undefined}><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete={mode === "in" ? "current-password" : "new-password"} /></Field>
+
+        {pending?.kind === "link" && (
+          <form className="card" onSubmit={submit}>
+            <h1 style={{ fontSize: 22, marginBottom: 4 }}>Vincular o Google</h1>
+            <p className="muted small">Já existe uma conta do Hub com <b>{pending.email}</b>. Confirme a senha dessa conta para vincular o Google. Seu perfil e suas permissões continuam os mesmos.</p>
+            <Field label="Senha da conta existente"><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="current-password" autoFocus /></Field>
+            {err && <p className="err" role="alert">{err}</p>}
+            <Button className="primary block" style={{ marginTop: 20 }} loading={busy}>Confirmar e entrar</Button>
+            <p className="small" style={{ textAlign: "center", margin: "12px 0 0" }}><button type="button" className="linkbtn" onClick={cancelGoogle}>Cancelar</button></p>
+          </form>
+        )}
+
+        {pending?.kind === "signup" && (
+          <div className="card">
+            <h1 style={{ fontSize: 22, marginBottom: 4 }}>Primeiro acesso</h1>
+            <p className="muted small">Google identificou <b>{pending.name}</b> ({pending.email}). Não há conta do Hub com esse e-mail. Como você quer usar a plataforma?</p>
+            <div className="stack">
+              <div className="choice"><b>Sou cliente</b><span className="small muted">Abro demandas e acompanho minhas operações.</span>
+                <Field label="Telefone (opcional)"><input type="tel" inputMode="tel" value={gphone} onChange={(e) => setGphone(e.target.value)} autoComplete="tel" /></Field>
+                <Button className="primary block" loading={signup.isPending} onClick={finishSignup} type="button">Criar minha conta de cliente</Button></div>
+              <div className="choice"><b>Quero ser indicador</b><span className="small muted">Indico clientes e recebo comissão. O cadastro exige contrato e aprovação da equipe.</span>
+                <Link href="/indicador?google=1" className="btn block">Continuar como indicador</Link></div>
+              <p className="small muted" style={{ margin: 0 }}>Assessores, parceiros e equipe entram por convite da Propósito. Se você já recebeu acesso, volte, entre com e-mail e senha e vincule o Google em Minha conta.</p>
+            </div>
+            {err && <p className="err" role="alert">{err}</p>}
+            <p className="small" style={{ textAlign: "center", margin: "12px 0 0" }}><button type="button" className="linkbtn" onClick={cancelGoogle}>Cancelar</button></p>
           </div>
-          {err && <p className="err" role="alert">{err}</p>}
-          <Button className="primary block" style={{ marginTop: 20 }} loading={login.isPending || reg.isPending}>{mode === "in" ? "Entrar" : "Criar conta"}</Button>
-          <p className="small" style={{ textAlign: "center", margin: "16px 0 0" }}><button type="button" className="linkbtn" onClick={() => { setMode(mode === "in" ? "up" : "in"); setErr(""); }}>{mode === "in" ? "Ainda não tenho conta" : "Já tenho conta"}</button></p>
-        </form>
+        )}
+
+        {!pending && (
+          <form className="card" onSubmit={submit}>
+            <h1 style={{ fontSize: 22, marginBottom: 4 }}>{mode === "in" ? "Entrar" : "Criar conta"}</h1>
+            <p className="muted small">{mode === "in" ? "Clientes, parceiros, indicadores e equipe usam a mesma entrada." : "Para acompanhar suas demandas em um só lugar."}</p>
+            {g.data?.enabled && (<>
+              <a className="btn block gbtn" href="/api/auth/google"><GoogleG />Entrar com Google</a>
+              <div className="or" role="separator"><span>ou use e-mail e senha</span></div>
+            </>)}
+            <div className="stack">
+              {mode === "up" && <Field label="Nome completo"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="name" /></Field>}
+              <Field label="E-mail"><input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="email" /></Field>
+              <Field label="Senha" hint={mode === "up" ? "Mínimo de 8 caracteres." : undefined}><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete={mode === "in" ? "current-password" : "new-password"} /></Field>
+            </div>
+            {err && <p className="err" role="alert">{err}</p>}
+            <Button className="primary block" style={{ marginTop: 20 }} loading={busy}>{mode === "in" ? "Entrar" : "Criar conta"}</Button>
+            <p className="small" style={{ textAlign: "center", margin: "16px 0 0" }}><button type="button" className="linkbtn" onClick={() => { setMode(mode === "in" ? "up" : "in"); setErr(""); }}>{mode === "in" ? "Ainda não tenho conta" : "Já tenho conta"}</button></p>
+            <p className="small" style={{ textAlign: "center", margin: "4px 0 0" }}><Link href="/acompanhar">Acompanhar demanda com protocolo e e-mail</Link></p>
+          </form>
+        )}
       </div>
     </div>
   );

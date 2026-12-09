@@ -15,6 +15,13 @@
       "when": 1796816571306,
       "tag": "0001_hub_base",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796821050033,
+      "tag": "0002_nostalgic_spacker_dave",
+      "breakpoints": true
     }
   ]
 }

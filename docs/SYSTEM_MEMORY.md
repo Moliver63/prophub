@@ -33,3 +33,7 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Navegação: Soluções, Parceiros, Indicadores, Acompanhar demanda; menu móvel fecha com Esc, toque fora e seleção. Painel com menu lateral recolhível (ícones) e menu móvel. "Parceiros" financeiros passaram a ser "Instituições" na interface (rota mantida).
 - Home: nova proposta de valor, seção de três perfis (cliente, parceiro profissional, indicador). White label aparece como "em avaliação", sem simular funcionalidade.
 - Pendências: páginas de Privacidade e Termos de uso não existem (rodapé não linka); contato institucional não cadastrado; cadastro de parceiro profissional e white label seguem sem implementação; cabeçalhos de cache dos estáticos no servidor.
+
+## Sessão 4 (09/12/2026): login com Google (branch google-login)
+- Padrão da Shadia Hasan: rotas `/api/auth/google` e `/api/auth/google/callback`, variáveis `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`. Diferença deliberada: aqui o mesmo e-mail NÃO entra direto, exige confirmar a senha da conta existente.
+- Detalhes em docs/GOOGLE_LOGIN.md. Validação do id_token no servidor com `jose`. Pendente: cadastrar o cliente OAuth no Google Cloud e as variáveis no Render; convite por e-mail para assessor/parceiro (hoje a equipe cria o usuário em Usuários e a pessoa vincula o Google).
