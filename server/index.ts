@@ -16,6 +16,7 @@ import { hashPassword } from "./_core/auth";
 import { ensureChecklistRows } from "./_core/services";
 import { buildChecklist, type Profile, type ServiceKey } from "../shared/catalog";
 import { emitEvent } from "./_core/integrations/notify";
+import { registerGoogleRoutes } from "./_core/google";
 
 async function bootstrap() {
   await initDb();
@@ -34,6 +35,7 @@ async function bootstrap() {
   app.use(cookieParser());
 
   app.get("/api/health", (_q, r) => r.json({ ok: true, db: dbDriver }));
+  registerGoogleRoutes(app);
   app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));
   app.post("/mcp", mcpHandler);
 

@@ -89,7 +89,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             </div>
             <div><h2 className="fh">Soluções</h2>{SERVICES.map((s) => <Link key={s.key} href={`/demanda?servico=${s.key}`}>{s.label}</Link>)}</div>
             <div><h2 className="fh">Acessos</h2>
-              <Link href="/demanda">Abrir demanda</Link><Link href="/acompanhar">Acompanhar demanda</Link><Link href="/entrar">Área do cliente</Link><Link href="/entrar">Área do parceiro</Link><Link href="/indicador">Programa de indicadores</Link><Link href="/hub">Hub de câmbio</Link>
+              <Link href="/demanda">Abrir demanda</Link><Link href="/acompanhar">Acompanhar demanda</Link><Link href="/entrar">Área do cliente</Link><Link href="/conta">Minha conta</Link><Link href="/entrar">Área do parceiro</Link><Link href="/indicador">Programa de indicadores</Link><Link href="/hub">Hub de câmbio</Link>
             </div>
           </div>
           <p className="small legal">Confidencial. Os dados enviados seguem a LGPD e o sigilo bancário aplicável às operações. As condições de cada operação são definidas pelas instituições financeiras. A PTAX exibida é referência oficial do Banco Central e não é cotação comercial executável.</p>

@@ -9,8 +9,21 @@ export const users = pgTable("users", {
   role: text("role").notNull().default("cliente"),
   phone: text("phone"),
   active: boolean("active").notNull().default(true),
+  /** false quando a conta nasceu pelo Google e ainda não tem senha própria. */
+  passwordSet: boolean("password_set").notNull().default(true),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ emailIdx: uniqueIndex("users_email_idx").on(t.email) }));
+
+/** Identidades externas (Google). Só identifica a pessoa; papel e permissões ficam em users.role e nas regras do Hub. */
+export const authIdentities = pgTable("auth_identities", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  provider: text("provider").notNull(),
+  subject: text("subject").notNull(),
+  email: text("email").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  lastLoginAt: timestamp("last_login_at"),
+}, (t) => ({ subjIdx: uniqueIndex("auth_identities_provider_subject_idx").on(t.provider, t.subject), userIdx: uniqueIndex("auth_identities_user_provider_idx").on(t.userId, t.provider) }));
 
 export const demands = pgTable("demands", {
   id: serial("id").primaryKey(),
@@ -313,3 +326,17 @@ export const outbox = pgTable("outbox", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   deliveredAt: timestamp("delivered_at"),
 }, (t) => ({ stIdx: index("outbox_status_idx").on(t.status, t.nextAttemptAt) }));
+
+/** Convites para a equipe (master, analista, assessor). O token aparece uma vez; aqui só o hash SHA-256. */
+export const staffInvites = pgTable("staff_invites", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull(),
+  role: text("role").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  invitedBy: integer("invited_by").notNull().references(() => users.id),
+  acceptedAt: timestamp("accepted_at"),
+  acceptedBy: integer("accepted_by").references(() => users.id),
+  revokedAt: timestamp("revoked_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ tokenIdx: uniqueIndex("staff_invites_token_idx").on(t.tokenHash), emailIdx: index("staff_invites_email_idx").on(t.email) }));

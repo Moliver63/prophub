@@ -17,5 +17,9 @@ export const env = {
   whatsappPhoneId: process.env.WHATSAPP_PHONE_ID ?? "",
   whatsappNotify: process.env.WHATSAPP_NOTIFY_TO ?? "",
   turnstileSecret: process.env.TURNSTILE_SECRET ?? "",
+  googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+  /** Se vazio, usa APP_URL + /api/auth/google/callback. */
+  googleCallbackUrl: process.env.GOOGLE_CALLBACK_URL ?? "",
   ga4: process.env.VITE_GA4_ID ?? "",
 };
