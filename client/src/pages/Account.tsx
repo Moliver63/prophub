@@ -14,6 +14,10 @@ export default function Account() {
   const ids = trpc.auth.identities.useQuery(undefined, { enabled: !!me.data });
   const unlink = trpc.auth.unlinkGoogle.useMutation();
   const setPw = trpc.auth.setPassword.useMutation();
+  const chEmail = trpc.auth.changeEmail.useMutation();
+  const chPw = trpc.auth.changePassword.useMutation();
+  const [em, setEm] = useState({ email: "", password: "" });
+  const [cp, setCp] = useState({ current: "", password: "" });
   const [pw, setPwd] = useState("");
   const [newPw, setNewPw] = useState("");
   const [err, setErr] = useState("");
@@ -26,6 +30,10 @@ export default function Account() {
 
   const doUnlink = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { await unlink.mutateAsync({ password: pw }); setPwd(""); setOk("Google desvinculado."); await utils.auth.identities.invalidate(); } catch (x) { setErr(errMsg(x)); } };
   const doSetPw = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { await setPw.mutateAsync({ password: newPw }); setNewPw(""); setOk("Senha criada. Agora você entra também com e-mail e senha."); await utils.auth.identities.invalidate(); } catch (x) { setErr(errMsg(x)); } };
+
+  const isStaff = ["master", "analista", "assessor"].includes(me.data.role);
+  const doEmail = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { const r = await chEmail.mutateAsync(em); setEm({ email: "", password: "" }); setOk(`E-mail de login alterado para ${r.email}.`); await utils.auth.me.invalidate(); } catch (x) { setErr(errMsg(x)); } };
+  const doChPw = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { await chPw.mutateAsync(cp); setCp({ current: "", password: "" }); setOk("Senha alterada."); } catch (x) { setErr(errMsg(x)); } };
 
   return (
     <div className="narrow page-head">
@@ -58,6 +66,27 @@ export default function Account() {
           <p className="muted small">Sua conta foi criada pelo Google e ainda não tem senha.</p>
           <Field label="Nova senha" hint="Mínimo de 8 caracteres."><input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" /></Field>
           <Button className="primary" style={{ marginTop: 14 }} loading={setPw.isPending}>Salvar senha</Button>
+        </form>
+      )}
+      {ids.data?.passwordSet && (
+        <form className="card" onSubmit={doChPw}>
+          <h3>Alterar senha</h3>
+          <div className="stack">
+            <Field label="Senha atual"><input type="password" value={cp.current} onChange={(e) => setCp({ ...cp, current: e.target.value })} autoComplete="current-password" required /></Field>
+            <Field label="Nova senha" hint="Mínimo de 10 caracteres."><input type="password" value={cp.password} onChange={(e) => setCp({ ...cp, password: e.target.value })} autoComplete="new-password" minLength={10} required /></Field>
+          </div>
+          <Button className="primary" style={{ marginTop: 14 }} loading={chPw.isPending}>Alterar senha</Button>
+        </form>
+      )}
+      {isStaff && ids.data?.passwordSet && (
+        <form className="card" onSubmit={doEmail}>
+          <h3>E-mail de login</h3>
+          <p className="muted small">É o e-mail que você usa para entrar e que recebe os avisos do Hub. O vínculo com o Google continua, mas o login com Google só serve de atalho: a senha segue sendo a base.</p>
+          <div className="stack">
+            <Field label="Novo e-mail"><input type="email" value={em.email} onChange={(e) => setEm({ ...em, email: e.target.value })} autoComplete="email" required /></Field>
+            <Field label="Confirme com a sua senha"><input type="password" value={em.password} onChange={(e) => setEm({ ...em, password: e.target.value })} autoComplete="current-password" required /></Field>
+          </div>
+          <Button className="primary" style={{ marginTop: 14 }} loading={chEmail.isPending}>Alterar e-mail</Button>
         </form>
       )}
       <p style={{ marginTop: 24 }}><Link href={["master", "analista"].includes(me.data.role) ? "/admin" : me.data.role === "indicador" ? "/portal" : "/hub"} className="btn">Voltar à minha área</Link></p>

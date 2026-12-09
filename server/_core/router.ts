@@ -120,6 +120,30 @@ const authRouter = router({
     return { ok: true };
   }),
   /** Conta criada pelo Google ainda sem senha: define uma para poder entrar também por e-mail. */
+  /** Troca de e-mail de login da equipe. Exige a senha atual. Clientes ficam de fora: as demandas deles são ligadas ao e-mail de contato. */
+  changeEmail: authedAny.input(z.object({ password: z.string().min(1).max(200), email: str(160).email() })).mutation(async ({ input, ctx }) => {
+    if (!["master", "analista", "assessor"].includes(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "A troca de e-mail é só para a equipe." });
+    if (!ctx.user.passwordSet) throw new TRPCError({ code: "BAD_REQUEST", message: "Crie uma senha antes de trocar o e-mail." });
+    if (tooManyTries(`email:${ctx.user.id}`)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Muitas tentativas. Aguarde alguns minutos." });
+    if (!verifyPassword(input.password, ctx.user.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Senha incorreta." });
+    const email = input.email.toLowerCase();
+    if (email === ctx.user.email) throw new TRPCError({ code: "BAD_REQUEST", message: "Esse já é o seu e-mail de login." });
+    const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+    if (dup) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já está em uso por outra conta." });
+    await db.update(users).set({ email }).where(eq(users.id, ctx.user.id));
+    resetTries(`email:${ctx.user.id}`);
+    await audit(email, "user.email.change", "user", ctx.user.id, { from: ctx.user.email, to: email });
+    return { email };
+  }),
+  changePassword: authedAny.input(z.object({ current: z.string().min(1).max(200), password: z.string().min(10).max(200) })).mutation(async ({ input, ctx }) => {
+    if (!ctx.user.passwordSet) throw new TRPCError({ code: "BAD_REQUEST", message: "Use Criar senha." });
+    if (tooManyTries(`pw:${ctx.user.id}`)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Muitas tentativas. Aguarde alguns minutos." });
+    if (!verifyPassword(input.current, ctx.user.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Senha atual incorreta." });
+    await db.update(users).set({ passwordHash: hashPassword(input.password) }).where(eq(users.id, ctx.user.id));
+    resetTries(`pw:${ctx.user.id}`);
+    await audit(ctx.user.email, "password.change", "user", ctx.user.id);
+    return { ok: true };
+  }),
   setPassword: authedAny.input(z.object({ password: z.string().min(8).max(200) })).mutation(async ({ input, ctx }) => {
     if (ctx.user.passwordSet) throw new TRPCError({ code: "BAD_REQUEST", message: "Esta conta já tem senha." });
     await db.update(users).set({ passwordHash: hashPassword(input.password), passwordSet: true }).where(eq(users.id, ctx.user.id));
