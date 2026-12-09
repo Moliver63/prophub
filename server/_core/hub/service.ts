@@ -1,0 +1,129 @@
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { db } from "../../db";
+import { hubClients, partners, inquiries, offers, operations, caseEvents, consents, dataFlows, notifications, users, alertRules, shares } from "../../schema";
+import { getQuote } from "../integrations/ptax";
+import { sendMail, mailLayout, emitEvent } from "../integrations/notify";
+import { runConnector, pricingFromPartner } from "./connectors";
+import { PRODUCT_BY_KEY, OPERATION_STATUS_LABEL, kindOfStatus, type OperationStatus } from "../../../shared/products";
+import { priceFx, rankOffers, summaryText, type FxQuote, type FxRequest, type Preferences } from "../../../shared/fx";
+import { env } from "../../env";
+import crypto from "node:crypto";
+
+type User = typeof users.$inferSelect;
+export const isStaff = (u: User) => u.role === "master" || u.role === "analista";
+
+/** Quem pode ver/operar um cliente: equipe, o assessor responsável ou o próprio cliente. */
+export async function clientAccess(u: User, clientId: number) {
+  const [c] = await db.select().from(hubClients).where(eq(hubClients.id, clientId)).limit(1);
+  if (!c) return null;
+  if (isStaff(u)) return { client: c, as: "equipe" as const };
+  if (u.role === "assessor" && c.advisorId === u.id) return { client: c, as: "assessor" as const };
+  if (c.userId === u.id || (c.userId == null && c.email.toLowerCase() === u.email.toLowerCase())) {
+    if (c.userId == null) await db.update(hubClients).set({ userId: u.id }).where(eq(hubClients.id, c.id));
+    return { client: { ...c, userId: u.id }, as: "cliente" as const };
+  }
+  return null;
+}
+
+export async function myClients(u: User) {
+  if (isStaff(u)) return db.select().from(hubClients).orderBy(desc(hubClients.createdAt)).limit(300);
+  if (u.role === "assessor") return db.select().from(hubClients).where(eq(hubClients.advisorId, u.id)).orderBy(desc(hubClients.createdAt));
+  let rows = await db.select().from(hubClients).where(sql`${hubClients.userId} = ${u.id} or (${hubClients.userId} is null and lower(${hubClients.email}) = ${u.email.toLowerCase()})`);
+  if (rows.length === 0) { const [c] = await db.insert(hubClients).values({ userId: u.id, type: "PF", name: u.name, email: u.email, phone: u.phone }).returning(); rows = [c]; }
+  else for (const r of rows) if (!r.userId) await db.update(hubClients).set({ userId: u.id }).where(eq(hubClients.id, r.id));
+  return rows;
+}
+
+const protocolOf = () => `CB-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, "0")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+
+export async function logEvent(e: typeof caseEvents.$inferInsert) { await db.insert(caseEvents).values(e); }
+
+/** Notifica quem acompanha o caso: cliente (se com login) e assessor. App + e-mail. */
+export async function notifyCase(clientId: number, title: string, body: string, link: string, opts: { client?: boolean; advisor?: boolean; channels?: string[] } = {}) {
+  const [c] = await db.select().from(hubClients).where(eq(hubClients.id, clientId)).limit(1); if (!c) return;
+  const ids: number[] = []; if ((opts.client ?? true) && c.userId) ids.push(c.userId); if ((opts.advisor ?? true) && c.advisorId) ids.push(c.advisorId);
+  const channels = opts.channels ?? ["app", "email"];
+  for (const uid of [...new Set(ids)]) {
+    const [u] = await db.select().from(users).where(eq(users.id, uid)).limit(1); if (!u) continue;
+    const status: Record<string, string> = {};
+    if (channels.includes("app")) status.app = "entregue";
+    if (channels.includes("email")) { const r = await sendMail(u.email, title, mailLayout(title, `<p>${body}</p><p><a href="${env.appUrl}${link}">Abrir no hub</a></p>`)); status.email = (r as any).dev ? "nao_configurado" : r.ok ? "enviado" : "falhou"; }
+    if (channels.includes("whatsapp")) status.whatsapp = "indisponivel_sem_modelo_aprovado";
+    await db.insert(notifications).values({ userId: uid, title, body, link, channelStatus: status });
+  }
+}
+
+export interface CreateInquiryInput {
+  clientId: number; createdBy: number | null; params: { direction: "saida" | "entrada"; currency: string; amountForeign: number; purpose?: string; targetEffectiveRate?: number | null };
+  actor: string; sharedWithClient: boolean; consentBy: string; onlyParametrized?: boolean; autoReason?: string;
+}
+
+/** Consulta de câmbio: valida consentimento, consulta parceiros compatíveis, registra ofertas, circulação de dados e linha do tempo. */
+export async function createFxInquiry(inp: CreateInquiryInput) {
+  const [client] = await db.select().from(hubClients).where(eq(hubClients.id, inp.clientId)).limit(1);
+  if (!client) throw new Error("Cliente não encontrado.");
+  const ref = await getQuote(inp.params.currency);
+  if (ref.buy == null || ref.sell == null) throw new Error("Cotação de referência indisponível agora. Tente novamente em instantes.");
+  const eligible = (await db.select().from(partners).where(eq(partners.active, true))).filter((p) => p.products.includes("cambio") && (!inp.onlyParametrized || p.connectorMode === "parametrizado"));
+  if (eligible.length === 0) throw new Error("Nenhum parceiro de câmbio ativo.");
+  const prefs = (client.preferences ?? {}) as Preferences;
+  const [inq] = await db.insert(inquiries).values({
+    protocol: protocolOf(), product: "cambio", clientId: client.id, createdBy: inp.createdBy,
+    params: inp.params, prefsSnapshot: { ...prefs, targetEffectiveRate: inp.params.targetEffectiveRate ?? prefs.targetEffectiveRate ?? null },
+    sharedWithClient: inp.sharedWithClient, referenceRate: { symbol: ref.symbol, buy: ref.buy, sell: ref.sell, refDate: ref.refDate, source: ref.source },
+  }).returning();
+  await db.insert(consents).values({ clientId: client.id, inquiryId: inq.id, scope: "consulta_cambio", partnerIds: eligible.map((p) => p.id), fields: ["produto", "direção", "moeda", "valor", "finalidade"], grantedBy: inp.consentBy });
+  await logEvent({ inquiryId: inq.id, label: inp.autoReason ?? "Consulta criada e consentimento registrado", owner: inp.autoReason ? "hub" : "cliente", actor: inp.actor });
+  await db.insert(dataFlows).values({ clientId: client.id, inquiryId: inq.id, direction: "recebido", counterparty: ref.source.startsWith("BCB") ? "Banco Central (PTAX)" : ref.source, dataset: `Cotação de referência ${ref.symbol}`, fields: ["compra", "venda", "data"], mode: "api" });
+
+  const request: FxRequest = { direction: inp.params.direction, currency: inp.params.currency, amountForeign: inp.params.amountForeign };
+  for (const p of eligible) {
+    const res = await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: ref.source.startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol: inq.protocol, purpose: inp.params.purpose });
+    if (res.type === "skip") continue;
+    if (res.type === "offer") {
+      await db.insert(offers).values({ inquiryId: inq.id, partnerId: p.id, kind: res.kind, status: "valida", metrics: { quote: res.quote }, expiresAt: res.expiresAt, source: res.source, partnerReference: res.reference, pendencies: res.pendencies });
+      if (res.sent) await db.insert(dataFlows).values({ clientId: client.id, inquiryId: inq.id, direction: "enviado", counterparty: p.name, dataset: "Consulta de câmbio", fields: res.sent, mode: "api" });
+      await db.insert(dataFlows).values({ clientId: client.id, inquiryId: inq.id, direction: "recebido", counterparty: res.sent ? p.name : `Condições cadastradas de ${p.name}`, dataset: res.kind === "proposta" ? "Proposta de câmbio" : "Parâmetros de preço (cálculo interno, nenhum dado do cliente enviado)", fields: ["taxa", "tarifas", "prazo", "validade"], mode: res.sent ? "api" : "calculo" });
+    } else {
+      await db.insert(offers).values({ inquiryId: inq.id, partnerId: p.id, kind: "simulacao", status: "aguardando_parceiro", metrics: null, expiresAt: null, source: res.source, pendencies: res.pendencies });
+      await logEvent({ inquiryId: inq.id, stepKey: "proposta", label: `${p.name}: ${res.reason}`, owner: "parceiro", mode: "manual", status: "pendente", actor: "hub" });
+    }
+  }
+  emitEvent("inquiry.created", { protocol: inq.protocol, product: "cambio", clientId: client.id });
+  return inq;
+}
+
+export interface OfferView { id: number; partnerId: number; partnerName: string; kind: "simulacao" | "proposta"; status: string; quote: FxQuote | null; expiresAt: string | null; expired: boolean; source: string; pendencies: string[]; updatedAt: string; reasons: string[]; rank: number | null; reference: string | null }
+
+export async function inquiryView(id: number) {
+  const [inq] = await db.select().from(inquiries).where(eq(inquiries.id, id)).limit(1); if (!inq) return null;
+  const [client] = await db.select().from(hubClients).where(eq(hubClients.id, inq.clientId)).limit(1);
+  const rows = await db.select({ o: offers, pn: partners.name }).from(offers).innerJoin(partners, eq(partners.id, offers.partnerId)).where(eq(offers.inquiryId, id));
+  const now = Date.now();
+  const prefs = inq.prefsSnapshot as Preferences;
+  const params = inq.params as any;
+  const priced = rows.filter((r) => r.o.metrics?.quote && r.o.status !== "recusada");
+  const ranked = rankOffers(priced.map((r) => ({ id: r.o.id, partnerId: r.o.partnerId, partnerName: r.pn, kind: r.o.kind as "simulacao" | "proposta", finalCost: r.o.metrics!.quote.finalCost, effectiveRate: r.o.metrics!.quote.effectiveRate, settlementDays: r.o.metrics!.quote.settlementDays, expiresAt: r.o.expiresAt ? new Date(r.o.expiresAt).getTime() : null })), params.direction, prefs);
+  const rk = new Map(ranked.map((r) => [r.id, r]));
+  const list: OfferView[] = rows.map((r) => ({
+    id: r.o.id, partnerId: r.o.partnerId, partnerName: r.pn, kind: r.o.kind as any, status: r.o.status, quote: (r.o.metrics?.quote as FxQuote) ?? null,
+    expiresAt: r.o.expiresAt ? new Date(r.o.expiresAt).toISOString() : null, expired: !!r.o.expiresAt && new Date(r.o.expiresAt).getTime() < now, source: r.o.source, pendencies: r.o.pendencies,
+    updatedAt: new Date(r.o.updatedAt).toISOString(), reasons: rk.get(r.o.id)?.reasons ?? [], rank: rk.get(r.o.id)?.rank ?? null, reference: r.o.partnerReference,
+  }));
+  const ops = await db.select().from(operations).where(eq(operations.inquiryId, id));
+  const events = await db.select().from(caseEvents).where(eq(caseEvents.inquiryId, id)).orderBy(caseEvents.id);
+  const flows = await db.select().from(dataFlows).where(eq(dataFlows.inquiryId, id)).orderBy(dataFlows.id);
+  const sh = await db.select().from(shares).where(eq(shares.inquiryId, id)).orderBy(desc(shares.id));
+  return { inquiry: inq, client, offers: list, operation: ops[0] ?? null, events, flows, shares: sh, preferences: prefs };
+}
+
+export function offerSummary(view: NonNullable<Awaited<ReturnType<typeof inquiryView>>>, offerId: number) {
+  const o = view.offers.find((x) => x.id === offerId); if (!o?.quote) return null;
+  const op = view.operation && view.operation.offerId === offerId ? (view.operation.status as OperationStatus) : null;
+  const kind = op ? kindOfStatus(op) : o.kind;
+  const params = view.inquiry.params as any;
+  return { kind, text: summaryText({ kind, protocol: view.inquiry.protocol, partnerName: o.partnerName, direction: params.direction, currency: params.currency, amountForeign: params.amountForeign, q: o.quote, expiresAt: o.expiresAt, purpose: params.purpose }) };
+}
+
+export const statusLabel = (s: string) => OPERATION_STATUS_LABEL[s as OperationStatus] ?? s;
+export { PRODUCT_BY_KEY, pricingFromPartner, alertRules, inArray, and };

@@ -1,0 +1,1 @@
+{ "name": "Propósito Hub Financeiro", "short_name": "Propósito Hub", "start_url": "/", "display": "standalone", "background_color": "#000f2e", "theme_color": "#000f2e", "icons": [{ "src": "/mark-white.png", "sizes": "220x213", "type": "image/png" }] }

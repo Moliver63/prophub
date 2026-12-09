@@ -1,0 +1,278 @@
+import crypto from "node:crypto";
+import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+import { and, desc, eq, sql, ilike, or } from "drizzle-orm";
+import { db, dbDriver } from "../db";
+import { env } from "../env";
+import { users, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog } from "../schema";
+import { router, publicProcedure, authed, staffProcedure, masterProcedure, audit } from "./trpc";
+import { hashPassword, verifyPassword, signSession, setSession, COOKIE } from "./auth";
+import { ensureChecklistRows, demandReadiness, newProtocol, newIndicatorCode, registerClosing, stageCounts } from "./services";
+import { getQuotes, getQuote, SYMBOLS } from "./integrations/ptax";
+import { sendMail, mailLayout, emitEvent, whatsappNotify, verifyTurnstile } from "./integrations/notify";
+import { triage } from "./integrations/ai";
+import { STAGES, SERVICES, DOC_STATUS, buildChecklist, type Profile, type ServiceKey } from "../../shared/catalog";
+import { calcBoleta } from "../../shared/boleta";
+import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
+import { commissionFor } from "../../shared/commission";
+
+const serviceKeys = SERVICES.map((s) => s.key) as [ServiceKey, ...ServiceKey[]];
+const stageKeys = STAGES.map((s) => s.key) as [string, ...string[]];
+const str = (max = 400) => z.string().trim().max(max);
+const rec = z.record(z.string(), z.record(z.string(), z.string().max(4000)));
+const flat = z.record(z.string(), z.string().max(4000));
+
+const authRouter = router({
+  me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, role: ctx.user.role } : null),
+  login: publicProcedure.input(z.object({ email: str(160).email(), password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
+    const [u] = await db.select().from(users).where(eq(users.email, input.email.toLowerCase())).limit(1);
+    if (!u || !u.active || !verifyPassword(input.password, u.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "E-mail ou senha incorretos." });
+    setSession(ctx.res, signSession(u.id, u.role));
+    return { role: u.role, name: u.name };
+  }),
+  register: publicProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(8).max(200), phone: str(40).optional() })).mutation(async ({ input, ctx }) => {
+    const email = input.email.toLowerCase();
+    const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+    if (dup) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem cadastro. Entre com a sua senha." });
+    const [u] = await db.insert(users).values({ email, name: input.name, phone: input.phone, passwordHash: hashPassword(input.password), role: "cliente" }).returning();
+    setSession(ctx.res, signSession(u.id, u.role));
+    return { role: u.role };
+  }),
+  logout: publicProcedure.mutation(({ ctx }) => { ctx.res.clearCookie(COOKIE, { path: "/" }); return { ok: true }; }),
+});
+
+const publicRouter = router({
+  quotes: publicProcedure.query(() => getQuotes()),
+  config: publicProcedure.query(() => ({ turnstile: !!env.turnstileSecret, ga4: env.ga4 || null, services: SERVICES.length })),
+  indicatorByCode: publicProcedure.input(z.object({ code: str(20) })).query(async ({ input }) => {
+    const [i] = await db.select({ code: indicators.code, status: indicators.status }).from(indicators).where(eq(indicators.code, input.code.toUpperCase())).limit(1);
+    return i && i.status === "ativo" ? { code: i.code } : null;
+  }),
+  /** Abre uma demanda. Funciona sem login; com login, vincula à conta. */
+  createDemand: publicProcedure.input(z.object({
+    profile: z.enum(["PF", "PJ"]),
+    services: z.array(z.enum(serviceKeys)).min(1).max(8),
+    details: rec.optional(), kyc: flat.optional(), fidc: flat.optional(),
+    notes: str(4000).optional(),
+    contactName: str(120).min(2), contactRole: str(120).optional(),
+    contactEmail: str(160).email(), contactPhone: str(40).optional(),
+    companyOrPerson: str(160).optional(),
+    ref: str(20).optional(), turnstile: str(2000).optional(),
+  })).mutation(async ({ input, ctx }) => {
+    if (!(await verifyTurnstile(input.turnstile, ctx.req.ip))) throw new TRPCError({ code: "FORBIDDEN", message: "Não foi possível validar o envio. Tente novamente." });
+    const services = [...new Set(input.services)];
+    const unsupported = services.filter((s) => !SERVICES.find((x) => x.key === s)?.profiles.includes(input.profile));
+    if (unsupported.length) throw new TRPCError({ code: "BAD_REQUEST", message: `Serviço indisponível para ${input.profile}: ${unsupported.join(", ")}.` });
+    let indicatorId: number | null = null;
+    if (input.ref) {
+      const [i] = await db.select().from(indicators).where(and(eq(indicators.code, input.ref.toUpperCase()), eq(indicators.status, "ativo"))).limit(1);
+      indicatorId = i?.id ?? null;
+    }
+    const amountRaw = Object.values(input.details ?? {}).map((d) => d.valor).find(Boolean);
+    const amount = amountRaw ? Number(amountRaw.replace(/\./g, "").replace(",", ".")) : NaN;
+    const protocol = newProtocol();
+    const [d] = await db.insert(demands).values({
+      protocol, userId: ctx.user?.id ?? null, indicatorId, profile: input.profile, services,
+      payload: { details: input.details ?? {}, kyc: input.kyc ?? {}, fidc: input.fidc ?? {}, notes: input.notes ?? "" },
+      contactName: input.contactName, contactRole: input.contactRole, contactEmail: input.contactEmail.toLowerCase(),
+      contactPhone: input.contactPhone, companyOrPerson: input.companyOrPerson, amount: Number.isFinite(amount) ? String(amount) : null,
+    }).returning();
+    await ensureChecklistRows(d.id, input.profile, services);
+    const link = `${env.appUrl}/acompanhar?protocolo=${protocol}`;
+    sendMail(d.contactEmail, `Recebemos sua demanda ${protocol}`, mailLayout("Demanda recebida", `<p>Olá, ${d.contactName}. Sua demanda foi registrada com o protocolo <b>${protocol}</b>.</p><p>Acompanhe e envie os documentos pelo link: <a href="${link}">${link}</a></p>`));
+    if (env.notifyEmail) sendMail(env.notifyEmail, `Nova demanda ${protocol}`, mailLayout("Nova demanda", `<p>${d.contactName} (${input.profile}) pediu: ${services.join(", ")}.</p>`));
+    whatsappNotify(`Nova demanda ${protocol}: ${d.contactName} (${input.profile}) · ${services.join(", ")}`);
+    emitEvent("demand.created", { protocol, profile: input.profile, services, indicatorId });
+    return { protocol, id: d.id };
+  }),
+  /** Acompanhamento sem login: protocolo + e-mail de contato. */
+  track: publicProcedure.input(z.object({ protocol: str(40), email: str(160).email() })).query(async ({ input }) => {
+    const [d] = await db.select().from(demands).where(and(eq(demands.protocol, input.protocol.toUpperCase()), eq(demands.contactEmail, input.email.toLowerCase()))).limit(1);
+    if (!d) throw new TRPCError({ code: "NOT_FOUND", message: "Não encontramos uma demanda com esses dados." });
+    return clientView(d.id);
+  }),
+});
+
+async function clientView(demandId: number) {
+  const r = await demandReadiness(demandId);
+  if (!r) throw new TRPCError({ code: "NOT_FOUND" });
+  const items = buildChecklist(r.demand.profile as Profile, r.demand.services as ServiceKey[]);
+  const docs = items.map((i) => {
+    const rows = r.docs.filter((d) => d.itemId === i.id && (d.fileName || d.status !== "pendente"));
+    const status = rows.sort((a, b) => DOC_STATUS.indexOf(b.status as any) - DOC_STATUS.indexOf(a.status as any))[0]?.status ?? "pendente";
+    return { ...i, status, files: rows.filter((x) => x.fileName).map((x) => ({ name: x.fileName!, url: x.fileUrl })), note: rows.find((x) => x.note)?.note ?? null };
+  });
+  const d = r.demand;
+  return { protocol: d.protocol, stage: d.stage, profile: d.profile, services: d.services, contactName: d.contactName, createdAt: d.createdAt, readiness: r.readiness, docs };
+}
+
+const portalRouter = router({
+  myDemands: authed.query(async ({ ctx }) => db.select({ id: demands.id, protocol: demands.protocol, stage: demands.stage, services: demands.services, profile: demands.profile, createdAt: demands.createdAt }).from(demands).where(or(eq(demands.userId, ctx.user.id), eq(demands.contactEmail, ctx.user.email))).orderBy(desc(demands.createdAt))),
+  demand: authed.input(z.object({ protocol: str(40) })).query(async ({ input, ctx }) => {
+    const [d] = await db.select().from(demands).where(and(eq(demands.protocol, input.protocol), or(eq(demands.userId, ctx.user.id), eq(demands.contactEmail, ctx.user.email)))).limit(1);
+    if (!d) throw new TRPCError({ code: "NOT_FOUND" });
+    return clientView(d.id);
+  }),
+});
+
+const indicatorRouter = router({
+  contractPreview: publicProcedure.input(z.object({ legalName: str(160), document: str(30), address: str(240).optional(), pixKey: str(120).optional(), commissionPct: z.number().min(0).max(100).default(0) })).query(({ input }) =>
+    ({ version: CONTRACT_VERSION, text: contractPlainText({ legalName: input.legalName || "(nome)", document: input.document || "(documento)", address: input.address ?? "", pixKey: input.pixKey ?? "", commissionPct: input.commissionPct }) })),
+  submitApplication: publicProcedure.input(z.object({
+    name: str(120).min(2), email: str(160).email(), password: z.string().min(8).max(200), phone: str(40).optional(),
+    legalName: str(160).min(2), document: str(30).min(11), address: str(240).optional(), pixKey: str(120).min(3),
+    accept: z.literal(true), signerName: str(160).min(2), turnstile: str(2000).optional(),
+  })).mutation(async ({ input, ctx }) => {
+    if (!(await verifyTurnstile(input.turnstile, ctx.req.ip))) throw new TRPCError({ code: "FORBIDDEN", message: "Não foi possível validar o envio." });
+    const email = input.email.toLowerCase();
+    const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+    if (dup) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem cadastro." });
+    const [u] = await db.insert(users).values({ email, name: input.name, phone: input.phone, role: "indicador", passwordHash: hashPassword(input.password) }).returning();
+    const [ind] = await db.insert(indicators).values({ userId: u.id, legalName: input.legalName, document: input.document, address: input.address, pixKey: input.pixKey, code: newIndicatorCode(), commissionPct: "0", status: "pendente" }).returning();
+    const text = contractPlainText({ legalName: input.legalName, document: input.document, address: input.address ?? "", pixKey: input.pixKey, commissionPct: 0 });
+    await db.insert(contractAcceptances).values({ indicatorId: ind.id, version: CONTRACT_VERSION, textHash: crypto.createHash("sha256").update(text).digest("hex"), signerName: input.signerName, signerDocument: input.document, ip: ctx.req.ip, userAgent: String(ctx.req.headers["user-agent"] ?? "").slice(0, 200) });
+    setSession(ctx.res, signSession(u.id, u.role));
+    if (env.notifyEmail) sendMail(env.notifyEmail, "Novo indicador aguardando aprovação", mailLayout("Novo indicador", `<p>${input.legalName} aceitou o contrato digital e aguarda contraparte e percentual.</p>`));
+    emitEvent("indicator.applied", { id: ind.id, code: ind.code });
+    await audit(email, "indicator.apply", "indicator", ind.id);
+    return { code: ind.code };
+  }),
+  mine: authed.query(async ({ ctx }) => {
+    const [ind] = await db.select().from(indicators).where(eq(indicators.userId, ctx.user.id)).limit(1);
+    if (!ind) return null;
+    const referred = await db.select({ id: demands.id, protocol: demands.protocol, stage: demands.stage, services: demands.services, createdAt: demands.createdAt, contactName: demands.contactName }).from(demands).where(eq(demands.indicatorId, ind.id)).orderBy(desc(demands.createdAt));
+    const comms = await db.select().from(commissions).where(eq(commissions.indicatorId, ind.id)).orderBy(desc(commissions.createdAt));
+    const [acc] = await db.select().from(contractAcceptances).where(eq(contractAcceptances.indicatorId, ind.id)).orderBy(desc(contractAcceptances.id)).limit(1);
+    return { indicator: ind, referred, commissions: comms, acceptance: acc ?? null, link: `${env.appUrl}/demanda?ref=${ind.code}` };
+  }),
+});
+
+const adminRouter = router({
+  dashboard: staffProcedure.query(async () => {
+    const counts = await stageCounts();
+    const [tot] = await db.select({ n: sql<number>`count(*)::int`, amount: sql<string>`coalesce(sum(${demands.amount}),0)` }).from(demands);
+    const [cl] = await db.select({ n: sql<number>`count(*)::int`, gross: sql<string>`coalesce(sum(${closings.gross}),0)`, net: sql<string>`coalesce(sum(${closings.gross}-${closings.taxes}-${closings.expenses}),0)` }).from(closings);
+    const [pend] = await db.select({ n: sql<number>`count(*)::int`, v: sql<string>`coalesce(sum(${commissions.amount}),0)` }).from(commissions).where(eq(commissions.status, "a_pagar"));
+    const [ind] = await db.select({ n: sql<number>`count(*) filter (where status='pendente')::int`, a: sql<number>`count(*) filter (where status='ativo')::int` }).from(indicators);
+    const byService = await db.execute(sql`select s as service, count(*)::int as n from demands, jsonb_array_elements_text(services) s group by s order by n desc`);
+    const monthly = await db.execute(sql`select to_char(date_trunc('month', closed_at),'YYYY-MM') as month, sum(gross-taxes-expenses)::float as net from closings group by 1 order by 1 desc limit 12`);
+    return { counts, demands: tot.n, pipelineAmount: Number(tot.amount), closings: cl.n, gross: Number(cl.gross), net: Number(cl.net), commissionsDue: { n: pend.n, value: Number(pend.v) }, indicators: ind, byService: (byService as any).rows ?? byService, monthly: ((monthly as any).rows ?? monthly).reverse() };
+  }),
+  pipeline: staffProcedure.query(async () => db.select({ id: demands.id, protocol: demands.protocol, stage: demands.stage, services: demands.services, profile: demands.profile, name: demands.companyOrPerson, contact: demands.contactName, amount: demands.amount, assignee: demands.assignee, createdAt: demands.createdAt, indicatorId: demands.indicatorId }).from(demands).orderBy(desc(demands.updatedAt)).limit(500)),
+  moveStage: staffProcedure.input(z.object({ id: z.number(), stage: z.enum(stageKeys) })).mutation(async ({ input, ctx }) => {
+    const [d] = await db.update(demands).set({ stage: input.stage, updatedAt: new Date() }).where(eq(demands.id, input.id)).returning();
+    if (!d) throw new TRPCError({ code: "NOT_FOUND" });
+    await audit(ctx.user.email, "demand.stage", "demand", d.id, { stage: input.stage });
+    emitEvent("demand.stage_changed", { protocol: d.protocol, stage: input.stage });
+    return { ok: true };
+  }),
+  demand: staffProcedure.input(z.object({ id: z.number() })).query(async ({ input }) => {
+    const r = await demandReadiness(input.id);
+    if (!r) throw new TRPCError({ code: "NOT_FOUND" });
+    const view = await clientView(input.id);
+    const [ind] = r.demand.indicatorId ? await db.select({ code: indicators.code, legalName: indicators.legalName }).from(indicators).where(eq(indicators.id, r.demand.indicatorId)).limit(1) : [null];
+    return { demand: r.demand, view, indicator: ind };
+  }),
+  setDoc: staffProcedure.input(z.object({ demandId: z.number(), itemId: str(80), status: z.enum(DOC_STATUS), note: str(400).optional() })).mutation(async ({ input, ctx }) => {
+    const rows = await db.select().from(demandDocs).where(and(eq(demandDocs.demandId, input.demandId), eq(demandDocs.itemId, input.itemId)));
+    if (rows.length) await db.update(demandDocs).set({ status: input.status, note: input.note ?? null, checkedBy: ctx.user.name, updatedAt: new Date() }).where(and(eq(demandDocs.demandId, input.demandId), eq(demandDocs.itemId, input.itemId)));
+    else await db.insert(demandDocs).values({ demandId: input.demandId, itemId: input.itemId, status: input.status, note: input.note, checkedBy: ctx.user.name });
+    await audit(ctx.user.email, "doc.status", "demand", input.demandId, { item: input.itemId, status: input.status });
+    return { ok: true };
+  }),
+  saveNotes: staffProcedure.input(z.object({ id: z.number(), notes: str(8000), assignee: str(120).optional() })).mutation(async ({ input }) => {
+    await db.update(demands).set({ internalNotes: input.notes, assignee: input.assignee, updatedAt: new Date() }).where(eq(demands.id, input.id));
+    return { ok: true };
+  }),
+  triage: staffProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
+    const r = await demandReadiness(input.id);
+    if (!r) throw new TRPCError({ code: "NOT_FOUND" });
+    const d = r.demand;
+    const out = await triage({ protocol: d.protocol, profile: d.profile, services: d.services as string[], who: d.companyOrPerson || d.contactName, amount: d.amount, ...r.readiness });
+    await db.update(demands).set({ aiSummary: out.text }).where(eq(demands.id, d.id));
+    return out;
+  }),
+  clients: staffProcedure.input(z.object({ q: str(80).optional() })).query(async ({ input }) => {
+    const q = input.q ? `%${input.q}%` : null;
+    return db.execute(sql`select coalesce(company_or_person, contact_name) as name, contact_email as email, contact_phone as phone, profile, count(*)::int as demands, max(created_at) as last_at, sum(coalesce(amount,0))::float as volume from demands ${q ? sql`where coalesce(company_or_person, contact_name) ilike ${q} or contact_email ilike ${q}` : sql``} group by 1,2,3,4 order by last_at desc limit 300`).then((r: any) => r.rows ?? r);
+  }),
+  closings: staffProcedure.query(async () => db.select().from(closings).orderBy(desc(closings.closedAt)).limit(500)),
+  addClosing: staffProcedure.input(z.object({
+    demandId: z.number().optional(), product: str(40).min(2), bank: str(60).optional(), originator: str(80).optional(), clientName: str(160).min(2),
+    currency: str(6).optional(), quantity: z.number().optional(), closingRate: z.number().optional(), coverRate: z.number().optional(), totalBrl: z.number().optional(),
+    gross: z.number(), taxes: z.number().default(0), expenses: z.number().default(0),
+  })).mutation(async ({ input, ctx }) => {
+    const v = (n?: number) => (n == null ? undefined : String(n));
+    const res = await registerClosing({ demandId: input.demandId, product: input.product, bank: input.bank, originator: input.originator, clientName: input.clientName, currency: input.currency, quantity: v(input.quantity), closingRate: v(input.closingRate), coverRate: v(input.coverRate), totalBrl: v(input.totalBrl), gross: String(input.gross), taxes: String(input.taxes), expenses: String(input.expenses) });
+    await audit(ctx.user.email, "closing.add", "closing", res.closing.id);
+    emitEvent("closing.created", { id: res.closing.id, product: input.product, commission: res.commission?.amount ?? null });
+    return res;
+  }),
+  indicators: staffProcedure.query(async () => db.execute(sql`select i.*, u.email, u.name as user_name, (select count(*)::int from demands d where d.indicator_id=i.id) as referrals, (select coalesce(sum(amount),0)::float from commissions c where c.indicator_id=i.id and c.status='a_pagar') as due, (select accepted_at from contract_acceptances a where a.indicator_id=i.id order by id desc limit 1) as accepted_at, (select countersigned_at from contract_acceptances a where a.indicator_id=i.id order by id desc limit 1) as countersigned_at from indicators i join users u on u.id=i.user_id order by i.created_at desc`).then((r: any) => r.rows ?? r)),
+  approveIndicator: masterProcedure.input(z.object({ id: z.number(), pct: z.number().min(0).max(100), status: z.enum(["ativo", "suspenso", "pendente"]) })).mutation(async ({ input, ctx }) => {
+    await db.update(indicators).set({ commissionPct: String(input.pct), status: input.status }).where(eq(indicators.id, input.id));
+    if (input.status === "ativo") {
+      const [acc] = await db.select().from(contractAcceptances).where(eq(contractAcceptances.indicatorId, input.id)).orderBy(desc(contractAcceptances.id)).limit(1);
+      if (acc && !acc.countersignedAt) await db.update(contractAcceptances).set({ countersignedBy: ctx.user.name, countersignedAt: new Date() }).where(eq(contractAcceptances.id, acc.id));
+      const [row] = await db.select({ email: users.email, name: users.name, code: indicators.code }).from(indicators).innerJoin(users, eq(users.id, indicators.userId)).where(eq(indicators.id, input.id));
+      if (row) sendMail(row.email, "Seu cadastro de indicador foi aprovado", mailLayout("Cadastro aprovado", `<p>Olá, ${row.name}. Seu link de indicação já está ativo: <a href="${env.appUrl}/demanda?ref=${row.code}">${env.appUrl}/demanda?ref=${row.code}</a></p>`));
+    }
+    await audit(ctx.user.email, "indicator.approve", "indicator", input.id, { pct: input.pct, status: input.status });
+    return { ok: true };
+  }),
+  commissions: staffProcedure.query(async () => db.execute(sql`select c.*, i.legal_name, i.pix_key, cl.client_name, cl.product from commissions c join indicators i on i.id=c.indicator_id join closings cl on cl.id=c.closing_id order by c.created_at desc limit 300`).then((r: any) => r.rows ?? r)),
+  payCommission: masterProcedure.input(z.object({ id: z.number(), status: z.enum(["pago", "a_pagar", "cancelado"]) })).mutation(async ({ input, ctx }) => {
+    await db.update(commissions).set({ status: input.status, paidAt: input.status === "pago" ? new Date() : null }).where(eq(commissions.id, input.id));
+    await audit(ctx.user.email, "commission.status", "commission", input.id, { status: input.status });
+    return { ok: true };
+  }),
+  users: masterProcedure.query(async () => db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt)).limit(300)),
+  createStaff: masterProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(10).max(200), role: z.enum(["analista", "master", "assessor"]) })).mutation(async ({ input, ctx }) => {
+    await db.insert(users).values({ name: input.name, email: input.email.toLowerCase(), role: input.role, passwordHash: hashPassword(input.password) });
+    await audit(ctx.user.email, "user.create", "user", input.email);
+    return { ok: true };
+  }),
+  setUserActive: masterProcedure.input(z.object({ id: z.number(), active: z.boolean() })).mutation(async ({ input, ctx }) => {
+    if (input.id === ctx.user.id) throw new TRPCError({ code: "BAD_REQUEST", message: "Você não pode desativar a si mesmo." });
+    await db.update(users).set({ active: input.active }).where(eq(users.id, input.id));
+    return { ok: true };
+  }),
+  // Integrações
+  integrations: masterProcedure.query(async () => ({
+    status: { database: dbDriver, resend: !!env.resendKey, groq: !!env.groqKey, gemini: !!env.geminiKey, whatsapp: !!(env.whatsappToken && env.whatsappPhoneId), turnstile: !!env.turnstileSecret, ga4: !!env.ga4, ptax: true },
+    keys: await db.select({ id: apiKeys.id, name: apiKeys.name, prefix: apiKeys.prefix, scopes: apiKeys.scopes, lastUsedAt: apiKeys.lastUsedAt, revokedAt: apiKeys.revokedAt }).from(apiKeys).orderBy(desc(apiKeys.id)),
+    hooks: await db.select().from(webhooks).orderBy(desc(webhooks.id)),
+    mcpUrl: `${env.appUrl}/mcp`,
+  })),
+  createKey: masterProcedure.input(z.object({ name: str(80).min(2), scopes: z.array(z.enum(["read", "write"])).min(1) })).mutation(async ({ input, ctx }) => {
+    const raw = "phk_" + crypto.randomBytes(24).toString("base64url");
+    await db.insert(apiKeys).values({ name: input.name, prefix: raw.slice(0, 10), hash: crypto.createHash("sha256").update(raw).digest("hex"), scopes: input.scopes });
+    await audit(ctx.user.email, "apikey.create", "apikey", input.name);
+    return { key: raw }; // exibida uma única vez
+  }),
+  revokeKey: masterProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => { await db.update(apiKeys).set({ revokedAt: new Date() }).where(eq(apiKeys.id, input.id)); return { ok: true }; }),
+  createHook: masterProcedure.input(z.object({ url: z.string().url().max(300), events: z.array(z.string()).min(1) })).mutation(async ({ input }) => {
+    if (!/^https:\/\//.test(input.url) && env.isProd) throw new TRPCError({ code: "BAD_REQUEST", message: "Use uma URL https." });
+    const secret = "whsec_" + crypto.randomBytes(20).toString("base64url");
+    await db.insert(webhooks).values({ url: input.url, events: input.events, secret });
+    return { secret };
+  }),
+  deleteHook: masterProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => { await db.delete(webhooks).where(eq(webhooks.id, input.id)); return { ok: true }; }),
+  audit: masterProcedure.query(async () => db.select().from(auditLog).orderBy(desc(auditLog.id)).limit(100)),
+});
+
+const toolsRouter = router({
+  quote: publicProcedure.input(z.object({ symbol: z.enum(SYMBOLS) })).query(({ input }) => getQuote(input.symbol)),
+  boleta: staffProcedure.input(z.object({
+    type: z.enum(["Entrada", "Saída"]), currency: str(6), amount: z.number(), priceMode: z.enum(["spread", "client"]),
+    rate: z.number().optional(), spread: z.number().optional(), clientRate: z.number().optional(), bank: str(40),
+    fixedIof: z.number(), quoteIof: z.number(), ir: z.enum(["0", "15", "25"]),
+    tariffMode: z.enum(["Isenta", "Manual em BRL", "Regra da planilha"]).optional(), tariff: z.number().optional(), ptax: z.number().optional(),
+  })).mutation(({ input }) => { try { return calcBoleta(input); } catch (e: any) { throw new TRPCError({ code: "BAD_REQUEST", message: e.message }); } }),
+  commission: staffProcedure.input(z.object({ gross: z.number(), taxes: z.number(), expenses: z.number(), pct: z.number() })).query(({ input }) => commissionFor(input, input.pct)),
+});
+
+import { hubRouter } from "./hub/router";
+export const appRouter = router({ hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter });
+export type AppRouter = typeof appRouter;
+void ilike;
