@@ -11,7 +11,7 @@ export default function Dashboard() {
   const smax = Math.max(1, ...d.byService.map((s: any) => s.n));
   return (
     <>
-      <h1>Dashboard</h1><p className="sub">Visão geral do funil, dos fechamentos e das comissões.</p>
+      <h1>Painel do hub</h1><p className="sub">Visão geral do funil, dos fechamentos e das comissões.</p>
       <div className="kpis">
         <div className="kpi"><span className="v">{d.demands}</span><span className="l">Demandas no total</span></div>
         <div className="kpi"><span className="v">{brl(d.pipelineAmount)}</span><span className="l">Volume pedido nas demandas</span></div>
