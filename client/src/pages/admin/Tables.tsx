@@ -91,6 +91,8 @@ export function Users() {
   const invite = trpc.admin.inviteStaff.useMutation({ onSuccess: refresh });
   const revoke = trpc.admin.revokeInvite.useMutation({ onSuccess: refresh });
   const role = trpc.admin.changeRole.useMutation({ onSuccess: refresh });
+  const approve = trpc.admin.approveUser.useMutation({ onSuccess: refresh });
+  const reject = trpc.admin.rejectUser.useMutation({ onSuccess: refresh });
   const create = trpc.admin.createStaff.useMutation({ onSuccess: refresh });
   const toggle = trpc.admin.setUserActive.useMutation({ onSuccess: refresh });
   const me = trpc.auth.me.useQuery();
@@ -103,11 +105,17 @@ export function Users() {
   const act = (fn: () => Promise<unknown>) => async () => { setErr(""); setMsg(""); try { await fn(); } catch (x) { setErr(errMsg(x)); } };
   const STATE: Record<string, string> = { pendente: "warn", aceito: "ok", expirado: "", revogado: "bad" };
   const staff = (q.data ?? []).filter((u) => ["master", "analista", "assessor"].includes(u.role));
-  const others = (q.data ?? []).filter((u) => !["master", "analista", "assessor"].includes(u.role));
+  const waiting = (q.data ?? []).filter((u) => u.role === "cliente" && !u.approved && u.active);
+  const others = (q.data ?? []).filter((u) => !["master", "analista", "assessor"].includes(u.role) && !waiting.includes(u));
   return (<><h1>Equipe e acessos</h1><p className="sub">Quem entra no painel e no hub, com qual perfil. O perfil é definido aqui, nunca pelo login com Google.</p>
     {err && <p className="err" role="alert">{err}</p>}{msg && <p className="okmsg" role="status">{msg}</p>}
 
-    <form className="card" onSubmit={async (e) => { e.preventDefault(); setErr(""); setMsg(""); setMade(null); try { const r = await invite.mutateAsync(f); setMade({ link: r.link, emailed: r.emailed, email: f.email }); setF({ email: "", role: f.role }); } catch (x) { setErr(errMsg(x)); } }}>
+    {waiting.length > 0 && <div className="card" role="region" aria-label="Cadastros aguardando aprovação"><h3>Aguardando aprovação <span className="pill warn">{waiting.length}</span></h3>
+      <p className="muted small">Essas pessoas já entraram, mas só veem a tela de espera até você liberar.</p>
+      <div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Cadastro</th><th /></tr></thead><tbody>
+        {waiting.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{dateBR(u.createdAt)}</td><td className="n"><button className="btn sm primary" onClick={act(() => approve.mutateAsync({ id: u.id }))}>Aprovar</button> <button className="btn sm danger" onClick={act(() => reject.mutateAsync({ id: u.id }))}>Recusar</button></td></tr>)}</tbody></table></div></div>}
+
+    <form className="card" style={{ marginTop: waiting.length ? 16 : 0 }} onSubmit={async (e) => { e.preventDefault(); setErr(""); setMsg(""); setMade(null); try { const r = await invite.mutateAsync(f); setMade({ link: r.link, emailed: r.emailed, email: f.email }); setF({ email: "", role: f.role }); } catch (x) { setErr(errMsg(x)); } }}>
       <h3>Convidar para a equipe</h3>
       <div className="grid3">
         <Field label="E-mail da pessoa"><input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></Field>
