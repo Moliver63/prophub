@@ -48,11 +48,21 @@ export default function Portal() {
   const [, go] = useLocation();
   const utils = trpc.useUtils();
   const logout = trpc.auth.logout.useMutation({ onSuccess: async () => { await utils.auth.me.invalidate(); go("/"); } });
-  const list = trpc.portal.myDemands.useQuery(undefined, { enabled: !!me.data });
+  const waiting = !!me.data && me.data.role === "cliente" && !me.data.approved;
+  const list = trpc.portal.myDemands.useQuery(undefined, { enabled: !!me.data && !waiting });
   const [sel, setSel] = useState("");
   const one = trpc.portal.demand.useQuery({ protocol: sel }, { enabled: !!sel });
   if (me.isLoading) return null;
   if (!me.data) return <div className="narrow page-head"><h1 className="page-title">Entre para ver suas demandas</h1><p><Link href="/entrar" className="btn primary">Entrar</Link></p></div>;
+  if (waiting) return (
+    <div className="narrow page-head">
+      <span className="eyebrow">Cadastro recebido</span>
+      <h1 className="page-title" style={{ marginTop: 8 }}>Aguardando aprovação</h1>
+      <p className="muted">Olá, {me.data!.name.split(" ")[0]}. Seu login está confirmado, mas o acesso completo depende do ok da equipe da Propósito. Avisamos por e-mail em {me.data!.email} assim que for liberado.</p>
+      <p className="small muted">Enquanto isso, você pode <Link href="/acompanhar">acompanhar uma demanda</Link> com protocolo e e-mail.</p>
+      <p><button className="btn" onClick={() => logout.mutate()}>Sair</button></p>
+    </div>
+  );
   return (
     <div className="wrap" style={{ padding: "48px 0 0" }}>
       <div className="row between" style={{ marginBottom: 28 }}>

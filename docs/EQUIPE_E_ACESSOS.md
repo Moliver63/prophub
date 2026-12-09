@@ -25,3 +25,11 @@ Cliente e indicador seguem fora desse fluxo (cadastro e contrato próprios).
 
 ## Primeiro Master
 Continua sendo criado no boot por `MASTER_EMAIL` e `MASTER_PASSWORD`.
+
+## Aprovação de cadastros de cliente
+- Quem se cadastra sozinho (formulário ou primeiro acesso com Google) nasce `approved = false`.
+- Pode entrar e gerenciar a própria senha, mas só vê a tela "Aguardando aprovação". Demandas e dados ficam bloqueados no servidor (FORBIDDEN), não só na tela.
+- O Master aprova ou recusa em **Equipe e acessos > Aguardando aprovação**. Aprovar envia e-mail à pessoa. Recusar desativa a conta.
+- Não passam por essa aprovação: contas existentes (migração 0004 as marca aprovadas), convidados da equipe (o convite já é a aprovação) e indicadores (fluxo próprio de contrato).
+- "Acompanhar demanda" por protocolo e e-mail continua aberto.
+- Auditoria: `user.signup`, `google.signup`, `admin.approve`, `admin.reject`.

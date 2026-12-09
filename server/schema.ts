@@ -11,6 +11,9 @@ export const users = pgTable("users", {
   active: boolean("active").notNull().default(true),
   /** false quando a conta nasceu pelo Google e ainda não tem senha própria. */
   passwordSet: boolean("password_set").notNull().default(true),
+  /** Cadastro próprio (cliente) só ganha acesso completo depois do ok do Master. Contas antigas e convidadas nascem aprovadas. */
+  approved: boolean("approved").notNull().default(true),
+  approvedAt: timestamp("approved_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ emailIdx: uniqueIndex("users_email_idx").on(t.email) }));
 

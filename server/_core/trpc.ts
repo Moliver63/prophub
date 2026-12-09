@@ -12,9 +12,15 @@ const t = initTRPC.context<Ctx>().create();
 
 export const router = t.router;
 export const publicProcedure = t.procedure;
-export const authed = t.procedure.use(({ ctx, next }) => {
+/** Logado, qualquer situação (inclui cliente ainda sem aprovação). Use só para conta e senha. */
+export const authedAny = t.procedure.use(({ ctx, next }) => {
   if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED", message: "Entre para continuar." });
   return next({ ctx: { ...ctx, user: ctx.user } });
+});
+/** Logado e liberado: cliente com cadastro próprio precisa do ok do Master. */
+export const authed = authedAny.use(({ ctx, next }) => {
+  if (ctx.user.role === "cliente" && !ctx.user.approved) throw new TRPCError({ code: "FORBIDDEN", message: "Seu cadastro está aguardando aprovação da equipe." });
+  return next();
 });
 export const staffProcedure = authed.use(({ ctx, next }) => {
   if (!["master", "analista"].includes(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito à equipe." });
