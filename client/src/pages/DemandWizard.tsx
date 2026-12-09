@@ -131,7 +131,7 @@ export default function DemandWizard() {
           <div className="card"><h3>Documentos que você vai enviar</h3>
             <ul style={{ margin: 0, paddingLeft: 18 }}>{checklist.map((i) => <li key={i.id} className={i.required ? "" : "muted"}>{i.label}{i.required ? "" : " (opcional)"}</li>)}</ul></div>
           <Turnstile onToken={setToken} />
-          <p className="small muted">Ao enviar, você concorda com o tratamento dos dados para análise da operação, conforme a LGPD.</p>
+          <p className="small muted">Ao enviar, você concorda com os <Link href="/termos-de-uso">Termos de Uso</Link> e com o tratamento dos dados para análise da operação, conforme a <Link href="/politica-de-privacidade">Política de Privacidade</Link> e a LGPD.</p>
         </div>
       )}
 

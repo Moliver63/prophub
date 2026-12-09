@@ -22,4 +22,7 @@ export const env = {
   /** Se vazio, usa APP_URL + /api/auth/google/callback. */
   googleCallbackUrl: process.env.GOOGLE_CALLBACK_URL ?? "",
   ga4: process.env.VITE_GA4_ID ?? "",
+  /** Canal público para titulares de dados (LGPD). Opcional: sem ele, o texto remete ao formulário do Hub. */
+  privacyEmail: process.env.PRIVACY_EMAIL ?? "",
+  privacyOfficer: process.env.PRIVACY_OFFICER ?? "",
 };

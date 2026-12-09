@@ -33,6 +33,7 @@ export default function Invite({ token }: { token: string }) {
               <Field label="Senha" hint="Mínimo de 10 caracteres."><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" minLength={10} required /></Field>
             </div>
             {err && <p className="err" role="alert">{err}</p>}
+            <p className="small muted legal-note">Ao continuar, você concorda com os <Link href="/termos-de-uso">Termos de Uso</Link> e com a <Link href="/politica-de-privacidade">Política de Privacidade</Link>.</p>
             <Button className="primary block" style={{ marginTop: 20 }} loading={accept.isPending}>Aceitar e entrar</Button>
           </form>
         )}

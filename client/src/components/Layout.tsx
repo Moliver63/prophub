@@ -5,6 +5,8 @@ import { Logo } from "./ui";
 import PtaxTicker from "./PtaxTicker";
 import { Icon } from "./icons";
 import { SERVICES } from "@shared/catalog";
+import { LEGAL_PATHS, COPYRIGHT_YEAR, CREATOR } from "@shared/legal";
+import { PROPOSITO_ENTITIES, PROPOSITO_ADDRESS } from "@shared/contract";
 
 /** Faixa de cotações no topo, em rolagem. A PTAX é referência oficial do BC, não cotação comercial executável. */
 function Ticker() {
@@ -79,8 +81,14 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             <div><h2 className="fh">Acessos</h2>
               <Link href="/demanda">Abrir demanda</Link><Link href="/acompanhar">Acompanhar demanda</Link><Link href="/entrar">Área do cliente</Link><Link href="/conta">Minha conta</Link><Link href="/entrar">Área do parceiro</Link><Link href="/indicador">Programa de indicadores</Link><Link href="/hub">Hub de câmbio</Link>
             </div>
+            <div><h2 className="fh">Legal</h2>
+              <Link href={LEGAL_PATHS.termos}>Termos de Uso</Link><Link href={LEGAL_PATHS.privacidade}>Política de Privacidade</Link><Link href={LEGAL_PATHS.uso}>Política de Uso</Link>
+              <button type="button" className="linkfoot" onClick={() => window.dispatchEvent(new Event("ph:cookies"))}>Preferências de cookies</button>
+            </div>
           </div>
           <p className="small legal">Confidencial. Os dados enviados seguem a LGPD e o sigilo bancário aplicável às operações. As condições de cada operação são definidas pelas instituições financeiras. A PTAX exibida é referência oficial do Banco Central e não é cotação comercial executável.</p>
+          <p className="small legal-ids">{PROPOSITO_ENTITIES.map((e) => `${e.name} (CNPJ ${e.cnpj})`).join(" · ")}. {PROPOSITO_ADDRESS}.</p>
+          <p className="small rights"><span>© {COPYRIGHT_YEAR} Propósito Partners. Todos os direitos reservados.</span><span>Criação e desenvolvimento: {CREATOR}.</span></p>
         </div>
       </footer>
     </>
