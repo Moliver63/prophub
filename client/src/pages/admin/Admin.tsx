@@ -7,7 +7,7 @@ import { Icon } from "../../components/icons";
 import Dashboard from "./Dashboard";
 import Pipeline from "./Pipeline";
 import DemandDetail from "./DemandDetail";
-import { Clients, Closings, Indicators, Users } from "./Tables";
+import { Closings, Indicators, Users } from "./Tables";
 import Boletador from "./Boletador";
 import Integrations from "./Integrations";
 import { CambioDesk, PartnersAdmin, Ecosystem } from "./HubAdmin";
@@ -37,7 +37,6 @@ const MAIN: Item[] = [
 const HUB: Item[] = [
   { to: "/admin/painel", label: "Painel do hub", icon: "nav_dash" },
   { to: "/admin/pipeline", label: "Demandas", icon: "nav_pipe", match: (l) => l === "/admin/pipeline" || l.startsWith("/admin/demanda/") },
-  { to: "/admin/clientes", label: "Clientes do hub", icon: "user" },
   { to: "/admin/fechamentos", label: "Fechamentos", icon: "nav_fech" },
   { to: "/admin/cambio", label: "Câmbio (hub)", icon: "cambio" },
   { to: "/admin/parceiros", label: "Instituições", icon: "nav_inst" },
@@ -55,6 +54,8 @@ export default function Admin() {
   useEffect(() => { setOpen(false); }, [loc]);
   useEffect(() => { if (!open) return; const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false); document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, [open]);
   const me = trpc.auth.me.useQuery();
+  const team = trpc.admin.users.useQuery(undefined, { enabled: me.data?.role === "master", refetchInterval: 60_000 });
+  const waiting = (team.data ?? []).filter((u) => u.role === "cliente" && !u.approved && u.active).length;
   const utils = trpc.useUtils();
   const logout = trpc.auth.logout.useMutation({ onSuccess: async () => { await utils.auth.me.invalidate(); go("/entrar"); } });
   if (me.isLoading) return null;
@@ -68,7 +69,6 @@ export default function Admin() {
     case "/admin/mercado": page = <Mercado />; break;
     case "/admin/painel": page = <Dashboard />; break;
     case "/admin/pipeline": page = <Pipeline />; break;
-    case "/admin/clientes": page = <Clients />; break;
     case "/admin/fechamentos": page = <Closings />; break;
     case "/admin/cambio": page = <CambioDesk />; break;
     case "/admin/parceiros": page = <PartnersAdmin />; break;
@@ -77,10 +77,10 @@ export default function Admin() {
     case "/admin/indicadores": page = <Indicators master={isMaster} />; break;
     case "/admin/integracoes": page = isMaster ? <Integrations /> : null; break;
     case "/admin/usuarios": page = isMaster ? <Users /> : null; break;
-    default: page = <Inicio />;
+    default: page = <Inicio waiting={waiting} />;
   }
   const on = (i: Item) => (i.match ? i.match(loc) : loc === i.to);
-  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span></Link>;
+  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span>{i.to === "/admin/usuarios" && waiting > 0 && <span className="nb-badge" aria-label={`${waiting} cadastro(s) aguardando aprovação`}>{waiting}</span>}</Link>;
   return (
     <div className="adm">
       <header className="adm-head">

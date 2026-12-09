@@ -55,3 +55,9 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - As telas do hub (demandas, clientes do hub, fechamentos, câmbio, instituições, ecossistema, indicadores, integrações) ficam num grupo "Hub financeiro" abaixo. O painel antigo do hub passou de `/admin` para `/admin/painel`; `/admin` é o Início.
 - Notícias Mercado: feed RSS da Agência Brasil buscado no servidor (`server/_core/crm/news.ts`), cache de 10 min.
 - Não portado: simulador de mercado e carteira de investimentos da aba Notícias Mercado do original.
+
+## Sessão 8 (09/12/2026): duplicidades e liberação de contas (branch accounts-audit)
+- Auditoria das abas do hub contra as do CRM. Só uma era duplicada de verdade: "Clientes do hub" (lista de leitura montada a partir das demandas, sem ação própria) repetia a Base de Clientes. Removida (tela, rota e `admin.clients`).
+- Mantidas por terem função própria: Painel do hub (funil de demandas do site e comissões), Demandas, Fechamentos (único lugar que registra fechamento e gera comissão de indicador), Câmbio do hub (alertas dos clientes), Instituições (catálogo editável usado nas ofertas), Ecossistema, Indicadores (aprovação e comissão), Integrações (chaves de API).
+- Dados repetidos na origem (identidade da importação): clientes 26, leads 139 linhas extras, câmbios 71, outras 1, pipeline 5, parceiros 5. A importação mantém todos (sufixo `#n`); nada foi apagado do banco.
+- Liberação de contas: o menu "Usuários" mostra um contador de cadastros aguardando aprovação e o Início mostra um aviso com link, só para o Master.
