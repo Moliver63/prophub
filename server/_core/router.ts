@@ -171,7 +171,7 @@ const publicRouter = router({
   ticker: publicProcedure.query(() => getTicker()),
   ptaxPanel: publicProcedure.input(z.object({ symbol: z.enum(SYMBOLS), days: z.number().int().min(2).max(400) })).query(({ input }) => getPanel(input.symbol, input.days)),
   ptaxOn: publicProcedure.input(z.object({ symbol: z.enum(SYMBOLS), date: z.string().length(10) })).query(({ input }) => getOnDate(input.symbol, input.date)),
-  config: publicProcedure.query(() => ({ google: googleEnabled(), turnstile: !!env.turnstileSecret, ga4: env.ga4 || null, services: SERVICES.length })),
+  config: publicProcedure.query(() => ({ google: googleEnabled(), turnstile: !!env.turnstileSecret, ga4: env.ga4 || null, services: SERVICES.length, privacyEmail: env.privacyEmail || null, privacyOfficer: env.privacyOfficer || null })),
   indicatorByCode: publicProcedure.input(z.object({ code: str(20) })).query(async ({ input }) => {
     const [i] = await db.select({ code: indicators.code, status: indicators.status }).from(indicators).where(eq(indicators.code, input.code.toUpperCase())).limit(1);
     return i && i.status === "ativo" ? { code: i.code } : null;

@@ -84,6 +84,7 @@ export default function Login() {
                 <Button className="primary block" loading={signup.isPending} onClick={finishSignup} type="button">Criar minha conta de cliente</Button></div>
               <div className="choice"><b>Quero ser indicador</b><span className="small muted">Indico clientes e recebo comissão. O cadastro exige contrato e aprovação da equipe.</span>
                 <Link href="/indicador?google=1" className="btn block">Continuar como indicador</Link></div>
+              <p className="small muted legal-note">Ao continuar, você concorda com os <Link href="/termos-de-uso">Termos de Uso</Link> e com a <Link href="/politica-de-privacidade">Política de Privacidade</Link>.</p>
               <p className="small muted" style={{ margin: 0 }}>Assessores, parceiros e equipe entram por convite da Propósito. Se você já recebeu acesso, volte, entre com e-mail e senha e vincule o Google em Minha conta.</p>
             </div>
             {err && <p className="err" role="alert">{err}</p>}
@@ -106,6 +107,7 @@ export default function Login() {
             </div>
             {err && <p className="err" role="alert">{err}</p>}
             <Button className="primary block" style={{ marginTop: 20 }} loading={busy}>{mode === "in" ? "Entrar" : "Criar conta"}</Button>
+            <p className="small muted legal-note">Ao continuar, você concorda com os <Link href="/termos-de-uso">Termos de Uso</Link> e com a <Link href="/politica-de-privacidade">Política de Privacidade</Link>.</p>
             <p className="small" style={{ textAlign: "center", margin: "16px 0 0" }}><button type="button" className="linkbtn" onClick={() => { setMode(mode === "in" ? "up" : "in"); setErr(""); }}>{mode === "in" ? "Ainda não tenho conta" : "Já tenho conta"}</button></p>
             <p className="small" style={{ textAlign: "center", margin: "4px 0 0" }}><Link href="/acompanhar">Acompanhar demanda com protocolo e e-mail</Link></p>
           </form>
