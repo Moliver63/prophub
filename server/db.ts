@@ -16,6 +16,9 @@ export let dbDriver: "postgres" | "pglite" = "pglite";
 export async function initDb() {
   const migrationsFolder = path.resolve(path.dirname(fileURLToPath(import.meta.url)), fs.existsSync(path.resolve("server/migrations")) ? "../server/migrations" : "./migrations");
   const folder = fs.existsSync(path.resolve("server/migrations")) ? path.resolve("server/migrations") : migrationsFolder;
+  if (!env.databaseUrl && process.env.NODE_ENV === "production") {
+    throw new Error("DATABASE_URL não definida. Em produção o hub exige um Postgres (o banco embutido é só para desenvolvimento e estoura a memória do plano gratuito).");
+  }
   if (env.databaseUrl) {
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
