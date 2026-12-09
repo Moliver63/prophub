@@ -2,12 +2,21 @@
 
 Telas em **Admin > Base CRM** (`/admin/crm/<aba>`): Metas e resultados, Base de clientes, Pipeline (quadro e lista), Câmbios fechados, Demais operações, MFO clientes, Financeiro, Parceiros, Leads e Importar base (só Master). Código em `client/src/pages/admin/Crm.tsx`, API em `server/_core/crm/router.ts` (`crm.*`, equipe autenticada).
 
+## Importação (Admin > Base CRM > Importar base, só Master)
+Duas entradas, com prévia e dois modos:
+- **Planilha .xlsx por aba** (`POST /api/admin/crm-sheet`, `step=headers|preview|commit`): lê a primeira aba (até 20 mil linhas), sugere o mapeamento das colunas pelo título, converte data e número em formato brasileiro e **simula antes de gravar** (novos, atualizados, sem mudança, removidos, com erro e a linha de cada erro). Tipos: clientes, leads, câmbios, demais operações, pipeline, parceiros B2B. Colunas por tipo em `shared/crmsheet.ts`.
+- **Arquivo completo do CRM** (`POST /api/admin/crm-import`): HTML ou JSON de origem.
+- **Acrescentar e atualizar** (padrão): cada linha é casada com o registro existente pela identidade (CPF/CNPJ, e-mail, ou nome+produto+data, conforme o tipo). Atualiza só os campos preenchidos, nunca zera campo vazio, insere o novo e não apaga nada. Linhas repetidas legítimas não se fundem.
+- **Substituir tudo**: apaga os registros do tipo e grava só o arquivo. Pede confirmação.
+- Metas, financeiro e cabeçalhos (`crm_datasets`) sempre vêm da versão do arquivo completo.
+- Auditoria: `crm.import` e `crm.sheet`.
+
 ## Dados: nunca no Git
 O arquivo de origem (`Proposito_Partners_Acesso.html`) tem CPF/CNPJ, conta bancária, telefone e e-mail de pessoas reais. Ele **não** entra no repositório. O Master envia o arquivo em **Importar base** (`POST /api/admin/crm-import`, até 30 MB). O servidor lê em memória, grava no PostgreSQL e descarta. Auditoria: `crm.import`.
 
 - Aceita o HTML inteiro ou um JSON `{ contactSeed, otherSeed, seed, managementSeed }`.
-- Importar de novo **substitui** os tipos presentes no arquivo, numa transação. Não duplica.
-- Leitura pura em `shared/crmimport.ts`, testada em `shared/crmimport.test.ts` com dados fictícios.
+- Tudo roda numa transação.
+- Leitura pura em `shared/crmimport.ts` (HTML) e `shared/crmsheet.ts` (planilha e mesclagem), testada em `shared/crmimport.test.ts` com dados fictícios.
 
 ## Tabelas (migração 0006, aditiva)
 - `crm_records(kind, ref, line, name, data jsonb)`: clientes, pipe, câmbios, demais operações, leads, parceiros B2B, acessos, indicações, instituições, posições e ativos MFO. Tipo novo entra sem migração.

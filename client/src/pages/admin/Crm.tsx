@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { trpc, errMsg } from "../../lib/trpc";
 import { brl, dateBR } from "@shared/format";
+import { SHEET_KINDS } from "@shared/crmsheet";
 import { PIPE_STAGES, pipeWorkflowStage, pipeMatchesStatus, isDate, monthLabel, FINANCE_METRICS, financeAggregate, goalRows, goalTotals, scorecardRating, type GoalArea } from "@shared/crmview";
 
 type Rec = { id: number; ref: string; line: number | null; name: string | null; data: Record<string, any> };
@@ -231,23 +232,82 @@ function Leads() {
 }
 
 /* ---------- Importar (Master) ---------- */
+const MODE_HELP = { merge: "Acrescentar e atualizar: registros novos entram, os que já existem recebem só os campos preenchidos. Nada é apagado.", replace: "Substituir tudo: apaga todos os registros deste tipo e grava só o que está no arquivo." };
+type Mode = "merge" | "replace";
+function ModePick({ mode, set }: { mode: Mode; set: (m: Mode) => void }) {
+  const g = useId();
+  return <fieldset className="crm-mode"><legend>O que fazer com o que já existe</legend>
+    {(["merge", "replace"] as Mode[]).map((m) => <label key={m} className="inline"><input type="radio" name={g} checked={mode === m} onChange={() => set(m)} /><span><b>{m === "merge" ? "Acrescentar e atualizar (recomendado)" : "Substituir tudo"}</b><span className="sub">{MODE_HELP[m]}</span></span></label>)}</fieldset>;
+}
+async function post(url: string, fd: FormData) {
+  const res = await fetch(url, { method: "POST", body: fd, credentials: "include" });
+  const j = await res.json().catch(() => ({})); if (!res.ok) throw new Error(j.error || "Falha na importação."); return j;
+}
+const SUMMARY: [string, string][] = [["novos", "Novos"], ["atualizados", "Atualizados"], ["iguais", "Sem mudança"], ["removidos", "Removidos"], ["comErro", "Com erro"]];
+
 function Importar({ counts }: { counts: Record<string, number> }) {
-  const input = useRef<HTMLInputElement>(null); const utils = trpc.useUtils();
-  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(""); const [err, setErr] = useState("");
+  const utils = trpc.useUtils();
   const LABEL: Record<string, string> = { client: "Clientes", pipe: "Pipeline", cambio: "Câmbios fechados", other: "Demais operações", contact: "Leads", partner: "Parceiros B2B", partner_access: "Acessos de parceiros", referral: "Indicações", institution: "Instituições", position: "Posições MFO", position_asset: "Ativos MFO" };
+  return (<>
+    <section className="card"><h2>Na base agora</h2><div className="kpis">{Object.entries(LABEL).map(([k, l]) => <Metric key={k} label={l} v={nf(counts[k] ?? 0)} />)}</div></section>
+    <SheetImport onDone={() => utils.crm.invalidate()} />
+    <FileImport onDone={() => utils.crm.invalidate()} />
+  </>);
+}
+
+/** Planilha .xlsx de uma aba: lê, mapeia as colunas, simula e só então grava. */
+function SheetImport({ onDone }: { onDone: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [kind, setKind] = useState("client"); const [mode, setMode] = useState<Mode>("merge");
+  const [head, setHead] = useState<{ headers: string[]; mapping: Record<string, number>; sample: unknown[][]; total: number } | null>(null);
+  const [map, setMap] = useState<Record<string, number>>({}); const [sim, setSim] = useState<any>(null); const [done, setDone] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const spec = SHEET_KINDS.find((k) => k.kind === kind)!;
+  const reset = () => { setHead(null); setSim(null); setDone(""); setErr(""); };
+  const form = (step: string) => { const f = input.current?.files?.[0]; if (!f) throw new Error("Escolha a planilha .xlsx."); const fd = new FormData(); fd.append("file", f); fd.append("kind", kind); fd.append("step", step); fd.append("mode", mode); fd.append("mapping", JSON.stringify(map)); return fd; };
+  const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(""); try { await fn(); } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); } };
+  const read = () => run(async () => { setSim(null); setDone(""); const j = await post("/api/admin/crm-sheet", form("headers")); setHead(j); setMap(j.mapping); });
+  const simulate = () => run(async () => { setDone(""); setSim(await post("/api/admin/crm-sheet", form("preview"))); });
+  const commit = () => run(async () => {
+    if (mode === "replace" && !window.confirm(`Substituir tudo apaga os ${nf(sim?.removidos ?? 0)} registros atuais de "${spec.label}". Continuar?`)) return;
+    const j = await post("/api/admin/crm-sheet", form("commit")); setDone(`Gravado: ${j.novos} novos, ${j.atualizados} atualizados${j.removidos ? `, ${j.removidos} removidos` : ""}.`); setSim(null); onDone();
+  });
+  const missing = spec.fields.filter((f) => f.required && !(map[f.key] >= 0));
+  return (<section className="card"><h2>Importar planilha (.xlsx)</h2>
+    <p className="muted">Atualize uma aba por vez com uma planilha sua. A primeira linha precisa ser o cabeçalho. O sistema sugere o mapeamento das colunas e mostra o resultado antes de gravar. Lê a primeira aba do arquivo, até 20 mil linhas.</p>
+    <div className="tools"><label>Tipo de dado<select value={kind} onChange={(e) => { setKind(e.target.value); reset(); }}>{SHEET_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}</select></label>
+      <label>Planilha<input ref={input} type="file" accept=".xlsx" onChange={reset} /></label><button className="btn" disabled={busy} onClick={read}>Ler planilha</button></div>
+    {head && <>
+      <h3>Colunas ({nf(head.total)} linhas)</h3><p className="muted small">Confira para cada campo qual coluna da planilha alimenta. Campos com * são obrigatórios.</p>
+      <div className="crm-map">{spec.fields.map((f) => <label key={f.key}>{f.label}{f.required ? " *" : ""}<select value={map[f.key] ?? -1} onChange={(e) => { setMap({ ...map, [f.key]: Number(e.target.value) }); setSim(null); }}><option value={-1}>(não importar)</option>{head.headers.map((h, i) => <option key={i} value={i}>{h || `Coluna ${i + 1}`}</option>)}</select></label>)}</div>
+      <details className="summary"><summary>Primeiras linhas da planilha</summary><div className="tablewrap"><table><thead><tr>{head.headers.map((h, i) => <th key={i}>{h}</th>)}</tr></thead><tbody>{head.sample.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c == null ? "" : String(c)}</td>)}</tr>)}</tbody></table></div></details>
+      <ModePick mode={mode} set={(m) => { setMode(m); setSim(null); }} />
+      <div className="tools"><button className="btn" disabled={busy || missing.length > 0} onClick={simulate}>Simular (não grava)</button>{missing.length > 0 && <span className="small muted">Mapeie: {missing.map((f) => f.label).join(", ")}</span>}</div></>}
+    {sim && <><h3>Resultado da simulação</h3><div className="kpis">{SUMMARY.map(([k, l]) => <Metric key={k} label={l} v={nf(sim[k])} />)}</div>
+      {sim.errors?.length > 0 && <div className="tablewrap"><table><thead><tr><th>Linha</th><th>Problema</th></tr></thead><tbody>{sim.errors.map((e: any) => <tr key={e.row}><td className="n">{e.row}</td><td>{e.message}</td></tr>)}</tbody></table></div>}
+      {sim.comErro > 0 && <p className="muted small">Linhas com erro não são importadas. As demais seguem.</p>}
+      <div className="tools"><button className="btn dark" disabled={busy || (sim.novos + sim.atualizados === 0 && mode === "merge")} onClick={commit}>{busy ? "Gravando…" : "Gravar no banco"}</button></div></>}
+    {done && <p role="status" className="pill ok">{done}</p>}{err && <p role="alert" className="pill bad">{err}</p>}</section>);
+}
+
+/** Arquivo completo do CRM de origem (.html ou .json). */
+function FileImport({ onDone }: { onDone: () => void }) {
+  const input = useRef<HTMLInputElement>(null); const [mode, setMode] = useState<Mode>("merge");
+  const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(""); const [err, setErr] = useState("");
   const send = async () => {
     const file = input.current?.files?.[0]; if (!file) return setErr("Escolha o arquivo.");
+    if (mode === "replace" && !window.confirm("Substituir tudo apaga todos os registros dos tipos presentes no arquivo e grava só o que veio nele. Continuar?")) return;
     setBusy(true); setErr(""); setMsg("");
     try {
-      const fd = new FormData(); fd.append("file", file);
-      const res = await fetch("/api/admin/crm-import", { method: "POST", body: fd, credentials: "include" });
-      const j = await res.json(); if (!res.ok) throw new Error(j.error || "Falha na importação.");
-      setMsg(`Importado: ${Object.values(j.counts as Record<string, number>).reduce((s, n) => s + n, 0)} registros de ${j.source}.`); await utils.crm.invalidate();
+      const fd = new FormData(); fd.append("file", file); fd.append("mode", mode);
+      const j = await post("/api/admin/crm-import", fd);
+      const r = Object.values(j.result as Record<string, { novos: number; atualizados: number }>).reduce((a, x) => ({ n: a.n + x.novos, u: a.u + x.atualizados }), { n: 0, u: 0 });
+      setMsg(`Importado de ${j.source}: ${nf(r.n)} novos, ${nf(r.u)} atualizados.`); onDone();
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
-  return (<section className="card"><h2>Importar base</h2>
-    <p className="muted">Envie o arquivo <b>.html</b> da Plataforma Propósito Partners (ou um <b>.json</b> com os blocos). Os registros dos tipos presentes no arquivo são substituídos de uma vez, então importar de novo atualiza sem duplicar. O arquivo contém dados pessoais: ele só passa pela memória do servidor e vai direto ao banco, sem ficar no repositório.</p>
-    <div className="tools"><label>Arquivo<input ref={input} type="file" accept=".html,.htm,.json" /></label><button className="btn dark" disabled={busy} onClick={send}>{busy ? "Importando…" : "Importar para o banco"}</button></div>
-    {msg && <p role="status" className="pill ok">{msg}</p>}{err && <p role="alert" className="pill bad">{err}</p>}
-    <h3>Na base agora</h3><div className="kpis">{Object.entries(LABEL).map(([k, l]) => <Metric key={k} label={l} v={nf(counts[k] ?? 0)} />)}</div></section>);
+  return (<section className="card"><h2>Importar arquivo completo do CRM</h2>
+    <p className="muted">Envie o <b>.html</b> da Plataforma Propósito Partners (ou um <b>.json</b> com os blocos). Metas, financeiro e cabeçalhos são sempre atualizados pela versão do arquivo. O arquivo tem dados pessoais: passa só pela memória do servidor e vai direto ao banco.</p>
+    <div className="tools"><label>Arquivo<input ref={input} type="file" accept=".html,.htm,.json" /></label></div>
+    <ModePick mode={mode} set={setMode} />
+    <div className="tools"><button className="btn dark" disabled={busy} onClick={send}>{busy ? "Importando…" : "Importar para o banco"}</button></div>
+    {msg && <p role="status" className="pill ok">{msg}</p>}{err && <p role="alert" className="pill bad">{err}</p>}</section>);
 }

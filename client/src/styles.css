@@ -583,3 +583,9 @@ fieldset.chk { border: 0; padding: 0; margin: 0; display: flex; flex-direction: 
 .finance-chart path { stroke: #245bd0; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .finance-chart circle { fill: #245bd0; stroke: #fff; stroke-width: 1; } .finance-chart circle:hover { r: 5; }
 @media (max-width: 760px) { .finance-charts { grid-template-columns: 1fr; } .crm .control { width: 100%; } }
+.crm-mode { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 14px 0; display: grid; gap: 8px; }
+.crm-mode legend { font-size: 12px; font-weight: 650; color: var(--muted); padding: 0 6px; }
+.crm-mode label.inline { flex-direction: row; align-items: flex-start; gap: 10px; font-size: 14px; font-weight: 400; color: var(--ink); }
+.crm-mode label.inline input { margin-top: 4px; }
+.crm-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 14px; margin: 10px 0; }
+.crm-mode .sub { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }

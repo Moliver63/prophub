@@ -43,3 +43,8 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Migração 0006 (`crm_records`, `crm_datasets`, `crm_imports`). Detalhes em docs/BASE_CRM.md.
 - Corrigida a rota `/admin/*?` no App.tsx: `/admin/:rest*` não casava caminhos com mais de um segmento.
 - Pendente: rodar a importação em produção (Admin > Base CRM > Importar base) e revisar o jurídico sobre guarda desses dados (docs/PENDENCIAS_JURIDICAS.md, item de prazos de guarda).
+
+## Sessão 6 (09/12/2026): importação por planilha e modo mesclar (branch crm-import-xlsx)
+- Importação de .xlsx por aba, com mapeamento de colunas, simulação e gravação. Modo padrão passou a ser "acrescentar e atualizar" (não apaga); "substituir tudo" é opcional e confirmado. Vale também para o HTML de origem: importar duas vezes seguidas dá 0 mudanças.
+- Dependência nova: `read-excel-file` (só servidor). Identidade dos registros em `shared/crmsheet.ts` (`identity`).
+- Pendente: escolher se o analista também importa (hoje só Master); ler outras abas do mesmo .xlsx; baixar modelo de planilha por tipo.

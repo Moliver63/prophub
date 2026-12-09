@@ -1,22 +1,94 @@
-import { sql } from "drizzle-orm";
+import { sql, eq } from "drizzle-orm";
 import { db } from "../../db";
 import { crmRecords, crmDatasets, crmImports } from "../../schema";
-import { parseCrm } from "../../../shared/crmimport";
+import { parseCrm, type CrmRecordInput } from "../../../shared/crmimport";
+import { planMerge, identity, rowsToData, autoMap, specOf, type SheetKind, type MergePlan, type SheetError } from "../../../shared/crmsheet";
+
+export type Mode = "merge" | "replace";
+type Tx = Pick<typeof db, "select" | "insert" | "update" | "delete">;
+
+async function existingOf(tx: Tx, kind: string) {
+  return (await tx.select({ id: crmRecords.id, ref: crmRecords.ref, data: crmRecords.data }).from(crmRecords).where(eq(crmRecords.kind, kind)).orderBy(crmRecords.id)) as { id: number; ref: string; data: Record<string, any> }[];
+}
+async function applyPlan(tx: Tx, plan: MergePlan) {
+  for (let i = 0; i < plan.insert.length; i += 500) await tx.insert(crmRecords).values(plan.insert.slice(i, i + 500));
+  for (const u of plan.update) await tx.update(crmRecords).set({ data: u.data, name: u.name }).where(eq(crmRecords.id, u.id));
+}
+const counts = (p: MergePlan) => ({ novos: p.insert.length, atualizados: p.update.length, iguais: p.unchanged });
 
 /**
- * Grava a base do CRM. Substitui por inteiro os tipos presentes no arquivo (idempotente), numa única transação.
- * Tipos que o arquivo não traz ficam como estão.
+ * Importa o HTML/JSON do CRM de origem.
+ * merge (padrão): acha cada registro pela identidade, atualiza campos preenchidos e insere os novos. Não apaga nada.
+ * replace: substitui por inteiro os tipos presentes no arquivo.
+ * Os conjuntos (metas, financeiro, cabeçalhos) são sempre trocados pela versão do arquivo.
  */
-export async function importCrm(input: string, actor: string) {
+export async function importCrm(input: string, actor: string, mode: Mode = "merge") {
   const parsed = parseCrm(input);
   const kinds = Object.keys(parsed.counts);
+  const result: Record<string, { novos: number; atualizados: number; iguais: number }> = {};
   await db.transaction(async (tx) => {
-    for (const k of kinds) await tx.delete(crmRecords).where(sql`${crmRecords.kind} = ${k}`);
-    for (let i = 0; i < parsed.records.length; i += 500) await tx.insert(crmRecords).values(parsed.records.slice(i, i + 500));
+    for (const k of kinds) {
+      const incoming = parsed.records.filter((r) => r.kind === k);
+      if (mode === "replace") {
+        await tx.delete(crmRecords).where(sql`${crmRecords.kind} = ${k}`);
+        for (let i = 0; i < incoming.length; i += 500) await tx.insert(crmRecords).values(incoming.slice(i, i + 500));
+        result[k] = { novos: incoming.length, atualizados: 0, iguais: 0 };
+      } else {
+        const plan = planMergeRecords(k, await existingOf(tx, k), incoming);
+        await applyPlan(tx, plan); result[k] = counts(plan);
+      }
+    }
     for (const [key, payload] of Object.entries(parsed.datasets)) {
       await tx.insert(crmDatasets).values({ key, payload, source: parsed.source }).onConflictDoUpdate({ target: crmDatasets.key, set: { payload, source: parsed.source, importedAt: new Date() } });
     }
-    await tx.insert(crmImports).values({ actor, source: parsed.source, counts: parsed.counts });
+    await tx.insert(crmImports).values({ actor, source: `${parsed.source} (${mode === "merge" ? "mesclar" : "substituir"})`, counts: parsed.counts });
   });
-  return { source: parsed.source, counts: parsed.counts };
+  return { source: parsed.source, mode, counts: parsed.counts, result };
+}
+
+function planMergeRecords(kind: string, existing: { id: number; ref: string; data: Record<string, any> }[], incoming: CrmRecordInput[]): MergePlan {
+  return planMerge(kind, existing, incoming.map((r) => r.data), incoming.map((r) => ({ ref: r.ref, line: r.line })));
+}
+
+/* ---------------- planilha (.xlsx) ---------------- */
+export async function readWorkbook(buf: Buffer): Promise<unknown[][]> {
+  const { readSheet } = await import("read-excel-file/node");
+  const rows = (await readSheet(buf)) as unknown[][];
+  if (!rows.length) throw new Error("Planilha vazia.");
+  if (rows.length > 20001) throw new Error("Planilha com mais de 20 mil linhas. Divida o arquivo.");
+  return rows;
+}
+
+export function sheetHeaders(rows: unknown[][], kind: SheetKind) {
+  const headers = rows[0].map((h) => (h == null ? "" : String(h).trim()));
+  return { headers, mapping: autoMap(kind, headers), sample: rows.slice(1, 6).map((r) => headers.map((_, i) => (r[i] instanceof Date ? (r[i] as Date).toISOString().slice(0, 10) : r[i] ?? null))), total: rows.length - 1 };
+}
+
+/** Simula ou grava. Com dryRun nada muda no banco. */
+export async function importSheet(rows: unknown[][], kind: SheetKind, mapping: Record<string, number>, mode: Mode, dryRun: boolean, actor: string, fileName: string) {
+  const spec = specOf(kind); if (!spec) throw new Error("Tipo inválido.");
+  const missing = spec.fields.filter((f) => f.required && !(mapping[f.key] >= 0)).map((f) => f.label);
+  if (missing.length) throw new Error(`Mapeie as colunas obrigatórias: ${missing.join(", ")}.`);
+  const { data, errors } = rowsToData(kind, rows.slice(1), mapping);
+  const run = async (tx: Tx) => {
+    const existing = await existingOf(tx, kind);
+    if (mode === "replace") {
+      const plan: MergePlan = { insert: data.map((d, i) => ({ kind, ref: `m:${identity(kind, d)}#${i}`, line: null, name: (kind === "contact" ? d.company : d.name) ?? null, data: d })), update: [], unchanged: 0 };
+      return { plan, removed: existing.length };
+    }
+    return { plan: planMerge(kind, existing, data), removed: 0 };
+  };
+  const summary = (plan: MergePlan, removed: number) => ({ novos: plan.insert.length, atualizados: plan.update.length, iguais: plan.unchanged, removidos: removed, comErro: errors.length });
+  const errSample: SheetError[] = errors.slice(0, 20);
+  if (dryRun) { const { plan, removed } = await run(db); return { dryRun: true, ...summary(plan, removed), errors: errSample }; }
+  if (errors.length && errors.length === rows.length - 1) throw new Error("Nenhuma linha válida. Confira o mapeamento das colunas.");
+  let out!: ReturnType<typeof summary>;
+  await db.transaction(async (tx) => {
+    const { plan, removed } = await run(tx);
+    if (mode === "replace") await tx.delete(crmRecords).where(sql`${crmRecords.kind} = ${kind}`);
+    await applyPlan(tx, plan);
+    out = summary(plan, removed);
+    await tx.insert(crmImports).values({ actor, source: `${fileName} (${spec.label}, ${mode === "merge" ? "mesclar" : "substituir"})`, counts: { [kind]: plan.insert.length + plan.update.length } });
+  });
+  return { dryRun: false, ...out, errors: errSample };
 }
