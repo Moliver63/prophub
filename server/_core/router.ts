@@ -18,6 +18,8 @@ import { STAGES, SERVICES, DOC_STATUS, buildChecklist, type Profile, type Servic
 import { calcBoleta } from "../../shared/boleta";
 import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
 import { commissionFor } from "../../shared/commission";
+import { crmRouter } from "./crm/router";
+import { canImportCrm } from "../../shared/staff";
 
 const serviceKeys = SERVICES.map((s) => s.key) as [ServiceKey, ...ServiceKey[]];
 const stageKeys = STAGES.map((s) => s.key) as [string, ...string[]];
@@ -26,7 +28,7 @@ const rec = z.record(z.string(), z.record(z.string(), z.string().max(4000)));
 const flat = z.record(z.string(), z.string().max(4000));
 
 const authRouter = router({
-  me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, username: ctx.user.username, role: ctx.user.role, approved: ctx.user.approved } : null),
+  me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, username: ctx.user.username, role: ctx.user.role, approved: ctx.user.approved, canImport: canImportCrm(ctx.user) } : null),
   /** Entra com e-mail ou nome de usuário. A mesma mensagem para qualquer erro, para não revelar quais contas existem. */
   login: publicProcedure.input(z.object({ identifier: str(160).optional(), email: str(160).optional(), password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
     const id = (input.identifier ?? input.email ?? "").trim().toLowerCase();
@@ -358,7 +360,7 @@ const adminRouter = router({
     await audit(ctx.user.email, "commission.status", "commission", input.id, { status: input.status });
     return { ok: true };
   }),
-  users: masterProcedure.query(async () => db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, approved: users.approved, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt)).limit(300)),
+  users: masterProcedure.query(async () => db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, approved: users.approved, canImport: users.canImport, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt)).limit(300)),
   createStaff: masterProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(10).max(200), role: z.enum(["analista", "master", "assessor"]) })).mutation(async ({ input, ctx }) => {
     const [dupe] = await db.select({ id: users.id }).from(users).where(eq(users.email, input.email.toLowerCase())).limit(1);
     if (dupe) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Use Mudar perfil na lista." });
@@ -370,6 +372,14 @@ const adminRouter = router({
     if (input.id === ctx.user.id) throw new TRPCError({ code: "BAD_REQUEST", message: "Você não pode desativar a si mesmo." });
     await db.update(users).set({ active: input.active }).where(eq(users.id, input.id));
     await audit(ctx.user.email, input.active ? "user.reactivate" : "user.deactivate", "user", input.id);
+    return { ok: true };
+  }),
+  /** O Master libera ou retira a importação da Base CRM para um analista. */
+  setCanImport: masterProcedure.input(z.object({ id: z.number(), allow: z.boolean() })).mutation(async ({ input, ctx }) => {
+    const [t] = await db.select().from(users).where(eq(users.id, input.id)).limit(1);
+    if (!t || t.role !== "analista") throw new TRPCError({ code: "BAD_REQUEST", message: "A permissão vale só para analistas. O Master já pode importar." });
+    await db.update(users).set({ canImport: input.allow }).where(eq(users.id, t.id));
+    await audit(ctx.user.email, input.allow ? "user.import.grant" : "user.import.revoke", "user", t.id);
     return { ok: true };
   }),
   approveUser: masterProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
@@ -415,7 +425,7 @@ const adminRouter = router({
     if (!t) throw new TRPCError({ code: "NOT_FOUND" });
     const why = canChangeRole(ctx.user.id, t, input.role);
     if (why) throw new TRPCError({ code: "BAD_REQUEST", message: why });
-    await db.update(users).set({ role: input.role }).where(eq(users.id, t.id));
+    await db.update(users).set({ role: input.role, ...(input.role === "analista" ? {} : { canImport: false }) }).where(eq(users.id, t.id));
     await audit(ctx.user.email, "admin.role", "user", t.id, { from: t.role, to: input.role });
     return { ok: true };
   }),
@@ -456,6 +466,6 @@ const toolsRouter = router({
 });
 
 import { hubRouter } from "./hub/router";
-export const appRouter = router({ hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter });
+export const appRouter = router({ hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter, crm: crmRouter });
 export type AppRouter = typeof appRouter;
 void ilike;

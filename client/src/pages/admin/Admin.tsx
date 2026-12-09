@@ -11,11 +11,12 @@ import { Clients, Closings, Indicators, Users } from "./Tables";
 import Boletador from "./Boletador";
 import Integrations from "./Integrations";
 import { CambioDesk, PartnersAdmin, Ecosystem } from "./HubAdmin";
+import Crm from "./Crm";
 
-const ICON: Record<string, string> = { "/admin": "nav_dash", "/admin/pipeline": "nav_pipe", "/admin/clientes": "user", "/admin/fechamentos": "nav_fech", "/admin/cambio": "cambio", "/admin/parceiros": "nav_inst", "/admin/ecossistema": "nav_eco", "/admin/boletador": "nav_bol", "/admin/indicadores": "link", "/admin/integracoes": "nav_plug", "/admin/usuarios": "consorcio" };
+const ICON: Record<string, string> = { "/admin": "nav_dash", "/admin/pipeline": "nav_pipe", "/admin/clientes": "user", "/admin/fechamentos": "nav_fech", "/admin/cambio": "cambio", "/admin/parceiros": "nav_inst", "/admin/ecossistema": "nav_eco", "/admin/boletador": "nav_bol", "/admin/indicadores": "link", "/admin/integracoes": "nav_plug", "/admin/usuarios": "consorcio", "/admin/crm": "nav_fech" };
 const NAV: [string, string, string?][] = [
   ["/admin", "Dashboard"], ["/admin/pipeline", "Pipeline"], ["/admin/clientes", "Clientes"], ["/admin/fechamentos", "Fechamentos"],
-  ["/admin/cambio", "Câmbio (hub)"], ["/admin/parceiros", "Instituições"], ["/admin/ecossistema", "Ecossistema"], ["/admin/boletador", "Boletador"], ["/admin/indicadores", "Indicadores"], ["/admin/integracoes", "Integrações", "master"], ["/admin/usuarios", "Equipe e acessos", "master"],
+  ["/admin/cambio", "Câmbio (hub)"], ["/admin/parceiros", "Instituições"], ["/admin/ecossistema", "Ecossistema"], ["/admin/boletador", "Boletador"], ["/admin/crm", "Base CRM"], ["/admin/indicadores", "Indicadores"], ["/admin/integracoes", "Integrações", "master"], ["/admin/usuarios", "Equipe e acessos", "master"],
 ];
 
 export default function Admin() {
@@ -34,6 +35,7 @@ export default function Admin() {
   const demandMatch = loc.match(/^\/admin\/demanda\/(\d+)/);
   let page;
   if (demandMatch) page = <DemandDetail id={Number(demandMatch[1])} />;
+  else if (loc === "/admin/crm" || loc.startsWith("/admin/crm/")) page = <Crm canImport={!!me.data.canImport} />;
   else switch (loc) {
     case "/admin/pipeline": page = <Pipeline />; break;
     case "/admin/clientes": page = <Clients />; break;
@@ -55,7 +57,7 @@ export default function Admin() {
           <button className="side-toggle desk" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expandir menu lateral" : "Recolher menu lateral"} aria-pressed={collapsed}><Icon name="menu" size={20} /></button>
           <button className="side-toggle mob" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="painel-nav" aria-label={open ? "Fechar menu" : "Abrir menu"}><Icon name={open ? "close" : "menu"} size={20} /></button>
         </div>
-        <nav id="painel-nav" aria-label="Painel">{NAV.filter((n) => !n[2] || isMaster).map(([to, label]) => <Link key={to} href={to} title={label} aria-current={loc === to ? "page" : undefined} className={loc === to || (to === "/admin/pipeline" && !!demandMatch) ? "on" : ""}><span className="ini" aria-hidden="true"><Icon name={ICON[to] ?? "nav_dash"} size={20} /></span><span className="lbl">{label}</span></Link>)}</nav>
+        <nav id="painel-nav" aria-label="Painel">{NAV.filter((n) => !n[2] || isMaster).map(([to, label]) => <Link key={to} href={to} title={label} aria-current={loc === to ? "page" : undefined} className={loc === to || (to === "/admin/pipeline" && !!demandMatch) || (to === "/admin/crm" && loc.startsWith("/admin/crm")) ? "on" : ""}><span className="ini" aria-hidden="true"><Icon name={ICON[to] ?? "nav_dash"} size={20} /></span><span className="lbl">{label}</span></Link>)}</nav>
         <div className="who">{me.data.email}<br />{isMaster ? "Master" : "Analista"} · <Link href="/conta" style={{ color: "#d9bd86" }}>Minha conta</Link> · <button className="linkbtn small" style={{ color: "#d9bd86" }} onClick={() => logout.mutate()}>Sair</button></div>
       </aside>
       <div className="main" id="conteudo"><PtaxTicker variant="admin" />{page}</div>

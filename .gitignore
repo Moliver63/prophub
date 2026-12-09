@@ -3,3 +3,8 @@ dist
 data
 .env
 *.log
+
+# Dados reais do CRM nunca vão para o Git
+*Proposito_Partners_Acesso*.html
+*Gest*o*.xlsx
+crm-import*.json

@@ -89,6 +89,49 @@ async function bootstrap() {
       res.json({ ok: true });
     } catch (e: any) { res.status(500).json({ error: "Falha no envio." }); }
   });
+  // Importação da base do CRM. Master, ou analista com a permissão liberada pelo Master. Os arquivos têm dados pessoais: ficam só na memória e vão direto ao banco.
+  const crmUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024, files: 1 } });
+  const masterOnly = async (req: express.Request, res: express.Response) => {
+    const { userFromRequest } = await import("./_core/auth");
+    const { canImportCrm } = await import("../shared/staff");
+    const u = await userFromRequest(req);
+    if (!u || !canImportCrm(u)) { res.status(403).json({ error: "Importar a base exige permissão do Master." }); return null; }
+    return u;
+  };
+  /** HTML ou JSON do CRM de origem. mode=merge (padrão) ou replace. */
+  app.post("/api/admin/crm-import", crmUpload.single("file"), async (req, res) => {
+    const u = await masterOnly(req, res); if (!u) return;
+    if (!req.file) return res.status(400).json({ error: "Envie o arquivo .html ou .json do CRM." });
+    try {
+      const { importCrm } = await import("./_core/crm/import");
+      const { audit } = await import("./_core/trpc");
+      const mode = req.body?.mode === "replace" ? "replace" : "merge";
+      const out = await importCrm(req.file.buffer.toString("utf8"), u.email, mode);
+      await audit(u.email, "crm.import", "crm", undefined, { mode, ...out.counts });
+      res.json({ ok: true, ...out });
+    } catch (e: any) { res.status(400).json({ error: String(e?.message ?? "Falha na importação.").slice(0, 300) }); }
+  });
+  /** Planilha .xlsx por aba. step=headers (lê e sugere o mapeamento), preview (simula) ou commit (grava). */
+  app.post("/api/admin/crm-sheet", crmUpload.single("file"), async (req, res) => {
+    const u = await masterOnly(req, res); if (!u) return;
+    if (!req.file || !/\.xlsx$/i.test(req.file.originalname)) return res.status(400).json({ error: "Envie um arquivo .xlsx." });
+    try {
+      const { readWorkbook, sheetHeaders, importSheet } = await import("./_core/crm/import");
+      const { specOf } = await import("../shared/crmsheet");
+      const { audit } = await import("./_core/trpc");
+      const kind = String(req.body?.kind ?? "");
+      if (!specOf(kind)) return res.status(400).json({ error: "Escolha o tipo de dado." });
+      const rows = await readWorkbook(req.file.buffer);
+      const step = String(req.body?.step ?? "headers");
+      if (step === "headers") return res.json({ ok: true, ...sheetHeaders(rows, kind as any) });
+      let mapping: Record<string, number> = {};
+      try { mapping = JSON.parse(String(req.body?.mapping ?? "{}")); } catch { return res.status(400).json({ error: "Mapeamento inválido." }); }
+      const mode = req.body?.mode === "replace" ? "replace" : "merge";
+      const out = await importSheet(rows, kind as any, mapping, mode, step !== "commit", u.email, req.file.originalname.slice(0, 120));
+      if (step === "commit") await audit(u.email, "crm.sheet", "crm", kind, { mode, novos: out.novos, atualizados: out.atualizados, removidos: out.removidos });
+      res.json({ ok: true, ...out });
+    } catch (e: any) { res.status(400).json({ error: String(e?.message ?? "Falha na importação.").slice(0, 300) }); }
+  });
   // Arquivos só para equipe autenticada.
   app.get("/uploads/:f", async (req, res) => {
     const { userFromRequest } = await import("./_core/auth");

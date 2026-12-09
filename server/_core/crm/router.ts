@@ -1,0 +1,81 @@
+import { z } from "zod";
+import { and, asc, desc, eq, sql, ilike, or, type SQL } from "drizzle-orm";
+import { db } from "../../db";
+import { crmRecords, crmDatasets, crmImports } from "../../schema";
+import { router, staffProcedure } from "../trpc";
+
+const KINDS = ["client", "pipe", "cambio", "other", "contact", "partner", "partner_access", "referral", "institution", "position", "position_asset"] as const;
+/** Campos pelos quais a tela pode filtrar. Lista fechada: o nome vai para o SQL. */
+const FILTER_KEYS = ["area", "stage", "side", "currency", "product", "origin", "status", "type", "bank", "company", "year", "owner", "contract"] as const;
+
+export const crmRouter = router({
+  overview: staffProcedure.query(async () => {
+    const rows: any = await db.execute(sql`select kind, count(*)::int as n from crm_records group by kind`);
+    const counts: Record<string, number> = {};
+    for (const r of rows.rows ?? rows) counts[r.kind] = r.n;
+    const [last] = await db.select().from(crmImports).orderBy(desc(crmImports.id)).limit(1);
+    return { counts, last: last ? { at: last.createdAt, source: last.source, actor: last.actor } : null };
+  }),
+
+  list: staffProcedure.input(z.object({
+    kind: z.enum(KINDS),
+    q: z.string().trim().max(120).optional(),
+    filters: z.record(z.enum(FILTER_KEYS), z.string().max(80)).optional(),
+    from: z.string().max(10).optional(), to: z.string().max(10).optional(),
+    /** yes: só linhas com data real (fechadas). no: PIPE, FECHADO sem data e outros textos. */
+    dated: z.enum(["yes", "no"]).optional(),
+    offset: z.number().int().min(0).default(0),
+    limit: z.number().int().min(1).max(500).default(50),
+  })).query(async ({ input }) => {
+    const w: SQL[] = [eq(crmRecords.kind, input.kind)];
+    if (input.q) { const like = `%${input.q.replace(/[%_]/g, "")}%`; w.push(or(ilike(crmRecords.name, like), sql`${crmRecords.data}::text ilike ${like}`)!); }
+    for (const [k, v] of Object.entries(input.filters ?? {})) {
+      if (!v) continue;
+      if (k === "year") w.push(sql`left(${crmRecords.data}->>'date', 4) = ${v}`);
+      else w.push(sql`${crmRecords.data}->>${k} = ${v}`);
+    }
+    if (input.dated === "yes") w.push(sql`${crmRecords.data}->>'date' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'`);
+    if (input.dated === "no") w.push(sql`coalesce(${crmRecords.data}->>'date','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'`);
+    if (input.from) w.push(sql`${crmRecords.data}->>'date' >= ${input.from}`);
+    if (input.to) w.push(sql`${crmRecords.data}->>'date' <= ${input.to}`);
+    const where = and(...w);
+    const order = input.kind === "cambio" || input.kind === "other" ? [sql`(case when ${crmRecords.data}->>'date' ~ '^[0-9]{4}-' then ${crmRecords.data}->>'date' end) desc nulls last`, desc(crmRecords.line)] : [asc(crmRecords.line), asc(crmRecords.id)];
+    const [tot] = await db.select({ n: sql<number>`count(*)::int` }).from(crmRecords).where(where);
+    const rows = await db.select().from(crmRecords).where(where).orderBy(...order).limit(input.limit).offset(input.offset);
+    // Totais do filtro (soma em reais) para câmbio e demais operações.
+    let sums: Record<string, number> | null = null;
+    if (input.kind === "cambio" || input.kind === "other") {
+      const f: any = await db.execute(sql`select coalesce(sum((data->>'total')::float) filter (where jsonb_typeof(data->'total')='number'),0) as total, coalesce(sum((data->>'net')::float) filter (where jsonb_typeof(data->'net')='number'),0) as net, coalesce(sum((data->>'gross')::float) filter (where jsonb_typeof(data->'gross')='number'),0) as gross from crm_records where ${where}`);
+      const r = (f.rows ?? f)[0]; sums = { total: Number(r.total), net: Number(r.net), gross: Number(r.gross) };
+    }
+    return { total: tot.n, rows: rows.map((r) => ({ id: r.id, ref: r.ref, line: r.line, name: r.name, data: r.data })), sums };
+  }),
+
+  facets: staffProcedure.input(z.object({ kind: z.enum(KINDS), key: z.enum(FILTER_KEYS) })).query(async ({ input }) => {
+    const r: any = input.key === "year"
+      ? await db.execute(sql`select distinct left(data->>'date',4) as v from crm_records where kind=${input.kind} and data->>'date' ~ '^[0-9]{4}-' order by 1 desc`)
+      : await db.execute(sql`select distinct data->>${input.key} as v from crm_records where kind=${input.kind} and data->>${input.key} is not null order by 1 limit 200`);
+    return (r.rows ?? r).map((x: any) => String(x.v)).filter(Boolean) as string[];
+  }),
+
+  dataset: staffProcedure.input(z.object({ key: z.string().max(40) })).query(async ({ input }) => {
+    const [d] = await db.select().from(crmDatasets).where(eq(crmDatasets.key, input.key)).limit(1);
+    return d ? { payload: d.payload, source: d.source, importedAt: d.importedAt } : null;
+  }),
+
+  /** Posições mensais agregadas por cliente (MFO). */
+  positions: staffProcedure.input(z.object({ q: z.string().trim().max(120).optional() })).query(async ({ input }) => {
+    const w = [eq(crmRecords.kind, "position")];
+    if (input.q) w.push(sql`${crmRecords.data}::text ilike ${"%" + input.q.replace(/[%_]/g, "") + "%"}`);
+    const rows = await db.select().from(crmRecords).where(and(...w)).orderBy(asc(crmRecords.line));
+    const by = new Map<string, { name: string; origins: Set<string>; values: (number | null)[] }>();
+    for (const r of rows) {
+      const d = r.data as any; const key = String(d.name ?? "").trim().toUpperCase();
+      const cur = by.get(key) ?? { name: d.name, origins: new Set<string>(), values: (d.values as unknown[]).map(() => null as number | null) };
+      if (d.origin) cur.origins.add(d.origin);
+      (d.values as unknown[]).forEach((v, i) => { if (typeof v === "number" && Number.isFinite(v)) cur.values[i] = (cur.values[i] ?? 0) + v; });
+      by.set(key, cur);
+    }
+    return [...by.values()].map((c) => ({ name: c.name, origins: [...c.origins], values: c.values }));
+  }),
+});

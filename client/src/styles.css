@@ -520,3 +520,72 @@ fieldset.chk { border: 0; padding: 0; margin: 0; display: flex; flex-direction: 
 @media (max-width: 900px) { .legal-grid { grid-template-columns: 1fr; gap: var(--s5); } .legal-toc { position: static; } .legal-toc ol { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { .legal-toc ol { grid-template-columns: 1fr; } }
 @media print { .header, .footer, .topbar, .cookie, .legal-toc, .legal-tabs, .pt-panel, .mq { display: none !important; } .legal-grid { display: block; } .legal-body { max-width: none; font-size: 11pt; } }
+
+/* ===== Base CRM (abas portadas do CRM de gestão da Propósito) ===== */
+.crm .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 12px 0; }
+.crm .tools label, .crm label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 650; color: var(--muted); }
+.crm .control { width: 240px; max-width: 100%; }
+.crm .card { margin-bottom: 16px; }
+.crm .card > h2, .crm .card > .row > div > h2 { margin-top: 0; }
+.crm-tabs { flex-wrap: wrap; overflow: visible; }
+.crm-tabs a { padding: 12px 14px; min-height: 44px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; text-decoration: none; }
+.crm-tabs a:hover { color: var(--navy-900); }
+.crm-tabs a.on { color: var(--navy-900); border-color: var(--brass); }
+.crm td .sub, .crm th .sub { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px; }
+.crm td.n, .crm th.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.crm td.name { min-width: 190px; max-width: 360px; }
+.crm .nowrap { white-space: nowrap; }
+.crm .mail { word-break: break-word; }
+.crm .partner-wrap { white-space: pre-line; min-width: 150px; max-width: 320px; overflow-wrap: anywhere; }
+.crm tfoot th, .crm tfoot td { border-top: 2px solid var(--line); background: var(--blue-50); font-weight: 700; }
+.crm .pager { margin-top: 12px; }
+.crm-sticky table { border-collapse: separate; border-spacing: 0; }
+.crm-sticky :is(th, td) { white-space: nowrap; }
+.crm-sticky tr > th:first-child { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: 1px 0 var(--line); white-space: normal; text-align: left; min-width: 155px; max-width: 230px; }
+.crm-sticky thead tr > th:first-child { background: #eef2f8; z-index: 2; }
+.crm-sticky tfoot tr > th:first-child { background: var(--blue-50); }
+.crm-modal { position: fixed; inset: 0; z-index: 80; background: rgba(0,15,46,.55); display: grid; place-items: center; padding: 16px; overflow: auto; }
+.crm-modal .card { width: min(900px, 100%); max-height: 88vh; overflow: auto; margin: 0; }
+.crm-modal .card.wide { width: min(1200px, 100%); }
+.crm-dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 20px; margin: 12px 0 0; }
+.crm-dl dt { font-size: 12px; color: var(--muted); font-weight: 650; }
+.crm-dl dd { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* Pipeline em quadro */
+.pipe-areas { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0; }
+.pipe-areas .btn { min-height: 38px; padding: 6px 12px; }
+.pipe-count { display: inline-block; background: #e6edf6; color: #263b59; border-radius: 5px; padding: 2px 6px; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.btn.dark .pipe-count { background: rgba(255,255,255,.18); color: #fff; }
+.pipe-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); gap: 9px; overflow-x: auto; padding-bottom: 8px; }
+.pipe-lane { min-width: 0; min-height: 172px; border: 1px solid var(--line); border-radius: 8px; background: #f2f5fa; padding: 8px; }
+.pipe-lane-head { display: flex; justify-content: space-between; align-items: start; gap: 5px; border-bottom: 2px solid #bdcbdc; padding: 6px 3px 9px; }
+.pipe-lane-head h3 { font-size: 15px; margin: 0; }
+.pipe-lane ul { list-style: none; display: grid; gap: 6px; max-height: min(68vh, 680px); overflow: auto; margin: 8px 0 0; padding: 1px 2px 3px; }
+.pipe-empty { font-size: 13.5px; color: var(--muted); margin: 11px 4px; }
+.pipe-card { display: grid; gap: 5px; width: 100%; text-align: left; line-height: 1.35; overflow-wrap: anywhere; border: 1px solid var(--line); border-left: 3px solid #ae874d; border-radius: 8px; background: #fff; padding: 9px; cursor: pointer; font: inherit; color: var(--ink); }
+.pipe-card:hover { background: #f9fbff; border-color: #7999c9; }
+.pipe-card span, .pipe-card time { font-size: 13px; color: var(--muted); }
+.pipe-card .pipe-card-value { color: var(--ink); font-weight: 600; }
+/* Metas */
+.goals-ratio { display: block; font-weight: 700; margin-bottom: 5px; font-variant-numeric: tabular-nums; }
+.goals-track { position: relative; display: block; width: 130px; height: 8px; background: #e6edf6; border-radius: 4px; }
+.goals-track::after { content: ""; position: absolute; inset-block: -3px; inset-inline-start: var(--target); border-left: 2px solid #51627b; }
+.goals-fill { display: block; height: 100%; border-radius: 4px; background: #3562ab; }
+.goals-track.hit .goals-fill { background: #12735e; }
+.crm .gap { color: #91432d; } .crm .gain { color: #0a6957; }
+.crm tbody th[scope=row] { text-align: left; }
+/* Financeiro */
+.finance-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.finance-chart { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: #fff; }
+.finance-chart h4 { margin: 0; font-size: 14px; }
+.finance-chart svg { display: block; width: 100%; height: auto; }
+.finance-chart svg text { font: 12px system-ui, sans-serif; fill: var(--muted); }
+.finance-chart .gridline { stroke: var(--line); } .finance-chart .zero { stroke: #8a9bb2; }
+.finance-chart path { stroke: #245bd0; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.finance-chart circle { fill: #245bd0; stroke: #fff; stroke-width: 1; } .finance-chart circle:hover { r: 5; }
+@media (max-width: 760px) { .finance-charts { grid-template-columns: 1fr; } .crm .control { width: 100%; } }
+.crm-mode { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 14px 0; display: grid; gap: 8px; }
+.crm-mode legend { font-size: 12px; font-weight: 650; color: var(--muted); padding: 0 6px; }
+.crm-mode label.inline { flex-direction: row; align-items: flex-start; gap: 10px; font-size: 14px; font-weight: 400; color: var(--ink); }
+.crm-mode label.inline input { margin-top: 4px; }
+.crm-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 14px; margin: 10px 0; }
+.crm-mode .sub { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }

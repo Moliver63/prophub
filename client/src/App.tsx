@@ -44,7 +44,7 @@ export default function App() {
       <Switch>
         <Route path="/entrar" component={Login} />
         <Route path="/convite/:token">{(p) => <Invite token={p.token} />}</Route>
-        <Route path="/admin/:rest*" component={Admin} />
+        <Route path="/admin/*?" component={Admin} />
         <Route path="/admin" component={Admin} />
         <Route>
           <PublicLayout>
