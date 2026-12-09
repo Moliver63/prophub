@@ -81,11 +81,10 @@ export default function PtaxPanel() {
   const [amount, setAmount] = useState("1000"), [toBrl, setToBrl] = useState(true);
   const [copied, setCopied] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const panelRef = useRef<HTMLDivElement>(null), fabRef = useRef<HTMLButtonElement>(null), closeRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null), triggerRef = useRef<HTMLElement | null>(null), closeRef = useRef<HTMLButtonElement>(null);
   const days = PERIODS.find((p) => p.key === period)!.days;
 
-  // Botão fechado só precisa do dólar da semana. Aberto, busca o período e atualiza a cada minuto.
-  const mini = trpc.public.ptaxPanel.useQuery({ symbol: "USD", days: 7 }, { refetchInterval: 5 * 60_000, staleTime: 60_000 });
+  // O painel abre pelo ticker (evento "ptax:open"). Aberto, busca o período e atualiza a cada minuto.
   const main = trpc.public.ptaxPanel.useQuery({ symbol, days }, { enabled: open, refetchInterval: 60_000, staleTime: 30_000 });
   const onDate = trpc.public.ptaxOn.useQuery({ symbol, date: asked }, { enabled: open && !!asked, staleTime: 5 * 60_000 });
 
@@ -97,20 +96,29 @@ export default function PtaxPanel() {
   useEffect(() => { try { const raw = localStorage.getItem("ph_ptax_pos"); if (raw) setPos(JSON.parse(raw)); } catch { /* sem storage */ } }, []);
   const wasOpen = useRef(false);
   // Ao abrir o foco vai para o painel; ao fechar volta ao botão (que só existe depois de fechar).
-  useEffect(() => { if (open) closeRef.current?.focus(); else if (wasOpen.current) fabRef.current?.focus(); wasOpen.current = open; }, [open]);
+  useEffect(() => { if (open) closeRef.current?.focus(); else if (wasOpen.current) triggerRef.current?.focus(); wasOpen.current = open; }, [open]);
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const sym = (e as CustomEvent<{ symbol?: string }>).detail?.symbol as (typeof SYMBOLS)[number] | undefined;
+      if (sym && (SYMBOLS as readonly string[]).includes(sym)) { setSymbol(sym); setAsked(""); }
+      if (!wasOpen.current) triggerRef.current = document.activeElement as HTMLElement | null;
+      setOpen(true);
+    };
+    window.addEventListener("ptax:open", onOpen); return () => window.removeEventListener("ptax:open", onOpen);
+  }, []);
   useEffect(() => {
     if (!open) return;
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") { setOpen(false); fabRef.current?.focus(); } };
-    window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const out = (e: PointerEvent) => { const t = e.target as HTMLElement; if (!panelRef.current?.contains(t) && !t.closest(".mq")) setOpen(false); };
+    window.addEventListener("keydown", k); document.addEventListener("pointerdown", out);
+    return () => { window.removeEventListener("keydown", k); document.removeEventListener("pointerdown", out); };
   }, [open]);
 
   if (loc.startsWith("/entrar") || loc.startsWith("/convite")) return null;
 
-  const m = mini.data?.available ? mini.data : null;
-  const miniDir: Dir = m?.day?.dir ?? "flat";
   const d = main.data?.available ? main.data : null;
   const periodDir: Dir = d?.period.change?.dir ?? "flat";
-  const trend: Dir = open ? periodDir : miniDir;
+  const trend: Dir = periodDir;
 
   const startDrag = (e: React.PointerEvent) => {
     if (window.innerWidth < 640 || (e.target as HTMLElement).closest("button, input, select, a")) return;
@@ -128,19 +136,11 @@ export default function PtaxPanel() {
 
   return (
     <>
-      {!open && (
-        <button ref={fabRef} type="button" className={`pt-fab ${miniDir}`} onClick={() => setOpen(true)} aria-expanded="false" aria-controls="pt-panel"
-          aria-label={m ? `Abrir painel PTAX. Dólar a R$ ${n4(m.last.sell)}, ${WORD[miniDir]}.` : "Abrir painel PTAX"}>
-          <span className="pt-live" aria-hidden="true" />
-          <span className="pt-fab-sym">USD</span>
-          {m ? <><b className="pt-fab-val">{n4(m.last.sell)}</b><span className={`pt-fab-chg ${miniDir}`} aria-hidden="true">{ARROW[miniDir]} {m.day ? `${n2(Math.abs(m.day.pct))}%` : ""}</span></> : <span className="pt-fab-val muted-v">{mini.isLoading ? "…" : "PTAX"}</span>}
-        </button>
-      )}
       {open && (
         <div id="pt-panel" ref={panelRef} className={`pt-panel ${trend}`} role="dialog" aria-label="Painel de cotação PTAX" style={style}>
           <div className="pt-head" onPointerDown={startDrag} onDoubleClick={resetPos} title="Arraste para mover. Duplo clique volta ao canto.">
             <div><span className="pt-eyebrow"><span className="pt-live" aria-hidden="true" />PTAX · Banco Central</span><h2 className="pt-title">{NAMES[symbol]} <span>{symbol}/BRL</span></h2></div>
-            <button ref={closeRef} type="button" className="pt-x" onClick={() => { setOpen(false); fabRef.current?.focus(); }} aria-label="Fechar painel">×</button>
+            <button ref={closeRef} type="button" className="pt-x" onClick={() => setOpen(false)} aria-label="Fechar painel">×</button>
           </div>
           <div className="pt-body">
             <div className="pt-tabs" role="tablist" aria-label="Moeda">
