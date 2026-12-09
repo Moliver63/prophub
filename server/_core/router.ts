@@ -326,10 +326,6 @@ const adminRouter = router({
     await db.update(demands).set({ aiSummary: out.text }).where(eq(demands.id, d.id));
     return out;
   }),
-  clients: staffProcedure.input(z.object({ q: str(80).optional() })).query(async ({ input }) => {
-    const q = input.q ? `%${input.q}%` : null;
-    return db.execute(sql`select coalesce(company_or_person, contact_name) as name, contact_email as email, contact_phone as phone, profile, count(*)::int as demands, max(created_at) as last_at, sum(coalesce(amount,0))::float as volume from demands ${q ? sql`where coalesce(company_or_person, contact_name) ilike ${q} or contact_email ilike ${q}` : sql``} group by 1,2,3,4 order by last_at desc limit 300`).then((r: any) => r.rows ?? r);
-  }),
   closings: staffProcedure.query(async () => db.select().from(closings).orderBy(desc(closings.closedAt)).limit(500)),
   addClosing: staffProcedure.input(z.object({
     demandId: z.number().optional(), product: str(40).min(2), bank: str(60).optional(), originator: str(80).optional(), clientName: str(160).min(2),

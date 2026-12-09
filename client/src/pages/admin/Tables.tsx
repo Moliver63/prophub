@@ -5,17 +5,6 @@ import { STAFF_ROLES, ROLE_LABEL, ROLE_HELP, type StaffRole } from "@shared/staf
 import { brl, dateBR, parseNum } from "@shared/format";
 import { commissionFor } from "@shared/commission";
 
-export function Clients() {
-  const [q, setQ] = useState("");
-  const r = trpc.admin.clients.useQuery({ q: q || undefined });
-  const rows = (r.data ?? []) as any[];
-  return (<><h1>Clientes do hub</h1><p className="sub">Base consolidada a partir das demandas.</p>
-    <input style={{ maxWidth: 320, marginBottom: 12 }} placeholder="Buscar por nome ou e-mail" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
-    <div className="tablewrap"><table><thead><tr><th>Cliente</th><th>Perfil</th><th>Contato</th><th className="n">Demandas</th><th className="n">Volume pedido</th><th>Última</th></tr></thead><tbody>
-      {rows.length === 0 && <tr><td colSpan={6} className="empty">Nenhum cliente.</td></tr>}
-      {rows.map((c, i) => <tr key={i}><td><b>{c.name}</b></td><td><span className="pill">{c.profile}</span></td><td>{c.email}<br /><span className="small muted">{c.phone}</span></td><td className="n">{c.demands}</td><td className="n">{brl(c.volume)}</td><td>{dateBR(c.last_at)}</td></tr>)}</tbody></table></div></>);
-}
-
 export function Closings() {
   const q = trpc.admin.closings.useQuery();
   const utils = trpc.useUtils();
