@@ -13,7 +13,7 @@ export function CambioDesk() {
   const pend = rows.filter((r) => r.pendencias.length);
   return (
     <div>
-      <div className="row between"><h1 className="h2">Câmbio</h1><button className="btn sm" onClick={() => run.mutate()}>Avaliar alertas agora</button></div>
+      <div className="row between"><h1 className="h2">Câmbio do hub</h1><button className="btn sm" onClick={() => run.mutate()}>Avaliar alertas agora</button></div>
       <div className="kpis"><div className="kpi"><span className="v">{rows.length}</span><span className="l">Consultas</span></div><div className="kpi"><span className="v">{pend.length}</span><span className="l">Com etapa manual pendente</span></div><div className="kpi"><span className="v">{rows.filter((r) => r.status === "aguardando_confirmacao" || r.status === "confirmada_cliente").length}</span><span className="l">Em confirmação</span></div><div className="kpi"><span className="v">{rows.filter((r) => ["contratada", "liquidada"].includes(r.status)).length}</span><span className="l">Contratadas</span></div></div>
       <div className="tablewrap"><table><thead><tr><th>Protocolo</th><th>Cliente</th><th>Operação</th><th>Situação</th><th>O que falta</th><th>Criada</th></tr></thead><tbody>
         {rows.map((r) => { const p = r.params as any; return <tr key={r.id}><td><Link href={`/hub/consulta/${r.id}`}>{r.protocol}</Link></td><td>{r.client}</td><td>{p.direction === "saida" ? "Envio" : "Recebimento"} {p.currency} {num(p.amountForeign)}</td><td><StatusPill s={r.status} /></td><td className="small">{r.pendencias.length ? r.pendencias.map((t, i) => <div key={i}>{t}</div>) : <span className="muted">Nada pendente</span>}</td><td className="muted">{ago(r.createdAt as any)}</td></tr>; })}

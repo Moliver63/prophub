@@ -21,7 +21,8 @@ export default function Crm({ canImport }: { canImport: boolean }) {
   const total = Object.values(ov.data?.counts ?? {}).reduce((s, n) => s + n, 0);
   return (
     <div className="crm">
-      <div className="row between"><div><h1>{TITLES[tab] ?? "Base CRM"}</h1><p className="sub">{ov.data?.last ? `Base importada de ${ov.data.last.source} em ${dateBR(ov.data.last.at)}.` : "Nenhuma base importada ainda."}</p></div></div>
+      {/* Nas abas cujo cartão já traz o mesmo título, o h1 fica só para leitores de tela. */}
+      <div className="row between"><div><h1 className={tab === "dashboard" || tab === "importar" ? undefined : "sr-only"}>{TITLES[tab] ?? "Base CRM"}</h1>{(tab === "dashboard" || tab === "importar") && <p className="sub">{ov.data?.last ? `Base importada de ${ov.data.last.source} em ${dateBR(ov.data.last.at)}.` : "Nenhuma base importada ainda."}</p>}</div></div>
       {ov.isSuccess && total === 0 && tab !== "importar" ? <div className="card"><h2>Sem dados</h2><p className="muted">{canImport ? <>Importe o arquivo do CRM em <Link href="/admin/crm/importar">Importar base</Link>.</> : "Peça ao Master para importar a base ou liberar a importação para você."}</p></div> : <TabBody tab={tab} canImport={canImport} counts={ov.data?.counts ?? {}} />}
     </div>
   );
