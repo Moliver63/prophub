@@ -1,4 +1,8 @@
 import { initTRPC, TRPCError } from "@trpc/server";
+import { z } from "zod";
+
+// Mensagens padrão de validação em português.
+z.config(z.locales.pt());
 import type { CreateExpressContextOptions } from "@trpc/server/adapters/express";
 import { userFromRequest } from "./auth";
 import { db } from "../db";

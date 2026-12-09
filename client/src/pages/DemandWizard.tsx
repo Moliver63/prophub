@@ -1,3 +1,4 @@
+import { emailError, phoneError, REQUIRE_PHONE } from "@shared/contact";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { trpc, errMsg } from "../lib/trpc";
@@ -46,7 +47,10 @@ export default function DemandWizard() {
   const missing = (): string | null => {
     if (name === "Perfil e serviços" && services.length === 0) return "Escolha ao menos uma demanda.";
     if (name === "Detalhes") for (const { service, fields } of extras) for (const f of fields) if (f.required && !(details[service]?.[f.key] ?? "").trim()) return `Preencha: ${f.label}`;
-    if (name === "Contato" && (c.name.trim().length < 2 || !/^\S+@\S+\.\S+$/.test(c.email))) return "Informe seu nome e um e-mail válido.";
+    if (name === "Contato") {
+      if (c.name.trim().length < 2) return "Informe seu nome.";
+      return emailError(c.email) ?? phoneError(c.phone);
+    }
     return null;
   };
   const next = () => { const m = missing(); if (m) return setError(m); setError(""); setStep((s) => Math.min(s + 1, last)); window.scrollTo({ top: 0 }); };
@@ -117,8 +121,8 @@ export default function DemandWizard() {
         <div className="card"><div className="grid2">
           <Field label="Nome completo *"><input value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} autoComplete="name" /></Field>
           <Field label="Cargo ou função"><input value={c.role} onChange={(e) => setC({ ...c, role: e.target.value })} /></Field>
-          <Field label="E-mail *"><input type="email" value={c.email} onChange={(e) => setC({ ...c, email: e.target.value })} autoComplete="email" /></Field>
-          <Field label="Telefone ou WhatsApp"><input type="tel" inputMode="tel" value={c.phone} onChange={(e) => setC({ ...c, phone: maskPhone(e.target.value) })} autoComplete="tel" /></Field>
+          <Field label="E-mail *"><input type="email" value={c.email} onChange={(e) => setC({ ...c, email: e.target.value })} autoComplete="email" onBlur={() => setC((x) => ({ ...x, email: x.email.trim() }))} /></Field>
+          <Field label={REQUIRE_PHONE ? "WhatsApp ou telefone *" : "WhatsApp ou telefone"}><input type="tel" inputMode="tel" value={c.phone} onChange={(e) => setC({ ...c, phone: maskPhone(e.target.value) })} autoComplete="tel" /></Field>
           <Field label={profile === "PJ" ? "Razão social" : "Nome do titular, se diferente"} className="full"><input value={c.who} onChange={(e) => setC({ ...c, who: e.target.value })} /></Field>
         </div></div>
       )}

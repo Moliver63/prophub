@@ -110,3 +110,9 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Zod 4: `errorMap` virou `{ error }`; filtro do CRM usa `z.partialRecord` (record com enum agora exige todas as chaves).
 - Telas carregadas sob demanda (`lazy` em `client/src/App.tsx`); React e tRPC em arquivos próprios (`manualChunks` no `vite.config.ts`). Primeira abertura do site: ~107 KB compactados (antes 156 KB). Painel da equipe só baixa para quem entra nele.
 - Esquema do banco inalterado (`db:generate` sem mudanças).
+
+## Sessão 16 (11/12/2026): ramo contato-valido incorporado ao main
+- Abertura de demanda valida o contato no navegador e no servidor (`shared/contact.ts`, testes em `shared/contact.test.ts`): e-mail em formato válido, sem domínios descartáveis ou de exemplo, e domínio que existe (MX ou A, `server/_core/contactcheck.ts`); WhatsApp ou telefone brasileiro com DDD válido. E-mail e telefone são gravados normalizados.
+- Falha de DNS do servidor não barra o cliente: se nem um domínio conhecido resolve, a checagem de domínio é ignorada.
+- Mensagens padrão de validação do zod em português (`z.config(z.locales.pt())` em `server/_core/trpc.ts`).
+- Ramos antigos: os demais já estavam no main. `fase1-seguranca-infra` não foi incorporado (choca com a recuperação de senha e o R2 do main e mexe no banco).

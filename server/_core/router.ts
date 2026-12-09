@@ -24,6 +24,8 @@ import { canImportCrm } from "../../shared/staff";
 import { getModuleSettings, saveModuleSettings, moduleUsage } from "./modules";
 import { MODULE_STATES, MAINTENANCE_MESSAGE_MAX, canSetState, moduleByKey } from "../../shared/modules";
 import { RESET_MINUTES_SELF, RESET_HOURS_ADMIN, RESET_REASON, RESET_REQUEST_MESSAGE, resetState, maskEmail, canAdminChangeEmail } from "../../shared/passwordreset";
+import { emailError, phoneError, normalizePhoneBR, normalizeEmail } from "../../shared/contact";
+import { emailDomainExists } from "./contactcheck";
 
 const serviceKeys = SERVICES.map((s) => s.key) as [ServiceKey, ...ServiceKey[]];
 const stageKeys = STAGES.map((s) => s.key) as [string, ...string[]];
@@ -246,11 +248,18 @@ const publicRouter = router({
     details: rec.optional(), kyc: flat.optional(), fidc: flat.optional(),
     notes: str(4000).optional(),
     contactName: str(120).min(2), contactRole: str(120).optional(),
-    contactEmail: str(160).email(), contactPhone: str(40).optional(),
+    contactEmail: str(160).email({ error: "Informe um e-mail válido, como nome@empresa.com.br." }), contactPhone: str(40).optional(),
     companyOrPerson: str(160).optional(),
     ref: str(20).optional(), turnstile: str(2000).optional(),
   })).mutation(async ({ input, ctx }) => {
     if (!(await verifyTurnstile(input.turnstile, ctx.req.ip))) throw new TRPCError({ code: "FORBIDDEN", message: "Não foi possível validar o envio. Tente novamente." });
+    const ce = emailError(input.contactEmail);
+    if (ce) throw new TRPCError({ code: "BAD_REQUEST", message: ce });
+    const pe = phoneError(input.contactPhone);
+    if (pe) throw new TRPCError({ code: "BAD_REQUEST", message: pe });
+    if (!(await emailDomainExists(input.contactEmail))) throw new TRPCError({ code: "BAD_REQUEST", message: "Não encontramos esse domínio de e-mail. Confira se digitou certo." });
+    input.contactEmail = normalizeEmail(input.contactEmail);
+    if (input.contactPhone) input.contactPhone = normalizePhoneBR(input.contactPhone) ?? input.contactPhone;
     const services = [...new Set(input.services)];
     const unsupported = services.filter((s) => !SERVICES.find((x) => x.key === s)?.profiles.includes(input.profile));
     if (unsupported.length) throw new TRPCError({ code: "BAD_REQUEST", message: `Serviço indisponível para ${input.profile}: ${unsupported.join(", ")}.` });
