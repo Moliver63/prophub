@@ -7,6 +7,8 @@ import { env } from "../env";
 import { users, authIdentities, staffInvites, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog } from "../schema";
 import { router, publicProcedure, authed, authedAny, staffProcedure, masterProcedure, audit } from "./trpc";
 import { hashPassword, verifyPassword, signSession, setSession, COOKIE } from "./auth";
+import { sendVerification, sendReset, consume, sentRecently } from "./emailtokens";
+import { linkableEmail, mailStatus } from "../../shared/identity";
 import { normalizeUsername, usernameError } from "../../shared/username";
 import { INVITE_DAYS, STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, PASSWORD_MIN, canChangeRole, canDecide, canReconsider, inactiveLoginMessage, inviteState, ROLE_LABEL } from "../../shared/staff";
 import { googleEnabled, readPending, clearPending, linkIdentity, tooManyTries, resetTries, homeFor } from "./google";
@@ -28,7 +30,7 @@ const rec = z.record(z.string(), z.record(z.string(), z.string().max(4000)));
 const flat = z.record(z.string(), z.string().max(4000));
 
 const authRouter = router({
-  me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, username: ctx.user.username, role: ctx.user.role, approved: ctx.user.approved, canImport: canImportCrm(ctx.user) } : null),
+  me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, username: ctx.user.username, role: ctx.user.role, approved: ctx.user.approved, emailVerified: !!ctx.user.emailVerifiedAt, canImport: canImportCrm(ctx.user) } : null),
   /** Entra com e-mail ou nome de usuário. A mesma mensagem para qualquer erro, para não revelar quais contas existem. */
   login: publicProcedure.input(z.object({ identifier: str(160).optional(), email: str(160).optional(), password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
     const id = (input.identifier ?? input.email ?? "").trim().toLowerCase();
@@ -37,7 +39,7 @@ const authRouter = router({
     if (!u || !verifyPassword(input.password, u.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "E-mail/usuário ou senha incorretos." });
     // Senha conferiu: quem é dono da conta pode saber por que não entra (recusa ou desativação), sem revelar contas a terceiros.
     if (!u.active) throw new TRPCError({ code: "FORBIDDEN", message: inactiveLoginMessage(u) });
-    setSession(ctx.res, signSession(u.id, u.role));
+    setSession(ctx.res, signSession(u.id, u.role, u.sessionVersion));
     return { role: u.role, name: u.name, approved: u.approved };
   }),
   register: publicProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(PASSWORD_MIN).max(200), phone: str(40).optional() })).mutation(async ({ input, ctx }) => {
@@ -46,10 +48,43 @@ const authRouter = router({
     if (dup) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem cadastro. Entre com a sua senha." });
     const [u] = await db.insert(users).values({ email, name: input.name, phone: input.phone, passwordHash: hashPassword(input.password), role: "cliente", approved: false }).returning();
     setSession(ctx.res, signSession(u.id, u.role));
-    await audit(u.email, "user.signup", "user", u.id, { via: "formulario", approved: false });
-    return { role: u.role, approved: false };
+    const mail = await sendVerification(u);
+    await audit(u.email, "user.signup", "user", u.id, { via: "formulario", approved: false, verifyMail: mail });
+    return { role: u.role, approved: false, verifyMail: mail };
   }),
   logout: publicProcedure.mutation(({ ctx }) => { ctx.res.clearCookie(COOKIE, { path: "/" }); return { ok: true }; }),
+
+  /** Reenvia o link de confirmação para o e-mail da conta logada. */
+  resendVerification: authedAny.mutation(async ({ ctx }) => {
+    if (ctx.user.emailVerifiedAt) return { status: "ja_confirmado" as const };
+    if (await sentRecently(ctx.user.id, "verify")) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Já enviamos um link há pouco. Confira a caixa de entrada e o spam, ou tente de novo em 1 minuto." });
+    return { status: await sendVerification(ctx.user) };
+  }),
+  /** Confirma o e-mail pelo link. Funciona com ou sem login. */
+  verifyEmail: publicProcedure.input(z.object({ token: z.string().min(20).max(200) })).mutation(async ({ input }) => {
+    const r = await consume(input.token, "verify");
+    if ("error" in r) throw new TRPCError({ code: "BAD_REQUEST", message: r.error });
+    if (!r.user.emailVerifiedAt) await db.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, r.user.id));
+    await audit(r.user.email, "user.email.verified", "user", r.user.id);
+    return { ok: true, email: r.user.email };
+  }),
+  /** Pede o link de redefinição. A resposta é sempre a mesma, para não revelar quais e-mails têm conta. */
+  requestPasswordReset: publicProcedure.input(z.object({ email: str(160).email() })).mutation(async ({ input }) => {
+    const [u] = await db.select().from(users).where(eq(users.email, input.email.toLowerCase())).limit(1);
+    if (u && u.active && !(await sentRecently(u.id, "reset"))) {
+      const mail = await sendReset(u);
+      await audit(u.email, "password.reset.request", "user", u.id, { mail });
+    }
+    return { ok: true, mailConfigured: !!env.resendKey };
+  }),
+  /** Nova senha pelo link. Derruba todas as sessões abertas e confirma o e-mail (quem abriu o link tem acesso a ele). */
+  resetPassword: publicProcedure.input(z.object({ token: z.string().min(20).max(200), password: z.string().min(PASSWORD_MIN).max(200) })).mutation(async ({ input }) => {
+    const r = await consume(input.token, "reset");
+    if ("error" in r) throw new TRPCError({ code: "BAD_REQUEST", message: r.error });
+    await db.update(users).set({ passwordHash: hashPassword(input.password), passwordSet: true, sessionVersion: r.user.sessionVersion + 1, emailVerifiedAt: r.user.emailVerifiedAt ?? new Date() }).where(eq(users.id, r.user.id));
+    await audit(r.user.email, "password.reset", "user", r.user.id);
+    return { ok: true };
+  }),
 
   inviteInfo: publicProcedure.input(z.object({ token: z.string().min(20).max(200) })).query(async ({ input }) => {
     const [i] = await db.select().from(staffInvites).where(eq(staffInvites.tokenHash, crypto.createHash("sha256").update(input.token).digest("hex"))).limit(1);
@@ -63,7 +98,7 @@ const authRouter = router({
     if (!i || inviteState(i) !== "pendente") throw new TRPCError({ code: "BAD_REQUEST", message: "Convite inválido, usado ou expirado." });
     const [has] = await db.select({ id: users.id }).from(users).where(eq(users.email, i.email)).limit(1);
     if (has) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Entre com a sua senha." });
-    const [u] = await db.insert(users).values({ email: i.email, name: input.name, role: i.role, passwordHash: hashPassword(input.password) }).returning();
+    const [u] = await db.insert(users).values({ email: i.email, name: input.name, role: i.role, passwordHash: hashPassword(input.password), emailVerifiedAt: new Date() }).returning();
     await db.update(staffInvites).set({ acceptedAt: new Date(), acceptedBy: u.id }).where(eq(staffInvites.id, i.id));
     setSession(ctx.res, signSession(u.id, u.role));
     await audit(u.email, "admin.invite.accept", "invite", i.id, { role: i.role });
@@ -77,7 +112,7 @@ const authRouter = router({
     if (!i || inviteState(i) !== "pendente" || i.email !== p.email) throw new TRPCError({ code: "BAD_REQUEST", message: "Convite inválido, usado ou expirado." });
     const [has] = await db.select({ id: users.id }).from(users).where(eq(users.email, i.email)).limit(1);
     if (has) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta." });
-    const [u] = await db.insert(users).values({ email: i.email, name: p.name, role: i.role, passwordSet: false, passwordHash: hashPassword(crypto.randomBytes(24).toString("hex")) }).returning();
+    const [u] = await db.insert(users).values({ email: i.email, name: p.name, role: i.role, passwordSet: false, emailVerifiedAt: new Date(), passwordHash: hashPassword(crypto.randomBytes(24).toString("hex")) }).returning();
     await linkIdentity(u.id, p);
     await db.update(staffInvites).set({ acceptedAt: new Date(), acceptedBy: u.id }).where(eq(staffInvites.id, i.id));
     clearPending(ctx.res); setSession(ctx.res, signSession(u.id, u.role));
@@ -98,7 +133,7 @@ const authRouter = router({
     const [has] = await db.select({ id: authIdentities.id }).from(authIdentities).where(and(eq(authIdentities.userId, u.id), eq(authIdentities.provider, "google"))).limit(1);
     if (has) throw new TRPCError({ code: "CONFLICT", message: "Esta conta já tem um Google vinculado. Entre com ele ou desvincule em Minha conta." });
     await linkIdentity(u.id, p); resetTries(`link:${p.uid}`); clearPending(ctx.res);
-    setSession(ctx.res, signSession(u.id, u.role));
+    setSession(ctx.res, signSession(u.id, u.role, u.sessionVersion));
     await audit(u.email, "google.link", "user", u.id, { googleEmail: p.email, via: "senha" });
     return { role: u.role, home: homeFor(u.role) };
   }),
@@ -108,7 +143,7 @@ const authRouter = router({
     if (!p || p.typ !== "signup") throw new TRPCError({ code: "BAD_REQUEST", message: "O login com Google expirou. Comece de novo." });
     const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.email, p.email)).limit(1);
     if (dup) throw new TRPCError({ code: "CONFLICT", message: "Este e-mail já tem cadastro. Entre com Google de novo para vincular." });
-    const [u] = await db.insert(users).values({ email: p.email, name: p.name, phone: input.phone, role: "cliente", approved: false, passwordSet: false, passwordHash: hashPassword(crypto.randomBytes(24).toString("hex")) }).returning();
+    const [u] = await db.insert(users).values({ email: p.email, name: p.name, phone: input.phone, role: "cliente", approved: false, passwordSet: false, emailVerifiedAt: new Date(), passwordHash: hashPassword(crypto.randomBytes(24).toString("hex")) }).returning();
     await linkIdentity(u.id, p); clearPending(ctx.res);
     setSession(ctx.res, signSession(u.id, u.role));
     await audit(u.email, "google.signup", "user", u.id, { approved: false });
@@ -138,10 +173,11 @@ const authRouter = router({
     if (email === ctx.user.email) throw new TRPCError({ code: "BAD_REQUEST", message: "Esse já é o seu e-mail de login." });
     const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (dup) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já está em uso por outra conta." });
-    await db.update(users).set({ email }).where(eq(users.id, ctx.user.id));
+    const [moved] = await db.update(users).set({ email, emailVerifiedAt: null }).where(eq(users.id, ctx.user.id)).returning();
+    const verifyMail = await sendVerification(moved);
     resetTries(`email:${ctx.user.id}`);
-    await audit(email, "user.email.change", "user", ctx.user.id, { from: ctx.user.email, to: email });
-    return { email };
+    await audit(email, "user.email.change", "user", ctx.user.id, { from: ctx.user.email, to: email, verifyMail });
+    return { email, verifyMail };
   }),
   setUsername: authedAny.input(z.object({ username: str(40) })).mutation(async ({ input, ctx }) => {
     const bad = usernameError(input.username);
@@ -157,7 +193,9 @@ const authRouter = router({
     if (!ctx.user.passwordSet) throw new TRPCError({ code: "BAD_REQUEST", message: "Use Criar senha." });
     if (tooManyTries(`pw:${ctx.user.id}`)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Muitas tentativas. Aguarde alguns minutos." });
     if (!verifyPassword(input.current, ctx.user.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Senha atual incorreta." });
-    await db.update(users).set({ passwordHash: hashPassword(input.password) }).where(eq(users.id, ctx.user.id));
+    const sv = ctx.user.sessionVersion + 1;
+    await db.update(users).set({ passwordHash: hashPassword(input.password), sessionVersion: sv }).where(eq(users.id, ctx.user.id));
+    setSession(ctx.res, signSession(ctx.user.id, ctx.user.role, sv)); // mantém esta sessão, derruba as outras
     resetTries(`pw:${ctx.user.id}`);
     await audit(ctx.user.email, "password.change", "user", ctx.user.id);
     return { ok: true };
@@ -211,11 +249,11 @@ const publicRouter = router({
     }).returning();
     await ensureChecklistRows(d.id, input.profile, services);
     const link = `${env.appUrl}/acompanhar?protocolo=${protocol}`;
-    sendMail(d.contactEmail, `Recebemos sua demanda ${protocol}`, mailLayout("Demanda recebida", `<p>Olá, ${d.contactName}. Sua demanda foi registrada com o protocolo <b>${protocol}</b>.</p><p>Acompanhe e envie os documentos pelo link: <a href="${link}">${link}</a></p>`));
+    const mailed = sendMail(d.contactEmail, `Recebemos sua demanda ${protocol}`, mailLayout("Demanda recebida", `<p>Olá, ${d.contactName}. Sua demanda foi registrada com o protocolo <b>${protocol}</b>.</p><p>Acompanhe e envie os documentos pelo link: <a href="${link}">${link}</a></p>`));
     if (env.notifyEmail) sendMail(env.notifyEmail, `Nova demanda ${protocol}`, mailLayout("Nova demanda", `<p>${d.contactName} (${input.profile}) pediu: ${services.join(", ")}.</p>`));
     whatsappNotify(`Nova demanda ${protocol}: ${d.contactName} (${input.profile}) · ${services.join(", ")}`);
     emitEvent("demand.created", { protocol, profile: input.profile, services, indicatorId });
-    return { protocol, id: d.id };
+    return { protocol, id: d.id, mail: mailStatus(await mailed) };
   }),
   /** Acompanhamento sem login: protocolo + e-mail de contato. */
   track: publicProcedure.input(z.object({ protocol: str(40), email: str(160).email() })).query(async ({ input }) => {
@@ -238,10 +276,16 @@ async function clientView(demandId: number) {
   return { protocol: d.protocol, stage: d.stage, profile: d.profile, services: d.services, contactName: d.contactName, createdAt: d.createdAt, readiness: r.readiness, docs };
 }
 
+/** Demandas da conta: as abertas logado e, só com e-mail confirmado, as abertas com o mesmo e-mail de contato. */
+function ownsDemand(u: typeof users.$inferSelect) {
+  const email = linkableEmail(u);
+  return email ? or(eq(demands.userId, u.id), eq(demands.contactEmail, email)) : eq(demands.userId, u.id);
+}
+
 const portalRouter = router({
-  myDemands: authed.query(async ({ ctx }) => db.select({ id: demands.id, protocol: demands.protocol, stage: demands.stage, services: demands.services, profile: demands.profile, createdAt: demands.createdAt }).from(demands).where(or(eq(demands.userId, ctx.user.id), eq(demands.contactEmail, ctx.user.email))).orderBy(desc(demands.createdAt))),
+  myDemands: authed.query(async ({ ctx }) => db.select({ id: demands.id, protocol: demands.protocol, stage: demands.stage, services: demands.services, profile: demands.profile, createdAt: demands.createdAt }).from(demands).where(ownsDemand(ctx.user)).orderBy(desc(demands.createdAt))),
   demand: authed.input(z.object({ protocol: str(40) })).query(async ({ input, ctx }) => {
-    const [d] = await db.select().from(demands).where(and(eq(demands.protocol, input.protocol), or(eq(demands.userId, ctx.user.id), eq(demands.contactEmail, ctx.user.email)))).limit(1);
+    const [d] = await db.select().from(demands).where(and(eq(demands.protocol, input.protocol), ownsDemand(ctx.user))).limit(1);
     if (!d) throw new TRPCError({ code: "NOT_FOUND" });
     return clientView(d.id);
   }),
@@ -262,7 +306,7 @@ const indicatorRouter = router({
     const email = (gp ? gp.email : input.email).toLowerCase();
     const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (dup) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem cadastro." });
-    const [u] = await db.insert(users).values({ email, name: input.name, phone: input.phone, role: "indicador", passwordSet: !gp, passwordHash: hashPassword(gp ? crypto.randomBytes(24).toString("hex") : input.password!) }).returning();
+    const [u] = await db.insert(users).values({ email, name: input.name, phone: input.phone, role: "indicador", passwordSet: !gp, emailVerifiedAt: gp ? new Date() : null, passwordHash: hashPassword(gp ? crypto.randomBytes(24).toString("hex") : input.password!) }).returning();
     if (gp) { await linkIdentity(u.id, gp); clearPending(ctx.res); }
     const [ind] = await db.insert(indicators).values({ userId: u.id, legalName: input.legalName, document: input.document, address: input.address, pixKey: input.pixKey, code: newIndicatorCode(), commissionPct: "0", status: "pendente" }).returning();
     const text = contractPlainText({ legalName: input.legalName, document: input.document, address: input.address ?? "", pixKey: input.pixKey, commissionPct: 0 });
@@ -358,11 +402,11 @@ const adminRouter = router({
     await audit(ctx.user.email, "commission.status", "commission", input.id, { status: input.status });
     return { ok: true };
   }),
-  users: masterProcedure.query(async () => db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, approved: users.approved, canImport: users.canImport, rejectedAt: users.rejectedAt, rejectReason: users.rejectReason, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt)).limit(300)),
+  users: masterProcedure.query(async () => db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, approved: users.approved, canImport: users.canImport, rejectedAt: users.rejectedAt, rejectReason: users.rejectReason, emailVerifiedAt: users.emailVerifiedAt, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt)).limit(300)),
   createStaff: masterProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(10).max(200), role: z.enum(["analista", "master", "assessor"]) })).mutation(async ({ input, ctx }) => {
     const [dupe] = await db.select({ id: users.id }).from(users).where(eq(users.email, input.email.toLowerCase())).limit(1);
     if (dupe) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Em Equipe e acessos, mude o perfil dela." });
-    await db.insert(users).values({ name: input.name, email: input.email.toLowerCase(), role: input.role, passwordHash: hashPassword(input.password) });
+    await db.insert(users).values({ name: input.name, email: input.email.toLowerCase(), role: input.role, passwordHash: hashPassword(input.password), emailVerifiedAt: new Date() });
     await audit(ctx.user.email, "user.create", "user", input.email);
     return { ok: true };
   }),

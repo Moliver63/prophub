@@ -39,4 +39,11 @@ export function verifyUpload(ext: string, buf: Buffer): Verdict {
   }
 }
 
+/** Content-Type gravado no armazenamento, derivado do conteúdo verificado e não do que o navegador declarou. */
+export const KIND_MIME: Record<Kind, string> = {
+  pdf: "application/pdf", jpg: "image/jpeg", png: "image/png", webp: "image/webp",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  kmz: "application/vnd.google-earth.kmz",
+};
 export const SAFE_NAME = (kind: Kind) => (kind === "jpg" ? ".jpg" : "." + kind);

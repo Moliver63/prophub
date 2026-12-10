@@ -14,6 +14,17 @@ export const env = {
   masterEmail: process.env.MASTER_EMAIL ?? "master@propositopartners.local",
   masterPassword: process.env.MASTER_PASSWORD ?? "",
   uploadDir: process.env.UPLOAD_DIR ?? "./data/uploads",
+  /** Cloudflare R2 (bucket privado). Sem as quatro variáveis, os documentos ficam no disco local. */
+  r2: {
+    accountId: process.env.R2_ACCOUNT_ID ?? "",
+    accessKeyId: process.env.R2_ACCESS_KEY_ID ?? "",
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY ?? "",
+    bucket: process.env.R2_BUCKET ?? "",
+    /** Pasta dentro do bucket, para separar produção e homologação no mesmo bucket se preciso. */
+    prefix: process.env.R2_PREFIX ?? "demandas/",
+    /** Só para homologação com um S3 local; em produção fica vazio e usa o endpoint da conta R2. */
+    endpoint: process.env.R2_ENDPOINT ?? "",
+  },
   pglitePath: process.env.PGLITE_PATH ?? "./data/pglite",
   resendKey: process.env.RESEND_API_KEY ?? "",
   mailFrom: process.env.MAIL_FROM ?? "Propósito Hub <nao-responder@propositopartners.com>",

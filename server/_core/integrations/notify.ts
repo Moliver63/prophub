@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import { and, eq, lte } from "drizzle-orm";
 import { env } from "../../env";
 import { db } from "../../db";
@@ -6,7 +7,12 @@ import { webhooks, outbox } from "../../schema";
 
 /** E-mail transacional via Resend. Sem chave, só registra no log (modo desenvolvimento). */
 export async function sendMail(to: string, subject: string, html: string) {
-  if (!env.resendKey) { console.log(`[mail:dev] para=${to} assunto=${subject}`); return { ok: true, dev: true }; }
+  if (!env.resendKey) {
+    console.log(`[mail:dev] para=${to} assunto=${subject}`);
+    // Homologação: grava a mensagem num arquivo para os testes lerem os links. Nunca em produção.
+    if (!env.isProd && process.env.MAIL_LOG_FILE) fs.appendFileSync(process.env.MAIL_LOG_FILE, JSON.stringify({ to, subject, html, at: new Date().toISOString() }) + "\n");
+    return { ok: true, dev: true };
+  }
   try {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",

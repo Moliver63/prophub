@@ -105,6 +105,7 @@ export default function Login() {
               <Field label={mode === "in" ? "E-mail ou usuário" : "E-mail"}><input type={mode === "in" ? "text" : "email"} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete={mode === "in" ? "username" : "email"} autoCapitalize="none" spellCheck={false} /></Field>
               <Field label="Senha" hint={mode === "up" ? "Mínimo de 10 caracteres." : undefined}><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete={mode === "in" ? "current-password" : "new-password"} /></Field>
             </div>
+            {mode === "in" && <p className="small" style={{ margin: "8px 0 0", textAlign: "right" }}><Link href="/recuperar-senha">Esqueci minha senha</Link></p>}
             {err && <p className="err" role="alert">{err}</p>}
             <Button className="primary block" style={{ marginTop: 20 }} loading={busy}>{mode === "in" ? "Entrar" : "Criar conta"}</Button>
             <p className="small muted legal-note">Ao continuar, você concorda com os <Link href="/termos-de-uso">Termos de Uso</Link> e com a <Link href="/politica-de-privacidade">Política de Privacidade</Link>.</p>

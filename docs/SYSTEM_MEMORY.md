@@ -68,3 +68,11 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Decisão: aprovar continua só com o Master (conceder perfil é decisão de acesso). Matriz de permissões por pessoa não foi criada: o escopo por registro e `can_import` cobrem o uso atual.
 - Pendente: aprovação em lote; aviso por e-mail ao Master quando entra cadastro novo; Google cujo e-mail já pertence a conta recusada mostra "conta desativada" (sem o motivo).
 
+## Sessão 10 (10/12/2026): fase 1 da auditoria, segurança e infraestrutura (branch fase1-seguranca-infra)
+- Origem: relatório "Auditoria do Propósito Hub" (28 achados) aprovado com condições pelo Michel: branch separada, homologação, testes, backup, plano de reversão, nada em produção sem aprovação, custos antes de contratar.
+- C5 corrigido: conta só vê demandas e fichas do hub ligadas pelo e-mail depois de confirmá-lo. Link de confirmação, reenvio, "Esqueci minha senha", redefinição, `session_version` (troca/redefinição derruba as outras sessões), troca de e-mail da equipe pede nova confirmação. Fila de aprovação mostra se o e-mail foi confirmado. Migração 0009 (aditiva) com revisão das contas existentes.
+- C2 (parte de código): documentos no Cloudflare R2 com URL assinada de 2 min; disco local continua como reserva e para arquivos antigos; rota do Master para copiar o disco para o R2. `render.yaml` sem disco e com as variáveis R2_*, MAIL_FROM e NOTIFY_EMAIL.
+- A7 (parte de código): tela de demanda e cadastro não afirmam envio de e-mail quando o provedor não está configurado.
+- Teste de ponta a ponta: código atual reproduz a falha numa base de homologação; a branch migrada sobre a mesma base passa 31 de 31 verificações (S3 local no lugar do R2). Roteiros em `docs/FASE1_IMPLANTACAO.md`.
+- Pendente de decisão e contratação: plano pago do Render (web e banco), bucket R2, domínio verificado no Resend. Ver custos e passo a passo em `docs/FASE1_IMPLANTACAO.md`.
+

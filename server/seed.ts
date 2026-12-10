@@ -7,7 +7,7 @@ import { ensureChecklistRows, newProtocol, registerClosing } from "./_core/servi
 export async function seedDemo() {
   const [has] = await db.select({ id: demands.id }).from(demands).limit(1);
   if (has) return;
-  const [u] = await db.insert(users).values({ email: "indicador@demo.local", name: "Indicador Demo", role: "indicador", passwordHash: hashPassword("demo-demo-123") }).returning();
+  const [u] = await db.insert(users).values({ email: "indicador@demo.local", name: "Indicador Demo", role: "indicador", passwordHash: hashPassword("demo-demo-123"), emailVerifiedAt: new Date() }).returning();
   const [ind] = await db.insert(indicators).values({ userId: u.id, legalName: "Consultoria Exemplo Ltda", document: "00.000.000/0001-00", pixKey: "pix@exemplo.local", code: "DEMO0001", commissionPct: "30", status: "ativo" }).returning();
   const sample = [
     { n: "Metalúrgica Alfa Ltda", p: "PJ", s: ["credito", "fidc"], st: "analise", v: "4500000", i: ind.id },
@@ -38,8 +38,8 @@ export async function seedHubDemo() {
     { ...base, name: "Corretora Gama (demo, proposta manual)", kind: "corretora_cambio", connectorMode: "manual", config: { cambio: { spreadPct: 0.4, settlementDays: 1, validityMinutes: 60 } } },
   ]);
   await db.insert(users).values([
-    { email: "assessor@demo.local", name: "Assessora Demo", role: "assessor", passwordHash: hashPassword("demo-demo-123") },
-    { email: "cliente@demo.local", name: "Cliente Demo", role: "cliente", passwordHash: hashPassword("demo-demo-123") },
+    { email: "assessor@demo.local", name: "Assessora Demo", role: "assessor", passwordHash: hashPassword("demo-demo-123"), emailVerifiedAt: new Date() },
+    { email: "cliente@demo.local", name: "Cliente Demo", role: "cliente", passwordHash: hashPassword("demo-demo-123"), emailVerifiedAt: new Date() },
   ]).onConflictDoNothing();
   const [adv] = await db.select().from(users).where((await import("drizzle-orm")).eq(users.email, "assessor@demo.local")).limit(1);
   const [cli] = await db.select().from(users).where((await import("drizzle-orm")).eq(users.email, "cliente@demo.local")).limit(1);

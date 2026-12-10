@@ -1,3 +1,4 @@
+import VerifyBanner from "../components/VerifyBanner";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { trpc } from "../lib/trpc";
@@ -58,7 +59,8 @@ export default function Portal() {
     <div className="narrow page-head">
       <span className="eyebrow">Cadastro recebido</span>
       <h1 className="page-title" style={{ marginTop: 8 }}>Aguardando aprovação</h1>
-      <p className="muted">Olá, {me.data!.name.split(" ")[0]}. Seu login está confirmado, mas o acesso completo depende do ok da equipe da Propósito. Avisamos por e-mail em {me.data!.email} assim que for liberado.</p>
+      <VerifyBanner />
+      <p className="muted">Olá, {me.data!.name.split(" ")[0]}. Sua conta foi criada, mas o acesso completo depende do ok da equipe da Propósito. Avisamos por e-mail em {me.data!.email} assim que for liberado.</p>
       <p className="small muted">Enquanto isso, você pode <Link href="/acompanhar">acompanhar uma demanda</Link> com protocolo e e-mail.</p>
       <p><button className="btn" onClick={() => logout.mutate()}>Sair</button></p>
     </div>
@@ -69,6 +71,7 @@ export default function Portal() {
         <div><span className="eyebrow">Minha área</span><h1 className="page-title" style={{ marginTop: 8 }}>Olá, {me.data.name.split(" ")[0]}.</h1></div>
         <button className="btn" onClick={() => logout.mutate()}>Sair</button>
       </div>
+      <VerifyBanner />
       {me.data.role === "indicador" && <Indicator />}
       <h2 className="display" style={{ fontSize: 36, marginBottom: 16 }}>Minhas demandas</h2>
       {!sel ? (

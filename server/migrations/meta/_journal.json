@@ -64,6 +64,13 @@
       "when": 1796902533402,
       "tag": "0008_polite_the_enforcers",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796905357317,
+      "tag": "0009_fase1_email_verificado",
+      "breakpoints": true
     }
   ]
 }
