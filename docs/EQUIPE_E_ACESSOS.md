@@ -44,6 +44,18 @@ Continua sendo criado no boot por `MASTER_EMAIL` e `MASTER_PASSWORD`.
 - `auth.changePassword`: exige a senha atual (mínimo de 10 caracteres) e registra `password.change`.
 - `MASTER_EMAIL` só vale quando não existe nenhum Master. Depois disso o e-mail se troca por esta tela.
 
+## Master troca o e-mail de outra pessoa
+- Em **Equipe e acessos**, cada linha da equipe e de indicadores tem **Trocar e-mail** (`admin.changeUserEmail`). Vale também para o próprio Master, inclusive o `admin` criado no primeiro boot.
+- Pede a senha do Master, limita tentativas, recusa e-mail já usado e o igual ao atual. Cliente fica de fora pelo mesmo motivo de Minha conta. Regra em `shared/passwordreset.ts` (`canAdminChangeEmail`).
+- Avisa por e-mail o endereço antigo e o novo, cancela links de nova senha pendentes da pessoa e registra `admin.user.email` com o antes e o depois. A senha não muda.
+
+## Recuperar senha
+- **Esqueci minha senha** (link na tela de entrada, `/esqueci-senha`, `auth.requestPasswordReset`): a pessoa informa e-mail ou usuário. A resposta é sempre a mesma, exista ou não a conta. Conta ativa recebe um link de uso único que vale 60 minutos. Registra `password.reset.request`.
+- **Link de nova senha** (Equipe e acessos, `admin.passwordResetLink`, só Master, qualquer conta ativa, cliente incluído): vale 24 horas, aparece uma vez na tela para copiar e também vai por e-mail se o envio estiver ativo. Registra `admin.password.reset`.
+- `/redefinir-senha/:token`: mostra o e-mail mascarado e o usuário, pede a senha nova duas vezes (mínimo 10), grava, marca o link como usado, avisa por e-mail e já entra. Registra `password.reset`.
+- Cada link novo cancela os anteriores ainda não usados da mesma pessoa. No banco fica só o hash SHA-256 do token (tabela `password_resets`, migração 0009, aditiva).
+- Sem `RESEND_API_KEY` nada é enviado de fato: o Esqueci minha senha não chega, e o caminho é o Master gerar o link e mandar por um canal seguro.
+
 ## Login por e-mail ou usuário
 - A tela de entrada aceita **e-mail ou nome de usuário** no mesmo campo (se tem `@`, é e-mail).
 - Usuário: minúsculas, 3 a 32 caracteres (letras, números, `.`, `-`, `_`), único, nunca com `@`. Cada pessoa define o seu em **Minha conta**. O Master criado no primeiro boot já nasce com `admin`.

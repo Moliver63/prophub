@@ -25,7 +25,7 @@ export const env = {
   },
   pglitePath: process.env.PGLITE_PATH ?? "./data/pglite",
   resendKey: process.env.RESEND_API_KEY ?? "",
-  mailFrom: process.env.MAIL_FROM ?? "Propósito Hub <nao-responder@propositopartners.com>",
+  mailFrom: process.env.MAIL_FROM ?? "Propósito Hub <nao-responder@propositohub.com.br>",
   notifyEmail: process.env.NOTIFY_EMAIL ?? "",
   groqKey: process.env.GROQ_API_KEY ?? "",
   geminiKey: process.env.GEMINI_API_KEY ?? "",

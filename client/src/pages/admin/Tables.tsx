@@ -90,6 +90,11 @@ export function Users() {
   const toggle = trpc.admin.setUserActive.useMutation({ onSuccess: refresh });
   const grant = trpc.admin.setCanImport.useMutation({ onSuccess: refresh });
   const me = trpc.auth.me.useQuery();
+  const changeEmail = trpc.admin.changeUserEmail.useMutation({ onSuccess: refresh });
+  const resetLink = trpc.admin.passwordResetLink.useMutation({ onSuccess: refresh });
+  const [emailing, setEmailing] = useState<number | null>(null);
+  const [ef, setEf] = useState({ email: "", password: "" });
+  const [resetMade, setResetMade] = useState<{ link: string; emailed: boolean; email: string; hours: number } | null>(null);
   const [f, setF] = useState({ email: "", role: "analista" as StaffRole });
   const [made, setMade] = useState<{ link: string; emailed: boolean; email: string } | null>(null);
   const [direct, setDirect] = useState({ name: "", email: "", password: "", role: "analista" as StaffRole });
@@ -103,8 +108,20 @@ export function Users() {
   const waiting = (q.data ?? []).filter((u) => state(u) === "aguardando");
   const rejected = (q.data ?? []).filter((u) => state(u) === "recusado");
   const others = (q.data ?? []).filter((u) => !["master", "analista", "assessor"].includes(u.role) && !waiting.includes(u) && !rejected.includes(u));
+  type U = NonNullable<typeof q.data>[number];
+  const accessBtns = (u: U) => <>
+    {u.role !== "cliente" && <button className="btn sm" onClick={() => { setEmailing(emailing === u.id ? null : u.id); setEf({ email: "", password: "" }); }}>Trocar e-mail</button>}{" "}
+    {u.active && <button className="btn sm" onClick={act(async () => { setResetMade(null); const r = await resetLink.mutateAsync({ id: u.id }); setResetMade(r); })}>Link de nova senha</button>}{" "}
+  </>;
+  const emailRow = (u: U, cols: number) => emailing === u.id && <tr><td colSpan={cols}><form className="row" style={{ alignItems: "end" }} onSubmit={async (e) => { e.preventDefault(); await act(async () => { const r = await changeEmail.mutateAsync({ id: u.id, email: ef.email.trim(), password: ef.password }); setEmailing(null); setEf({ email: "", password: "" }); setMsg(`E-mail de login de ${u.name} trocado para ${r.email}. Avisamos o endereço antigo e o novo. A senha não mudou.`); })(); }}>
+    <Field label={`Novo e-mail de ${u.name}`}><input type="email" value={ef.email} onChange={(e) => setEf({ ...ef, email: e.target.value })} required autoFocus /></Field>
+    <Field label="Sua senha, para confirmar"><input type="password" value={ef.password} onChange={(e) => setEf({ ...ef, password: e.target.value })} required autoComplete="current-password" /></Field>
+    <Button className="primary sm" loading={changeEmail.isPending}>Salvar e-mail</Button>
+    <button type="button" className="btn sm" onClick={() => setEmailing(null)}>Cancelar</button></form></td></tr>;
   return (<><h1>Equipe e acessos</h1><p className="sub">Quem entra no painel e no hub, com qual perfil. O perfil é definido aqui, nunca pelo login com Google.</p>
     {err && <p className="err" role="alert">{err}</p>}{msg && <p className="okmsg" role="status">{msg}</p>}
+    {resetMade && <div className="banner ok" role="status" style={{ marginBottom: 16 }}><b>Link de nova senha para {resetMade.email}.</b> {resetMade.emailed ? "Enviamos por e-mail e o link também está abaixo." : "O envio por e-mail não está ativo, então mande o link você mesmo por um canal seguro."} Ele aparece só agora, vale por {resetMade.hours} horas e funciona uma vez. Links anteriores dessa pessoa deixaram de valer.
+      <div className="row" style={{ marginTop: 8 }}><span className="code">{resetMade.link}</span><button type="button" className="btn sm" onClick={() => copy(resetMade.link)}>Copiar link</button><button type="button" className="btn sm" onClick={() => setResetMade(null)}>Fechar</button></div></div>}
 
     {waiting.length > 0 && <div className="card" role="region" aria-label="Cadastros aguardando aprovação"><h3>Aguardando aprovação <span className="pill warn">{waiting.length}</span></h3>
       <p className="muted small">Essas pessoas já entraram, mas só veem a tela de espera até você decidir. Escolha o perfil que ela recebe ao ser aprovada: <b>Cliente</b> enxerga só os próprios dados; <b>Assessor</b> atende a própria carteira; <b>Analista</b> opera o painel.</p>
@@ -141,10 +158,10 @@ export function Users() {
 
     <h3 style={{ margin: "24px 0 8px" }}>Equipe</h3>
     <div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Importar base</th><th>Desde</th><th /></tr></thead><tbody>
-      {staff.map((u) => { const self = u.id === me.data?.id; return <tr key={u.id}><td>{u.name}{self && <span className="tag">você</span>}</td><td>{u.email}</td>
+      {staff.map((u) => { const self = u.id === me.data?.id; return <Fragment key={u.id}><tr><td>{u.name}{self && <span className="tag">você</span>}</td><td>{u.email}</td>
         <td>{self ? <span className="pill">{ROLE_LABEL[u.role]}</span> : <select className="sel" aria-label={`Perfil de ${u.name}`} value={u.role} onChange={(e) => act(() => role.mutateAsync({ id: u.id, role: e.target.value as StaffRole }))()}>{STAFF_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>}</td>
         <td>{u.role === "master" ? <span className="small muted">sempre</span> : u.role === "analista" ? <label className="inline"><input type="checkbox" checked={!!u.canImport} onChange={(e) => act(() => grant.mutateAsync({ id: u.id, allow: e.target.checked }))()} aria-label={`Liberar importação da Base CRM para ${u.name}`} /><span className="small">{u.canImport ? "liberado" : "bloqueado"}</span></label> : <span className="small muted">n/a</span>}</td>
-        <td>{dateBR(u.createdAt)}</td><td className="n">{!self && <button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button>}{!u.active && <span className="pill bad" style={{ marginLeft: 6 }}>desativado</span>}</td></tr>; })}</tbody></table></div>
+        <td>{dateBR(u.createdAt)}</td><td className="n">{accessBtns(u)}{!self && <button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button>}{!u.active && <span className="pill bad" style={{ marginLeft: 6 }}>desativado</span>}</td></tr>{emailRow(u, 6)}</Fragment>; })}</tbody></table></div>
 
     <details className="card" style={{ marginTop: 16 }}><summary style={{ cursor: "pointer", fontWeight: 600 }}>Criar conta com senha definida por você</summary>
       <p className="muted small">Use só quando a pessoa não puder aceitar o convite por link. Combine a senha por um canal seguro e peça para ela trocar.</p>
@@ -156,7 +173,7 @@ export function Users() {
         <div style={{ marginTop: 14 }}><Button className="primary" loading={create.isPending}>Criar conta</Button></div></form></details>
 
     {others.length > 0 && <><h3 style={{ margin: "24px 0 8px" }}>Clientes e indicadores</h3><div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th /></tr></thead><tbody>
-      {others.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{u.role === "cliente" ? <select className="sel" aria-label={`Perfil de ${u.name}`} value="cliente" onChange={(e) => e.target.value !== "cliente" && act(() => role.mutateAsync({ id: u.id, role: e.target.value as StaffRole }))()}><option value="cliente">{ROLE_LABEL.cliente}</option>{APPROVAL_ROLES.filter((r) => r !== "cliente").map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select> : <span className="pill">{ROLE_LABEL[u.role] ?? u.role}</span>}{!u.active && <span className="pill bad" style={{ marginLeft: 6 }}>desativado</span>}</td><td className="n"><button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button></td></tr>)}</tbody></table></div></>}
+      {others.map((u) => <Fragment key={u.id}><tr><td>{u.name}</td><td>{u.email}</td><td>{u.role === "cliente" ? <select className="sel" aria-label={`Perfil de ${u.name}`} value="cliente" onChange={(e) => e.target.value !== "cliente" && act(() => role.mutateAsync({ id: u.id, role: e.target.value as StaffRole }))()}><option value="cliente">{ROLE_LABEL.cliente}</option>{APPROVAL_ROLES.filter((r) => r !== "cliente").map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select> : <span className="pill">{ROLE_LABEL[u.role] ?? u.role}</span>}{!u.active && <span className="pill bad" style={{ marginLeft: 6 }}>desativado</span>}</td><td className="n">{accessBtns(u)}<button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button></td></tr>{emailRow(u, 4)}</Fragment>)}</tbody></table></div></>}
 
     <h3 style={{ margin: "24px 0 8px" }}>Registro de acessos</h3>
     <div className="tablewrap"><table><thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Detalhe</th></tr></thead><tbody>

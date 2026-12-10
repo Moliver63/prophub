@@ -4,7 +4,7 @@ import { z } from "zod";
 import { and, desc, eq, sql, ilike, or } from "drizzle-orm";
 import { db, dbDriver } from "../db";
 import { env } from "../env";
-import { users, authIdentities, staffInvites, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog } from "../schema";
+import { users, authIdentities, staffInvites, passwordResets, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog } from "../schema";
 import { router, publicProcedure, authed, authedAny, staffProcedure, masterProcedure, audit } from "./trpc";
 import { hashPassword, verifyPassword, signSession, setSession, COOKIE } from "./auth";
 import { normalizeUsername, usernameError } from "../../shared/username";
@@ -20,12 +20,29 @@ import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
 import { commissionFor } from "../../shared/commission";
 import { crmRouter } from "./crm/router";
 import { canImportCrm } from "../../shared/staff";
+import { RESET_MINUTES_SELF, RESET_HOURS_ADMIN, RESET_REASON, RESET_REQUEST_MESSAGE, resetState, maskEmail, canAdminChangeEmail } from "../../shared/passwordreset";
 
 const serviceKeys = SERVICES.map((s) => s.key) as [ServiceKey, ...ServiceKey[]];
 const stageKeys = STAGES.map((s) => s.key) as [string, ...string[]];
 const str = (max = 400) => z.string().trim().max(max);
 const rec = z.record(z.string(), z.record(z.string(), z.string().max(4000)));
 const flat = z.record(z.string(), z.string().max(4000));
+
+const sha256 = (x: string) => crypto.createHash("sha256").update(x).digest("hex");
+const baseUrl = () => env.appUrl.replace(/\/$/, "");
+const escHtml = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+/** Cria um link de nova senha de uso único. Links anteriores ainda não usados da mesma pessoa deixam de valer. */
+async function issuePasswordReset(userId: number, ms: number, requestedBy: number | null) {
+  await db.delete(passwordResets).where(and(eq(passwordResets.userId, userId), sql`${passwordResets.usedAt} is null`));
+  const token = crypto.randomBytes(32).toString("hex");
+  await db.insert(passwordResets).values({ userId, tokenHash: sha256(token), expiresAt: new Date(Date.now() + ms), requestedBy });
+  return `${baseUrl()}/redefinir-senha/${token}`;
+}
+const resetMail = (name: string, link: string, validity: string, byTeam: boolean) => mailLayout("Criar uma nova senha", `<p>Olá, ${escHtml(name.split(" ")[0])}. ${byTeam ? "A equipe Propósito gerou um link para você criar uma nova senha no Propósito Hub." : "Recebemos um pedido para criar uma nova senha da sua conta no Propósito Hub."}</p><p><a href="${link}">Criar nova senha</a></p><p style="color:#5b6b82;font-size:13px">O link vale por ${validity} e só pode ser usado uma vez. Se você não pediu, ignore este e-mail: sua senha atual continua valendo.</p>`);
+async function findResetToken(token: string) {
+  const [r] = await db.select().from(passwordResets).where(eq(passwordResets.tokenHash, sha256(token))).limit(1);
+  return r ?? null;
+}
 
 const authRouter = router({
   me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, username: ctx.user.username, role: ctx.user.role, approved: ctx.user.approved, canImport: canImportCrm(ctx.user) } : null),
@@ -48,6 +65,43 @@ const authRouter = router({
     setSession(ctx.res, signSession(u.id, u.role));
     await audit(u.email, "user.signup", "user", u.id, { via: "formulario", approved: false });
     return { role: u.role, approved: false };
+  }),
+  /** Esqueci minha senha: mesma resposta exista ou não a conta. Conta inativa não recebe link. */
+  requestPasswordReset: publicProcedure.input(z.object({ identifier: str(160).min(3) })).mutation(async ({ input }) => {
+    const id = input.identifier.trim().toLowerCase();
+    if (tooManyTries(`reset:${id}`, 3, 15 * 60_000)) return { ok: true, message: RESET_REQUEST_MESSAGE };
+    const [u] = await db.select().from(users).where(id.includes("@") ? eq(users.email, id) : eq(users.username, id)).limit(1);
+    if (u && u.active) {
+      const link = await issuePasswordReset(u.id, RESET_MINUTES_SELF * 60_000, null);
+      await sendMail(u.email, "Criar uma nova senha no Propósito Hub", resetMail(u.name, link, `${RESET_MINUTES_SELF} minutos`, false)).catch(() => null);
+      await audit(u.email, "password.reset.request", "user", u.id);
+    }
+    return { ok: true, message: RESET_REQUEST_MESSAGE };
+  }),
+  resetInfo: publicProcedure.input(z.object({ token: z.string().min(20).max(200) })).query(async ({ input }) => {
+    const r = await findResetToken(input.token);
+    if (!r) return { valid: false as const, reason: "Link não encontrado. Peça um novo em Esqueci minha senha." };
+    const st = resetState(r);
+    if (st !== "valido") return { valid: false as const, reason: RESET_REASON[st] };
+    const [u] = await db.select().from(users).where(eq(users.id, r.userId)).limit(1);
+    if (!u || !u.active) return { valid: false as const, reason: "Esta conta está desativada. Fale com a equipe Propósito." };
+    return { valid: true as const, email: maskEmail(u.email), username: u.username };
+  }),
+  /** Grava a nova senha, invalida o link e já abre a sessão. */
+  resetPassword: publicProcedure.input(z.object({ token: z.string().min(20).max(200), password: z.string().min(PASSWORD_MIN).max(200) })).mutation(async ({ input, ctx }) => {
+    const r = await findResetToken(input.token);
+    if (!r || resetState(r) !== "valido") throw new TRPCError({ code: "BAD_REQUEST", message: r ? RESET_REASON[resetState(r) as "usado" | "expirado"] : "Link inválido. Peça um novo em Esqueci minha senha." });
+    const [u] = await db.select().from(users).where(eq(users.id, r.userId)).limit(1);
+    if (!u || !u.active) throw new TRPCError({ code: "FORBIDDEN", message: u ? inactiveLoginMessage(u) : "Conta não encontrada." });
+    const done = await db.update(passwordResets).set({ usedAt: new Date() }).where(and(eq(passwordResets.id, r.id), sql`${passwordResets.usedAt} is null`)).returning({ id: passwordResets.id });
+    if (!done.length) throw new TRPCError({ code: "BAD_REQUEST", message: RESET_REASON.usado });
+    await db.update(users).set({ passwordHash: hashPassword(input.password), passwordSet: true }).where(eq(users.id, u.id));
+    await db.delete(passwordResets).where(and(eq(passwordResets.userId, u.id), sql`${passwordResets.usedAt} is null`));
+    resetTries(`reset:${u.email}`); if (u.username) resetTries(`reset:${u.username}`);
+    await audit(u.email, "password.reset", "user", u.id, r.requestedBy ? { via: "link da equipe" } : { via: "esqueci minha senha" });
+    await sendMail(u.email, "Sua senha do Propósito Hub foi alterada", mailLayout("Senha alterada", `<p>Olá, ${escHtml(u.name.split(" ")[0])}. A senha da sua conta acabou de ser alterada.</p><p style="color:#5b6b82;font-size:13px">Se não foi você, fale com a equipe Propósito imediatamente.</p>`)).catch(() => null);
+    setSession(ctx.res, signSession(u.id, u.role));
+    return { role: u.role, approved: u.approved, home: homeFor(u.role) };
   }),
   logout: publicProcedure.mutation(({ ctx }) => { ctx.res.clearCookie(COOKIE, { path: "/" }); return { ok: true }; }),
 
@@ -371,6 +425,35 @@ const adminRouter = router({
     await db.update(users).set({ active: input.active, ...(input.active ? { rejectedAt: null, rejectReason: null } : {}) }).where(eq(users.id, input.id));
     await audit(ctx.user.email, input.active ? "user.reactivate" : "user.deactivate", "user", input.id);
     return { ok: true };
+  }),
+  /** Master troca o e-mail de login de alguém da equipe ou de um indicador (inclusive o próprio). Pede a senha do Master. */
+  changeUserEmail: masterProcedure.input(z.object({ id: z.number(), email: str(160).email(), password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
+    if (!ctx.user.passwordSet) throw new TRPCError({ code: "BAD_REQUEST", message: "Crie uma senha em Minha conta antes de trocar e-mails." });
+    if (tooManyTries(`adminemail:${ctx.user.id}`)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Muitas tentativas. Aguarde alguns minutos." });
+    if (!verifyPassword(input.password, ctx.user.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sua senha está incorreta." });
+    const [t] = await db.select().from(users).where(eq(users.id, input.id)).limit(1);
+    if (!t) throw new TRPCError({ code: "NOT_FOUND", message: "Conta não encontrada." });
+    const email = input.email.trim().toLowerCase();
+    const why = canAdminChangeEmail(t, email); if (why) throw new TRPCError({ code: "BAD_REQUEST", message: why });
+    const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+    if (dup) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já está em uso por outra conta." });
+    await db.update(users).set({ email }).where(eq(users.id, t.id));
+    await db.delete(passwordResets).where(and(eq(passwordResets.userId, t.id), sql`${passwordResets.usedAt} is null`)); // links enviados ao e-mail antigo deixam de valer
+    resetTries(`adminemail:${ctx.user.id}`);
+    await audit(ctx.user.email, "admin.user.email", "user", t.id, { from: t.email, to: email });
+    const note = (to: string) => sendMail(to, "E-mail de login alterado no Propósito Hub", mailLayout("E-mail de login alterado", `<p>Olá, ${escHtml(t.name.split(" ")[0])}. O e-mail de login da sua conta passou a ser <b>${escHtml(email)}</b>. A senha não mudou.</p><p style="color:#5b6b82;font-size:13px">Se você não esperava essa mudança, fale com a equipe Propósito.</p>`)).catch(() => null);
+    await note(t.email); await note(email);
+    return { ok: true, email };
+  }),
+  /** Link de nova senha gerado pelo Master para qualquer conta ativa. Aparece uma vez e também vai por e-mail, se o envio estiver ativo. */
+  passwordResetLink: masterProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
+    const [t] = await db.select().from(users).where(eq(users.id, input.id)).limit(1);
+    if (!t) throw new TRPCError({ code: "NOT_FOUND", message: "Conta não encontrada." });
+    if (!t.active) throw new TRPCError({ code: "BAD_REQUEST", message: "Reative a conta antes de gerar um link de nova senha." });
+    const link = await issuePasswordReset(t.id, RESET_HOURS_ADMIN * 3600_000, ctx.user.id);
+    const mail = await sendMail(t.email, "Criar uma nova senha no Propósito Hub", resetMail(t.name, link, `${RESET_HOURS_ADMIN} horas`, true)).catch(() => null) as any;
+    await audit(ctx.user.email, "admin.password.reset", "user", t.id, { email: t.email });
+    return { link, email: t.email, emailed: !!mail && mail.ok === true && !mail.dev, hours: RESET_HOURS_ADMIN };
   }),
   /** O Master libera ou retira a importação da Base CRM para um analista. */
   setCanImport: masterProcedure.input(z.object({ id: z.number(), allow: z.boolean() })).mutation(async ({ input, ctx }) => {

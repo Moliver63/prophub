@@ -108,7 +108,8 @@ export default function Login() {
             {err && <p className="err" role="alert">{err}</p>}
             <Button className="primary block" style={{ marginTop: 20 }} loading={busy}>{mode === "in" ? "Entrar" : "Criar conta"}</Button>
             <p className="small muted legal-note">Ao continuar, você concorda com os <Link href="/termos-de-uso">Termos de Uso</Link> e com a <Link href="/politica-de-privacidade">Política de Privacidade</Link>.</p>
-            <p className="small" style={{ textAlign: "center", margin: "16px 0 0" }}><button type="button" className="linkbtn" onClick={() => { setMode(mode === "in" ? "up" : "in"); setErr(""); }}>{mode === "in" ? "Ainda não tenho conta" : "Já tenho conta"}</button></p>
+            {mode === "in" && <p className="small" style={{ textAlign: "center", margin: "16px 0 0" }}><Link href="/esqueci-senha">Esqueci minha senha</Link></p>}
+            <p className="small" style={{ textAlign: "center", margin: mode === "in" ? "4px 0 0" : "16px 0 0" }}><button type="button" className="linkbtn" onClick={() => { setMode(mode === "in" ? "up" : "in"); setErr(""); }}>{mode === "in" ? "Ainda não tenho conta" : "Já tenho conta"}</button></p>
             <p className="small" style={{ textAlign: "center", margin: "4px 0 0" }}><Link href="/acompanhar">Acompanhar demanda com protocolo e e-mail</Link></p>
           </form>
         )}

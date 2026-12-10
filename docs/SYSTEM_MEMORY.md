@@ -76,3 +76,10 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - `/api/health` mostra `storage: r2|disk`.
 - Dependência nova: `@aws-sdk/client-s3`.
 - Pendente: migrar para o R2 arquivos que estejam só no disco do Render (no plano gratuito o disco já é efêmero, então provavelmente não há o que migrar).
+
+## Sessão 11 (10/12/2026): domínio próprio, troca de e-mail pelo Master e recuperação de senha (branch password-recovery)
+- Domínio `propositohub.com.br` (Registro.br) com DNS no Cloudflare apontando para o Render (raiz e www, certificado emitido). Domínio verificado no Resend (região São Paulo). `/api/health` responde pelo domínio novo.
+- `MAIL_FROM` padrão passou para `nao-responder@propositohub.com.br` (o domínio verificado). O envio só liga com `RESEND_API_KEY` no Render.
+- Master troca o e-mail de login de qualquer pessoa da equipe ou indicador, inclusive o próprio (`admin.changeUserEmail`, pede a senha dele).
+- Recuperação de senha: Esqueci minha senha (60 min) e link gerado pelo Master (24 h), uso único, tabela `password_resets` (migração 0009). Regras em `shared/passwordreset.ts` com testes. Detalhes em EQUIPE_E_ACESSOS.md.
+- Pendente: `RESEND_API_KEY` no Render; registrar `https://propositohub.com.br/api/auth/google/callback` no Google Cloud e então trocar `APP_URL` e `GOOGLE_CALLBACK_URL`; banco gratuito do Render vence em 08/01/2027.

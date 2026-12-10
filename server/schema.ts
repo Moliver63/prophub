@@ -351,6 +351,17 @@ export const staffInvites = pgTable("staff_invites", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ tokenIdx: uniqueIndex("staff_invites_token_idx").on(t.tokenHash), emailIdx: index("staff_invites_email_idx").on(t.email) }));
 
+/** Links de nova senha (uso único). No banco fica só o hash SHA-256 do token. requestedBy nulo = pedido pela própria pessoa. */
+export const passwordResets = pgTable("password_resets", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  requestedBy: integer("requested_by").references(() => users.id),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ tokenIdx: uniqueIndex("password_resets_token_idx").on(t.tokenHash), userIdx: index("password_resets_user_idx").on(t.userId) }));
+
 /* ===== Base do CRM de gestão (importada da planilha/HTML da Propósito) ===== */
 
 /**

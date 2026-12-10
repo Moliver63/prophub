@@ -9,6 +9,7 @@ import Login from "./pages/Login";
 import Portal from "./pages/Portal";
 import Account from "./pages/Account";
 import Invite from "./pages/Invite";
+import ResetPassword, { ForgotPassword } from "./pages/ResetPassword";
 import PtaxPanel from "./components/PtaxPanel";
 import CookieNotice, { readChoice, type CookieChoice } from "./components/CookieNotice";
 import Legal from "./pages/Legal";
@@ -53,6 +54,8 @@ export default function App() {
       <Switch>
         <Route path="/entrar" component={Login} />
         <Route path="/convite/:token">{(p) => <Invite token={p.token} />}</Route>
+        <Route path="/esqueci-senha" component={ForgotPassword} />
+        <Route path="/redefinir-senha/:token">{(p) => <ResetPassword token={p.token} />}</Route>
         <Route path="/admin/*?" component={Admin} />
         <Route path="/admin" component={Admin} />
         <Route>
