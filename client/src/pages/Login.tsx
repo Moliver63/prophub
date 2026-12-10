@@ -22,7 +22,7 @@ export default function Login() {
   const gErr = qs.get("google_erro");
   useEffect(() => { if (gErr) setErr(GOOGLE_ERRORS[gErr] ?? GOOGLE_ERRORS.falha); }, [gErr]);
   const pending = g.data?.pending ?? null;
-  const dest = (role: string) => (["master", "analista"].includes(role) ? "/admin" : role === "indicador" ? "/portal" : "/hub");
+  const dest = (role: string, approved = true) => (["master", "analista"].includes(role) ? "/admin" : role === "indicador" || (role === "cliente" && !approved) ? "/portal" : "/hub");
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
@@ -33,7 +33,7 @@ export default function Login() {
       }
       const r = mode === "in" ? await login.mutateAsync({ identifier: f.email, password: f.password }) : await reg.mutateAsync(f);
       await utils.auth.me.invalidate();
-      go(dest(r.role));
+      go(dest(r.role, (r as { approved?: boolean }).approved));
     } catch (e) { setErr(errMsg(e)); }
   };
   const finishSignup = async () => {
@@ -103,7 +103,7 @@ export default function Login() {
             <div className="stack">
               {mode === "up" && <Field label="Nome completo"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="name" /></Field>}
               <Field label={mode === "in" ? "E-mail ou usuário" : "E-mail"}><input type={mode === "in" ? "text" : "email"} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete={mode === "in" ? "username" : "email"} autoCapitalize="none" spellCheck={false} /></Field>
-              <Field label="Senha" hint={mode === "up" ? "Mínimo de 8 caracteres." : undefined}><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete={mode === "in" ? "current-password" : "new-password"} /></Field>
+              <Field label="Senha" hint={mode === "up" ? "Mínimo de 10 caracteres." : undefined}><input type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete={mode === "in" ? "current-password" : "new-password"} /></Field>
             </div>
             {err && <p className="err" role="alert">{err}</p>}
             <Button className="primary block" style={{ marginTop: 20 }} loading={busy}>{mode === "in" ? "Entrar" : "Criar conta"}</Button>

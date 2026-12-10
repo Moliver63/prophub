@@ -67,7 +67,7 @@ export default function Account() {
         <form className="card" onSubmit={doSetPw}>
           <h3>Criar senha</h3>
           <p className="muted small">Sua conta foi criada pelo Google e ainda não tem senha.</p>
-          <Field label="Nova senha" hint="Mínimo de 8 caracteres."><input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" /></Field>
+          <Field label="Nova senha" hint="Mínimo de 10 caracteres."><input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" /></Field>
           <Button className="primary" style={{ marginTop: 14 }} loading={setPw.isPending}>Salvar senha</Button>
         </form>
       )}

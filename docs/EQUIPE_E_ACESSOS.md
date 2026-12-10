@@ -28,11 +28,16 @@ Continua sendo criado no boot por `MASTER_EMAIL` e `MASTER_PASSWORD`.
 
 ## Aprovação de cadastros de cliente
 - Quem se cadastra sozinho (formulário ou primeiro acesso com Google) nasce `approved = false`.
-- Pode entrar e gerenciar a própria senha, mas só vê a tela "Aguardando aprovação". Demandas e dados ficam bloqueados no servidor (FORBIDDEN), não só na tela.
-- O Master aprova ou recusa em **Equipe e acessos > Aguardando aprovação**. Aprovar envia e-mail à pessoa. Recusar desativa a conta.
+- Pode entrar e gerenciar a própria senha, mas só vê a tela "Aguardando aprovação" (`/portal`). O login e o `/hub` levam direto para essa tela. Demandas e dados ficam bloqueados no servidor (FORBIDDEN), não só na tela.
+- O Master decide em **Equipe e acessos > Aguardando aprovação**, e **escolhe o perfil ao aprovar**: Cliente (padrão, só os próprios dados), Assessor (a própria carteira) ou Analista (opera o painel, com a opção de já liberar a importação da Base CRM). Master nunca sai de uma aprovação. Aprovar envia e-mail à pessoa.
+- **Recusar** aceita motivo opcional (até 300 caracteres). A pessoa recebe e-mail e, ao entrar com a senha certa, vê o motivo em vez de erro genérico (senha errada continua com a mensagem única, para não revelar contas). A conta fica inativa e aparece em **Recusados**, onde o Master pode **Reconsiderar** (volta para a fila de aprovação).
+- **Mudar perfil de cliente:** a lista "Clientes e indicadores" tem seletor de perfil (Assessor ou Analista). Promover um cadastro ainda não aprovado já o aprova. É o caminho quando alguém entrou como cliente e depois deveria ser da equipe (o convite recusa e-mail que já tem conta).
+- Permissões: cliente e assessor não têm permissões soltas, valem as regras por registro (`clientAccess`). A única permissão avulsa é `can_import` do analista. Não há matriz de permissões por pessoa e não é necessária hoje.
 - Não passam por essa aprovação: contas existentes (migração 0004 as marca aprovadas), convidados da equipe (o convite já é a aprovação) e indicadores (fluxo próprio de contrato).
 - "Acompanhar demanda" por protocolo e e-mail continua aberto.
-- Auditoria: `user.signup`, `google.signup`, `admin.approve`, `admin.reject`.
+- Senha mínima de 10 caracteres em cadastro, convite, Minha conta e cadastro de indicador.
+- Auditoria: `user.signup`, `google.signup`, `admin.approve` (perfil e importação), `admin.reject` (motivo), `admin.reconsider`, `admin.role`.
+- Regras puras e testadas em `shared/staff.ts` (`accountState`, `canDecide`, `canReconsider`, `inactiveLoginMessage`). Migração 0008 (`rejected_at`, `reject_reason`, aditiva).
 
 ## Minha conta: e-mail de login e senha
 - `auth.changeEmail`: só equipe (master, analista, assessor), exige a senha atual, recusa e-mail já usado, limita tentativas e registra `user.email.change`. A sessão continua. Clientes não trocam e-mail por aqui, porque as demandas deles ligam pelo e-mail de contato.

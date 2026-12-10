@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { trpc, errMsg } from "../../lib/trpc";
 import { Field, Button, useToast } from "../../components/ui";
-import { STAFF_ROLES, ROLE_LABEL, ROLE_HELP, type StaffRole } from "@shared/staff";
+import { STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, ROLE_LABEL, ROLE_HELP, accountState, type StaffRole, type ApprovalRole } from "@shared/staff";
 import { brl, dateBR, parseNum } from "@shared/format";
 import { commissionFor } from "@shared/commission";
 
@@ -82,6 +82,10 @@ export function Users() {
   const role = trpc.admin.changeRole.useMutation({ onSuccess: refresh });
   const approve = trpc.admin.approveUser.useMutation({ onSuccess: refresh });
   const reject = trpc.admin.rejectUser.useMutation({ onSuccess: refresh });
+  const reconsider = trpc.admin.reconsiderUser.useMutation({ onSuccess: refresh });
+  const [pick, setPick] = useState<Record<number, { role: ApprovalRole; canImport: boolean }>>({});
+  const [refusing, setRefusing] = useState<number | null>(null);
+  const [why, setWhy] = useState("");
   const create = trpc.admin.createStaff.useMutation({ onSuccess: refresh });
   const toggle = trpc.admin.setUserActive.useMutation({ onSuccess: refresh });
   const grant = trpc.admin.setCanImport.useMutation({ onSuccess: refresh });
@@ -95,17 +99,31 @@ export function Users() {
   const act = (fn: () => Promise<unknown>) => async () => { setErr(""); setMsg(""); try { await fn(); } catch (x) { setErr(errMsg(x)); } };
   const STATE: Record<string, string> = { pendente: "warn", aceito: "ok", expirado: "", revogado: "bad" };
   const staff = (q.data ?? []).filter((u) => ["master", "analista", "assessor"].includes(u.role));
-  const waiting = (q.data ?? []).filter((u) => u.role === "cliente" && !u.approved && u.active);
-  const others = (q.data ?? []).filter((u) => !["master", "analista", "assessor"].includes(u.role) && !waiting.includes(u));
+  const state = (u: NonNullable<typeof q.data>[number]) => accountState(u);
+  const waiting = (q.data ?? []).filter((u) => state(u) === "aguardando");
+  const rejected = (q.data ?? []).filter((u) => state(u) === "recusado");
+  const others = (q.data ?? []).filter((u) => !["master", "analista", "assessor"].includes(u.role) && !waiting.includes(u) && !rejected.includes(u));
   return (<><h1>Equipe e acessos</h1><p className="sub">Quem entra no painel e no hub, com qual perfil. O perfil é definido aqui, nunca pelo login com Google.</p>
     {err && <p className="err" role="alert">{err}</p>}{msg && <p className="okmsg" role="status">{msg}</p>}
 
     {waiting.length > 0 && <div className="card" role="region" aria-label="Cadastros aguardando aprovação"><h3>Aguardando aprovação <span className="pill warn">{waiting.length}</span></h3>
-      <p className="muted small">Essas pessoas já entraram, mas só veem a tela de espera até você liberar.</p>
-      <div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Cadastro</th><th /></tr></thead><tbody>
-        {waiting.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{dateBR(u.createdAt)}</td><td className="n"><button className="btn sm primary" onClick={act(() => approve.mutateAsync({ id: u.id }))}>Aprovar</button> <button className="btn sm danger" onClick={act(() => reject.mutateAsync({ id: u.id }))}>Recusar</button></td></tr>)}</tbody></table></div></div>}
+      <p className="muted small">Essas pessoas já entraram, mas só veem a tela de espera até você decidir. Escolha o perfil que ela recebe ao ser aprovada: <b>Cliente</b> enxerga só os próprios dados; <b>Assessor</b> atende a própria carteira; <b>Analista</b> opera o painel.</p>
+      <div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Cadastro</th><th>Liberar como</th><th /></tr></thead><tbody>
+        {waiting.map((u) => { const c = pick[u.id] ?? { role: "cliente" as ApprovalRole, canImport: false }; return <Fragment key={u.id}><tr><td>{u.name}</td><td>{u.email}</td><td>{dateBR(u.createdAt)}</td>
+          <td><select className="sel" aria-label={`Perfil de ${u.name} ao aprovar`} value={c.role} onChange={(e) => setPick({ ...pick, [u.id]: { ...c, role: e.target.value as ApprovalRole } })}>{APPROVAL_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
+            {c.role === "analista" && <label className="inline" style={{ marginTop: 6 }}><input type="checkbox" checked={c.canImport} onChange={(e) => setPick({ ...pick, [u.id]: { ...c, canImport: e.target.checked } })} /><span className="small">pode importar a Base CRM</span></label>}</td>
+          <td className="n"><button className="btn sm primary" onClick={act(() => approve.mutateAsync({ id: u.id, role: c.role, canImport: c.canImport }))}>Aprovar</button> <button className="btn sm danger" onClick={() => { setRefusing(refusing === u.id ? null : u.id); setWhy(""); }}>Recusar</button></td></tr>
+          {refusing === u.id && <tr><td colSpan={5}><div className="row" style={{ alignItems: "end" }}>
+            <Field label="Motivo (opcional, vai no e-mail e na tela de login da pessoa)"><input value={why} maxLength={REJECT_REASON_MAX} onChange={(e) => setWhy(e.target.value)} placeholder="Ex.: não foi possível confirmar o CNPJ informado" /></Field>
+            <button className="btn sm danger" onClick={act(async () => { await reject.mutateAsync({ id: u.id, reason: why.trim() || undefined }); setRefusing(null); setWhy(""); setMsg("Cadastro recusado. A pessoa foi avisada por e-mail e você pode reconsiderar abaixo."); })}>Confirmar recusa</button>
+            <button className="btn sm" onClick={() => setRefusing(null)}>Cancelar</button></div></td></tr>}</Fragment>; })}</tbody></table></div></div>}
 
-    <form className="card" style={{ marginTop: waiting.length ? 16 : 0 }} onSubmit={async (e) => { e.preventDefault(); setErr(""); setMsg(""); setMade(null); try { const r = await invite.mutateAsync(f); setMade({ link: r.link, emailed: r.emailed, email: f.email }); setF({ email: "", role: f.role }); } catch (x) { setErr(errMsg(x)); } }}>
+    {rejected.length > 0 && <div className="card" role="region" aria-label="Cadastros recusados" style={{ marginTop: 16 }}><h3>Recusados <span className="pill bad">{rejected.length}</span></h3>
+      <p className="muted small">Essas pessoas não conseguem entrar e veem o motivo no login. Reconsiderar devolve o cadastro para a fila de aprovação.</p>
+      <div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Recusado em</th><th>Motivo</th><th /></tr></thead><tbody>
+        {rejected.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{u.rejectedAt ? dateBR(u.rejectedAt) : ""}</td><td className="small muted">{u.rejectReason || "Sem motivo informado"}</td><td className="n"><button className="btn sm" onClick={act(() => reconsider.mutateAsync({ id: u.id }))}>Reconsiderar</button></td></tr>)}</tbody></table></div></div>}
+
+    <form className="card" style={{ marginTop: waiting.length || rejected.length ? 16 : 0 }} onSubmit={async (e) => { e.preventDefault(); setErr(""); setMsg(""); setMade(null); try { const r = await invite.mutateAsync(f); setMade({ link: r.link, emailed: r.emailed, email: f.email }); setF({ email: "", role: f.role }); } catch (x) { setErr(errMsg(x)); } }}>
       <h3>Convidar para a equipe</h3>
       <div className="grid3">
         <Field label="E-mail da pessoa"><input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></Field>
@@ -138,7 +156,7 @@ export function Users() {
         <div style={{ marginTop: 14 }}><Button className="primary" loading={create.isPending}>Criar conta</Button></div></form></details>
 
     {others.length > 0 && <><h3 style={{ margin: "24px 0 8px" }}>Clientes e indicadores</h3><div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th /></tr></thead><tbody>
-      {others.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td><span className="pill">{ROLE_LABEL[u.role] ?? u.role}</span></td><td className="n"><button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button></td></tr>)}</tbody></table></div></>}
+      {others.map((u) => <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{u.role === "cliente" ? <select className="sel" aria-label={`Perfil de ${u.name}`} value="cliente" onChange={(e) => e.target.value !== "cliente" && act(() => role.mutateAsync({ id: u.id, role: e.target.value as StaffRole }))()}><option value="cliente">{ROLE_LABEL.cliente}</option>{APPROVAL_ROLES.filter((r) => r !== "cliente").map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select> : <span className="pill">{ROLE_LABEL[u.role] ?? u.role}</span>}{!u.active && <span className="pill bad" style={{ marginLeft: 6 }}>desativado</span>}</td><td className="n"><button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button></td></tr>)}</tbody></table></div></>}
 
     <h3 style={{ margin: "24px 0 8px" }}>Registro de acessos</h3>
     <div className="tablewrap"><table><thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Detalhe</th></tr></thead><tbody>

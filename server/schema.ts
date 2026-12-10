@@ -18,6 +18,9 @@ export const users = pgTable("users", {
   approvedAt: timestamp("approved_at"),
   /** Analista só importa dados na Base CRM se o Master liberar. Master sempre pode. */
   canImport: boolean("can_import").notNull().default(false),
+  /** Recusa do cadastro: quando e o motivo (opcional). Conta recusada fica inativa; o Master pode reconsiderar. */
+  rejectedAt: timestamp("rejected_at"),
+  rejectReason: text("reject_reason"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ emailIdx: uniqueIndex("users_email_idx").on(t.email), usernameIdx: uniqueIndex("users_username_idx").on(t.username) }));
 

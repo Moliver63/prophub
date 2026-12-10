@@ -8,7 +8,7 @@ import { users, authIdentities, staffInvites, demands, demandDocs, indicators, c
 import { router, publicProcedure, authed, authedAny, staffProcedure, masterProcedure, audit } from "./trpc";
 import { hashPassword, verifyPassword, signSession, setSession, COOKIE } from "./auth";
 import { normalizeUsername, usernameError } from "../../shared/username";
-import { INVITE_DAYS, STAFF_ROLES, canChangeRole, inviteState, ROLE_LABEL } from "../../shared/staff";
+import { INVITE_DAYS, STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, PASSWORD_MIN, canChangeRole, canDecide, canReconsider, inactiveLoginMessage, inviteState, ROLE_LABEL } from "../../shared/staff";
 import { googleEnabled, readPending, clearPending, linkIdentity, tooManyTries, resetTries, homeFor } from "./google";
 import { ensureChecklistRows, demandReadiness, newProtocol, newIndicatorCode, registerClosing, stageCounts } from "./services";
 import { getQuotes, getQuote, getPanel, getOnDate, getTicker, SYMBOLS } from "./integrations/ptax";
@@ -34,11 +34,13 @@ const authRouter = router({
     const id = (input.identifier ?? input.email ?? "").trim().toLowerCase();
     if (!id) throw new TRPCError({ code: "BAD_REQUEST", message: "Informe o e-mail ou o usuário." });
     const [u] = await db.select().from(users).where(id.includes("@") ? eq(users.email, id) : eq(users.username, id)).limit(1);
-    if (!u || !u.active || !verifyPassword(input.password, u.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "E-mail/usuário ou senha incorretos." });
+    if (!u || !verifyPassword(input.password, u.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "E-mail/usuário ou senha incorretos." });
+    // Senha conferiu: quem é dono da conta pode saber por que não entra (recusa ou desativação), sem revelar contas a terceiros.
+    if (!u.active) throw new TRPCError({ code: "FORBIDDEN", message: inactiveLoginMessage(u) });
     setSession(ctx.res, signSession(u.id, u.role));
-    return { role: u.role, name: u.name };
+    return { role: u.role, name: u.name, approved: u.approved };
   }),
-  register: publicProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(8).max(200), phone: str(40).optional() })).mutation(async ({ input, ctx }) => {
+  register: publicProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(PASSWORD_MIN).max(200), phone: str(40).optional() })).mutation(async ({ input, ctx }) => {
     const email = input.email.toLowerCase();
     const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (dup) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem cadastro. Entre com a sua senha." });
@@ -160,7 +162,7 @@ const authRouter = router({
     await audit(ctx.user.email, "password.change", "user", ctx.user.id);
     return { ok: true };
   }),
-  setPassword: authedAny.input(z.object({ password: z.string().min(8).max(200) })).mutation(async ({ input, ctx }) => {
+  setPassword: authedAny.input(z.object({ password: z.string().min(PASSWORD_MIN).max(200) })).mutation(async ({ input, ctx }) => {
     if (ctx.user.passwordSet) throw new TRPCError({ code: "BAD_REQUEST", message: "Esta conta já tem senha." });
     await db.update(users).set({ passwordHash: hashPassword(input.password), passwordSet: true }).where(eq(users.id, ctx.user.id));
     await audit(ctx.user.email, "password.set", "user", ctx.user.id);
@@ -249,14 +251,14 @@ const indicatorRouter = router({
   contractPreview: publicProcedure.input(z.object({ legalName: str(160), document: str(30), address: str(240).optional(), pixKey: str(120).optional(), commissionPct: z.number().min(0).max(100).default(0) })).query(({ input }) =>
     ({ version: CONTRACT_VERSION, text: contractPlainText({ legalName: input.legalName || "(nome)", document: input.document || "(documento)", address: input.address ?? "", pixKey: input.pixKey ?? "", commissionPct: input.commissionPct }) })),
   submitApplication: publicProcedure.input(z.object({
-    name: str(120).min(2), email: str(160).email(), password: z.string().min(8).max(200).optional(), viaGoogle: z.boolean().optional(), phone: str(40).optional(),
+    name: str(120).min(2), email: str(160).email(), password: z.string().min(PASSWORD_MIN).max(200).optional(), viaGoogle: z.boolean().optional(), phone: str(40).optional(),
     legalName: str(160).min(2), document: str(30).min(11), address: str(240).optional(), pixKey: str(120).min(3),
     accept: z.literal(true), signerName: str(160).min(2), turnstile: str(2000).optional(),
   })).mutation(async ({ input, ctx }) => {
     if (!(await verifyTurnstile(input.turnstile, ctx.req.ip))) throw new TRPCError({ code: "FORBIDDEN", message: "Não foi possível validar o envio." });
     const gp = input.viaGoogle ? readPending(ctx.req) : null;
     if (input.viaGoogle && (!gp || gp.typ !== "signup")) throw new TRPCError({ code: "BAD_REQUEST", message: "O login com Google expirou. Comece de novo." });
-    if (!gp && !input.password) throw new TRPCError({ code: "BAD_REQUEST", message: "Informe uma senha de pelo menos 8 caracteres." });
+    if (!gp && !input.password) throw new TRPCError({ code: "BAD_REQUEST", message: "Informe uma senha de pelo menos 10 caracteres." });
     const email = (gp ? gp.email : input.email).toLowerCase();
     const [dup] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     if (dup) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem cadastro." });
@@ -356,17 +358,17 @@ const adminRouter = router({
     await audit(ctx.user.email, "commission.status", "commission", input.id, { status: input.status });
     return { ok: true };
   }),
-  users: masterProcedure.query(async () => db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, approved: users.approved, canImport: users.canImport, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt)).limit(300)),
+  users: masterProcedure.query(async () => db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, approved: users.approved, canImport: users.canImport, rejectedAt: users.rejectedAt, rejectReason: users.rejectReason, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt)).limit(300)),
   createStaff: masterProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(10).max(200), role: z.enum(["analista", "master", "assessor"]) })).mutation(async ({ input, ctx }) => {
     const [dupe] = await db.select({ id: users.id }).from(users).where(eq(users.email, input.email.toLowerCase())).limit(1);
-    if (dupe) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Use Mudar perfil na lista." });
+    if (dupe) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Em Equipe e acessos, mude o perfil dela." });
     await db.insert(users).values({ name: input.name, email: input.email.toLowerCase(), role: input.role, passwordHash: hashPassword(input.password) });
     await audit(ctx.user.email, "user.create", "user", input.email);
     return { ok: true };
   }),
   setUserActive: masterProcedure.input(z.object({ id: z.number(), active: z.boolean() })).mutation(async ({ input, ctx }) => {
     if (input.id === ctx.user.id) throw new TRPCError({ code: "BAD_REQUEST", message: "Você não pode desativar a si mesmo." });
-    await db.update(users).set({ active: input.active }).where(eq(users.id, input.id));
+    await db.update(users).set({ active: input.active, ...(input.active ? { rejectedAt: null, rejectReason: null } : {}) }).where(eq(users.id, input.id));
     await audit(ctx.user.email, input.active ? "user.reactivate" : "user.deactivate", "user", input.id);
     return { ok: true };
   }),
@@ -378,27 +380,44 @@ const adminRouter = router({
     await audit(ctx.user.email, input.allow ? "user.import.grant" : "user.import.revoke", "user", t.id);
     return { ok: true };
   }),
-  approveUser: masterProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
+  /** Aprova um cadastro próprio. O Master escolhe o perfil que a pessoa recebe: cliente (padrão), assessor ou analista (com ou sem importação da Base CRM). */
+  approveUser: masterProcedure.input(z.object({ id: z.number(), role: z.enum(APPROVAL_ROLES).default("cliente"), canImport: z.boolean().default(false) })).mutation(async ({ input, ctx }) => {
     const [t] = await db.select().from(users).where(eq(users.id, input.id)).limit(1);
-    if (!t || t.role !== "cliente") throw new TRPCError({ code: "BAD_REQUEST", message: "Só cadastros de cliente passam por aprovação." });
-    if (t.approved) throw new TRPCError({ code: "BAD_REQUEST", message: "Esse cadastro já está aprovado." });
-    await db.update(users).set({ approved: true, approvedAt: new Date() }).where(eq(users.id, t.id));
-    await audit(ctx.user.email, "admin.approve", "user", t.id);
-    await sendMail(t.email, "Seu acesso ao Propósito Hub foi liberado", mailLayout("Acesso liberado", `<p>Olá, ${t.name.split(" ")[0]}. A equipe aprovou o seu cadastro. Já é possível acompanhar suas demandas.</p><p><a href="${env.appUrl.replace(/\/$/, "")}/entrar">Entrar no Propósito Hub</a></p>`)).catch(() => null);
+    if (!t) throw new TRPCError({ code: "NOT_FOUND", message: "Cadastro não encontrado." });
+    const why = canDecide(t); if (why) throw new TRPCError({ code: "BAD_REQUEST", message: why });
+    await db.update(users).set({ approved: true, approvedAt: new Date(), role: input.role, canImport: input.role === "analista" && input.canImport }).where(eq(users.id, t.id));
+    await audit(ctx.user.email, "admin.approve", "user", t.id, { role: input.role, ...(input.role === "analista" ? { canImport: input.canImport } : {}) });
+    const first = t.name.split(" ")[0];
+    const body = input.role === "cliente" ? "A equipe aprovou o seu cadastro. Já é possível consultar câmbio, acompanhar suas demandas e criar alertas." : `A equipe aprovou o seu cadastro com o perfil <b>${ROLE_LABEL[input.role]}</b>.`;
+    await sendMail(t.email, "Seu acesso ao Propósito Hub foi liberado", mailLayout("Acesso liberado", `<p>Olá, ${first}. ${body}</p><p><a href="${env.appUrl.replace(/\/$/, "")}/entrar">Entrar no Propósito Hub</a></p>`)).catch(() => null);
     return { ok: true };
   }),
-  rejectUser: masterProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
+  /** Recusa com motivo opcional. A pessoa recebe e-mail e, ao tentar entrar, vê o motivo em vez de um erro genérico. O Master pode reconsiderar. */
+  rejectUser: masterProcedure.input(z.object({ id: z.number(), reason: str(REJECT_REASON_MAX).optional() })).mutation(async ({ input, ctx }) => {
     const [t] = await db.select().from(users).where(eq(users.id, input.id)).limit(1);
-    if (!t || t.role !== "cliente" || t.approved) throw new TRPCError({ code: "BAD_REQUEST", message: "Só cadastros de cliente aguardando aprovação podem ser recusados." });
-    await db.update(users).set({ active: false }).where(eq(users.id, t.id));
-    await audit(ctx.user.email, "admin.reject", "user", t.id);
+    if (!t) throw new TRPCError({ code: "NOT_FOUND", message: "Cadastro não encontrado." });
+    const why = canDecide(t); if (why) throw new TRPCError({ code: "BAD_REQUEST", message: why });
+    const reason = input.reason?.trim() || null;
+    await db.update(users).set({ active: false, rejectedAt: new Date(), rejectReason: reason }).where(eq(users.id, t.id));
+    await audit(ctx.user.email, "admin.reject", "user", t.id, reason ? { reason } : undefined);
+    const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+    await sendMail(t.email, "Seu cadastro no Propósito Hub", mailLayout("Cadastro não aprovado", `<p>Olá, ${esc(t.name.split(" ")[0])}. A equipe não conseguiu aprovar o seu cadastro agora.${reason ? ` Motivo informado: ${esc(reason)}.` : ""}</p><p>Se acha que houve engano, responda a este e-mail ou abra uma demanda pelo site que a equipe reavalia.</p>`)).catch(() => null);
+    return { ok: true };
+  }),
+  /** Volta um cadastro recusado para a fila de aprovação (a pessoa passa a conseguir entrar e vê a tela de espera). */
+  reconsiderUser: masterProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
+    const [t] = await db.select().from(users).where(eq(users.id, input.id)).limit(1);
+    if (!t) throw new TRPCError({ code: "NOT_FOUND", message: "Cadastro não encontrado." });
+    const why = canReconsider(t); if (why) throw new TRPCError({ code: "BAD_REQUEST", message: why });
+    await db.update(users).set({ active: true, rejectedAt: null, rejectReason: null }).where(eq(users.id, t.id));
+    await audit(ctx.user.email, "admin.reconsider", "user", t.id);
     return { ok: true };
   }),
   /** Convite por link de uso único (7 dias). O token só aparece aqui; no banco fica o hash. */
   inviteStaff: masterProcedure.input(z.object({ email: str(160).email(), role: z.enum(STAFF_ROLES) })).mutation(async ({ input, ctx }) => {
     const email = input.email.toLowerCase();
     const [has] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-    if (has) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Use Mudar perfil na lista da equipe." });
+    if (has) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Em Equipe e acessos, mude o perfil dela (lista da equipe ou de clientes e indicadores)." });
     const open = (await db.select().from(staffInvites).where(eq(staffInvites.email, email))).find((i) => inviteState(i) === "pendente");
     if (open) throw new TRPCError({ code: "CONFLICT", message: "Já existe um convite ativo para esse e-mail. Revogue o anterior para criar outro." });
     const token = crypto.randomBytes(32).toString("hex");
@@ -421,7 +440,7 @@ const adminRouter = router({
     if (!t) throw new TRPCError({ code: "NOT_FOUND" });
     const why = canChangeRole(ctx.user.id, t, input.role);
     if (why) throw new TRPCError({ code: "BAD_REQUEST", message: why });
-    await db.update(users).set({ role: input.role, ...(input.role === "analista" ? {} : { canImport: false }) }).where(eq(users.id, t.id));
+    await db.update(users).set({ role: input.role, ...(input.role === "analista" ? {} : { canImport: false }), ...(t.role === "cliente" && !t.approved ? { approved: true, approvedAt: new Date() } : {}) }).where(eq(users.id, t.id));
     await audit(ctx.user.email, "admin.role", "user", t.id, { from: t.role, to: input.role });
     return { ok: true };
   }),

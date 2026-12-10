@@ -19,6 +19,15 @@ import Alerts from "./pages/hub/Alerts";
 import Admin from "./pages/admin/Admin";
 import { trpc } from "./lib/trpc";
 
+/** Cadastro de cliente ainda sem aprovação não usa o hub: vai para a tela de espera em /portal, em vez de ver erros de acesso. */
+function HubGate({ children }: { children: React.ReactNode }) {
+  const me = trpc.auth.me.useQuery();
+  const [, go] = useLocation();
+  const waiting = !!me.data && me.data.role === "cliente" && !me.data.approved;
+  useEffect(() => { if (waiting) go("/portal"); }, [waiting, go]);
+  return waiting ? null : <>{children}</>;
+}
+
 function ScrollTop() { const [l] = useLocation(); useEffect(() => { if (!location.hash) window.scrollTo(0, 0); }, [l]); return null; }
 
 /** Google Analytics só carrega depois do consentimento da pessoa (LGPD e guia de cookies da ANPD). */
@@ -58,10 +67,10 @@ export default function App() {
               <Route path="/termos-de-uso">{() => <Legal slug="termos" />}</Route>
               <Route path="/politica-de-privacidade">{() => <Legal slug="privacidade" />}</Route>
               <Route path="/politica-de-uso">{() => <Legal slug="uso" />}</Route>
-              <Route path="/hub" component={HubHome} />
-              <Route path="/hub/cambio/nova" component={FxNew} />
-              <Route path="/hub/alertas" component={Alerts} />
-              <Route path="/hub/consulta/:id">{(p) => <Inquiry id={Number(p.id)} />}</Route>
+              <Route path="/hub">{() => <HubGate><HubHome /></HubGate>}</Route>
+              <Route path="/hub/cambio/nova">{() => <HubGate><FxNew /></HubGate>}</Route>
+              <Route path="/hub/alertas">{() => <HubGate><Alerts /></HubGate>}</Route>
+              <Route path="/hub/consulta/:id">{(p) => <HubGate><Inquiry id={Number(p.id)} /></HubGate>}</Route>
               <Route><div className="narrow page-head"><h1 className="page-title">Página não encontrada</h1></div></Route>
             </Switch>
           </PublicLayout>

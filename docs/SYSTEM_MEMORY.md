@@ -61,3 +61,10 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Mantidas por terem função própria: Painel do hub (funil de demandas do site e comissões), Demandas, Fechamentos (único lugar que registra fechamento e gera comissão de indicador), Câmbio do hub (alertas dos clientes), Instituições (catálogo editável usado nas ofertas), Ecossistema, Indicadores (aprovação e comissão), Integrações (chaves de API).
 - Dados repetidos na origem (identidade da importação): clientes 26, leads 139 linhas extras, câmbios 71, outras 1, pipeline 5, parceiros 5. A importação mantém todos (sufixo `#n`); nada foi apagado do banco.
 - Liberação de contas: o menu "Usuários" mostra um contador de cadastros aguardando aprovação e o Início mostra um aviso com link, só para o Master.
+
+## Sessão 9 (10/12/2026): validação de cadastros e permissões (branch accounts-approval)
+- Travas achadas: (1) o cliente não podia ser promovido pela tela, embora o convite mandasse "Use Mudar perfil"; (2) recusar desativava em silêncio: login com erro genérico, novo cadastro com "já tem cadastro", sem e-mail e sem volta; (3) cadastro sem aprovação caía em `/hub` com erros em vez da tela de espera; (4) aprovação sem escolha de perfil; (5) senha mínima de 8 no cadastro contra 10 no resto.
+- Feito: perfil escolhido na aprovação, recusa com motivo e e-mail, lista Recusados com Reconsiderar, seletor de perfil para clientes, `HubGate` e redirecionamento no login, mensagem clara no login só depois que a senha confere, senha mínima 10 em todos os cadastros. Migração 0008.
+- Decisão: aprovar continua só com o Master (conceder perfil é decisão de acesso). Matriz de permissões por pessoa não foi criada: o escopo por registro e `can_import` cobrem o uso atual.
+- Pendente: aprovação em lote; aviso por e-mail ao Master quando entra cadastro novo; Google cujo e-mail já pertence a conta recusada mostra "conta desativada" (sem o motivo).
+
