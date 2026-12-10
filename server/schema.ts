@@ -21,8 +21,26 @@ export const users = pgTable("users", {
   /** Recusa do cadastro: quando e o motivo (opcional). Conta recusada fica inativa; o Master pode reconsiderar. */
   rejectedAt: timestamp("rejected_at"),
   rejectReason: text("reject_reason"),
+  /** Quando o dono provou ter acesso ao e-mail (link, Google ou convite). Sem isso, nada é vinculado pelo e-mail. */
+  emailVerifiedAt: timestamp("email_verified_at"),
+  /** Sobe a cada troca ou redefinição de senha; sessões com versão antiga deixam de valer. */
+  sessionVersion: integer("session_version").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ emailIdx: uniqueIndex("users_email_idx").on(t.email), usernameIdx: uniqueIndex("users_username_idx").on(t.username) }));
+
+/** Links de uso único enviados por e-mail: confirmação de conta e redefinição de senha. Só o hash do token fica no banco. */
+export const emailTokens = pgTable("email_tokens", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** verify | reset */
+  purpose: text("purpose").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  /** E-mail para o qual o link foi enviado; se a conta trocar de e-mail, o link antigo não vale. */
+  email: text("email").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ hashIdx: uniqueIndex("email_tokens_hash_idx").on(t.tokenHash), userIdx: index("email_tokens_user_idx").on(t.userId, t.purpose) }));
 
 /** Identidades externas (Google). Só identifica a pessoa; papel e permissões ficam em users.role e nas regras do Hub. */
 export const authIdentities = pgTable("auth_identities", {

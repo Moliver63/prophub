@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import type { Express, Request, Response } from "express";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { env } from "../env";
 import { db } from "../db";
 import { users, authIdentities, staffInvites } from "../schema";
@@ -54,6 +54,11 @@ export const resetTries = (key: string) => tries.delete(key);
 
 export async function linkIdentity(userId: number, p: { sub: string; email: string }) {
   await db.insert(authIdentities).values({ userId, provider: "google", subject: p.sub, email: p.email, lastLoginAt: new Date() });
+  await markVerifiedIfSame(userId, p.email);
+}
+/** O Google só entrega e-mail verificado; se for o mesmo e-mail da conta, ela fica confirmada. */
+export async function markVerifiedIfSame(userId: number, googleEmail: string) {
+  await db.update(users).set({ emailVerifiedAt: new Date() }).where(and(eq(users.id, userId), eq(users.email, googleEmail.toLowerCase()), isNull(users.emailVerifiedAt)));
 }
 
 async function exchange(code: string, verifier: string, nonce: string): Promise<GoogleProfile> {
@@ -121,7 +126,8 @@ export function registerGoogleRoutes(app: Express) {
         case "erro": await audit(profile.email, "google.recusado", "user", undefined, { code: out.code }); return fail(out.code);
         case "entrar": {
           await db.update(authIdentities).set({ lastLoginAt: new Date() }).where(eq(authIdentities.id, idRow.id));
-          setSession(res, signSession(identityOwner.id, identityOwner.role));
+          await markVerifiedIfSame(identityOwner.id, profile.email);
+          setSession(res, signSession(identityOwner.id, identityOwner.role, identityOwner.sessionVersion));
           await audit(identityOwner.email, "google.login", "user", identityOwner.id);
           return res.redirect(homeFor(identityOwner.role));
         }

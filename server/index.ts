@@ -18,7 +18,8 @@ import { buildChecklist, type Profile, type ServiceKey } from "../shared/catalog
 import { emitEvent } from "./_core/integrations/notify";
 import { registerGoogleRoutes } from "./_core/google";
 import { RateLimiter, APP_RULES } from "../shared/ratelimit";
-import { verifyUpload, KIND_EXT, SAFE_NAME } from "../shared/uploadcheck";
+import { verifyUpload, KIND_EXT, KIND_MIME, SAFE_NAME } from "../shared/uploadcheck";
+import { putFile, locateFile, storageDriver } from "./_core/storage";
 
 async function bootstrap() {
   await initDb();
@@ -26,7 +27,7 @@ async function bootstrap() {
   const [anyMaster] = await db.select({ id: users.id }).from(users).where(eq(users.role, "master")).limit(1);
   if (!anyMaster) {
     const pw = env.masterPassword || crypto.randomBytes(9).toString("base64url");
-    await db.insert(users).values({ email: env.masterEmail.toLowerCase(), username: "admin", name: "Master", role: "master", passwordHash: hashPassword(pw) });
+    await db.insert(users).values({ email: env.masterEmail.toLowerCase(), username: "admin", name: "Master", role: "master", passwordHash: hashPassword(pw), emailVerifiedAt: new Date() });
     console.log(env.masterPassword ? `[bootstrap] Master criado: ${env.masterEmail}` : `[bootstrap] Master criado: ${env.masterEmail} | senha temporária: ${pw}`);
   }
   if (process.env.SEED_DEMO === "1") { const m = await import("./seed"); await m.seedDemo(); await m.seedHubDemo(); }
@@ -58,7 +59,7 @@ async function bootstrap() {
     res.status(429).json({ error: msg });
   });
 
-  app.get("/api/health", (_q, r) => r.json({ ok: true, db: dbDriver }));
+  app.get("/api/health", (_q, r) => r.json({ ok: true, db: dbDriver, storage: storageDriver() }));
   registerGoogleRoutes(app);
   app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));
   app.post("/mcp", mcpHandler);
@@ -79,7 +80,7 @@ async function bootstrap() {
       if (!valid) { return res.status(400).json({ error: "Documento não faz parte do checklist." }); }
       await ensureChecklistRows(d.id, d.profile as Profile, d.services as ServiceKey[]);
       const stored = `${Date.now()}-${crypto.randomBytes(8).toString("hex")}${SAFE_NAME(verdict.kind)}`;
-      fs.writeFileSync(path.join(env.uploadDir, stored), req.file.buffer, { mode: 0o640 });
+      await putFile(stored, req.file.buffer, KIND_MIME[verdict.kind]);
       const url = `/uploads/${stored}`;
       const [blank] = await db.select().from(demandDocs).where(and(eq(demandDocs.demandId, d.id), eq(demandDocs.itemId, itemId))).limit(1);
       const name = req.file.originalname.slice(0, 160);
@@ -132,13 +133,34 @@ async function bootstrap() {
       res.json({ ok: true, ...out });
     } catch (e: any) { res.status(400).json({ error: String(e?.message ?? "Falha na importação.").slice(0, 300) }); }
   });
+  /** Master: copia para o R2 os documentos que ainda estão no disco local. Não apaga o disco. */
+  app.post("/api/admin/storage-migrate", async (req, res) => {
+    const { userFromRequest } = await import("./_core/auth");
+    const u = await userFromRequest(req);
+    if (!u || u.role !== "master") return res.status(403).json({ error: "Só o Master." });
+    if (storageDriver() !== "r2") return res.status(400).json({ error: "R2 não configurado." });
+    try {
+      const { migrateLocalToR2 } = await import("./_core/storage");
+      const { audit } = await import("./_core/trpc");
+      const out = await migrateLocalToR2();
+      await audit(u.email, "storage.migrate", "storage", undefined, out);
+      res.json({ ok: true, ...out });
+    } catch (e: any) { res.status(502).json({ error: String(e?.message ?? "Falha").slice(0, 200) }); }
+  });
   // Arquivos só para equipe autenticada.
   app.get("/uploads/:f", async (req, res) => {
     const { userFromRequest } = await import("./_core/auth");
     const u = await userFromRequest(req);
     if (!u || !["master", "analista"].includes(u.role)) return res.status(403).end();
     const f = path.basename(req.params.f);
-    res.sendFile(path.resolve(env.uploadDir, f));
+    const [doc] = await db.select({ name: demandDocs.fileName }).from(demandDocs).where(eq(demandDocs.fileUrl, `/uploads/${f}`)).limit(1);
+    try {
+      const where = await locateFile(f, doc?.name ?? undefined);
+      if (!where) return res.status(404).send("Arquivo não encontrado. Se foi enviado antes da migração para o armazenamento persistente, pode ter sido perdido num reinício do servidor.");
+      res.setHeader("Cache-Control", "private, no-store");
+      if ("redirect" in where) return res.redirect(302, where.redirect);
+      res.sendFile(where.local);
+    } catch (e: any) { console.error("[storage] falha ao abrir arquivo:", e?.message ?? e); res.status(502).send("Armazenamento indisponível. Tente de novo."); }
   });
 
   const pub = path.resolve("dist/public");

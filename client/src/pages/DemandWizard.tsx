@@ -20,7 +20,7 @@ export default function DemandWizard() {
   const [c, setC] = useState({ name: "", role: "", email: "", phone: "", who: "" });
   const [step, setStep] = useState(0);
   const [token, setToken] = useState("");
-  const [done, setDone] = useState<{ protocol: string } | null>(null);
+  const [done, setDone] = useState<{ protocol: string; mail?: string } | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -56,7 +56,7 @@ export default function DemandWizard() {
     try {
       const r = await create.mutateAsync({ profile, services, details, kyc: kycOn ? kyc : undefined, fidc: fidcOn ? fidc : undefined, notes, contactName: c.name, contactRole: c.role || undefined, contactEmail: c.email, contactPhone: c.phone || undefined, companyOrPerson: c.who || kyc.razao_social || undefined, ref: sessionStorage.getItem("ph_ref") || undefined, turnstile: token || undefined });
       sessionStorage.setItem("ph_last", JSON.stringify({ protocol: r.protocol, email: c.email }));
-      setDone({ protocol: r.protocol });
+      setDone({ protocol: r.protocol, mail: r.mail });
     } catch (e) { setError(errMsg(e)); }
   };
 
@@ -67,7 +67,7 @@ export default function DemandWizard() {
       <div className="card">
         <p className="muted" style={{ marginBottom: 6 }}>Seu protocolo</p>
         <p className="display" style={{ fontSize: 44, margin: "0 0 12px" }}>{done.protocol}</p>
-        <p>Enviamos o link de acompanhamento para <b>{c.email}</b>. O próximo passo é anexar os {checklist.filter((i) => i.required).length} documentos obrigatórios do seu checklist.</p>
+        <p>{done.mail === "enviado" ? <>Enviamos o link de acompanhamento para <b>{c.email}</b>.</> : <>Guarde este protocolo: com ele e o e-mail <b>{c.email}</b> você acompanha a demanda em <Link href="/acompanhar">Acompanhar demanda</Link>{done.mail === "falhou" ? ". O e-mail de confirmação não pôde ser enviado agora" : ""}.</>} O próximo passo é anexar os {checklist.filter((i) => i.required).length} documentos obrigatórios do seu checklist.</p>
         <div className="row"><Link href={`/acompanhar?protocolo=${done.protocol}&email=${encodeURIComponent(c.email)}`} className="btn primary">Enviar documentos agora</Link><Link href="/" className="btn">Voltar ao início</Link></div>
       </div>
     </div>

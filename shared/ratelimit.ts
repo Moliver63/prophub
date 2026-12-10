@@ -38,6 +38,7 @@ const MIN = 60_000, H = 60 * MIN;
 export const APP_RULES: Rule[] = [
   { name: "login", match: (p) => has(p, "auth.login", "auth.register", "auth.acceptInvite", "auth.acceptInviteGoogle"), max: 10, windowMs: 15 * MIN },
   { name: "demanda", match: (p) => has(p, "public.createDemand", "indicator.submitApplication"), max: 10, windowMs: H },
+  { name: "email", match: (p) => has(p, "auth.requestPasswordReset", "auth.resendVerification", "auth.resetPassword", "auth.verifyEmail"), max: 8, windowMs: 15 * MIN },
   { name: "acompanhar", match: (p) => has(p, "public.track"), max: 30, windowMs: 10 * MIN },
   { name: "upload", match: (p) => p === "/api/upload", max: 30, windowMs: 10 * MIN },
   { name: "google", match: (p) => p.startsWith("/api/auth/google"), max: 30, windowMs: 10 * MIN },

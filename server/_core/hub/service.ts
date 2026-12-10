@@ -8,6 +8,7 @@ import { PRODUCT_BY_KEY, OPERATION_STATUS_LABEL, kindOfStatus, type OperationSta
 import { priceFx, rankOffers, summaryText, type FxQuote, type FxRequest, type Preferences } from "../../../shared/fx";
 import { env } from "../../env";
 import crypto from "node:crypto";
+import { linkableEmail } from "../../../shared/identity";
 
 type User = typeof users.$inferSelect;
 export const isStaff = (u: User) => u.role === "master" || u.role === "analista";
@@ -18,7 +19,8 @@ export async function clientAccess(u: User, clientId: number) {
   if (!c) return null;
   if (isStaff(u)) return { client: c, as: "equipe" as const };
   if (u.role === "assessor" && c.advisorId === u.id) return { client: c, as: "assessor" as const };
-  if (c.userId === u.id || (c.userId == null && c.email.toLowerCase() === u.email.toLowerCase())) {
+  const email = linkableEmail(u);
+  if (c.userId === u.id || (c.userId == null && email != null && c.email.toLowerCase() === email)) {
     if (c.userId == null) await db.update(hubClients).set({ userId: u.id }).where(eq(hubClients.id, c.id));
     return { client: { ...c, userId: u.id }, as: "cliente" as const };
   }
@@ -28,7 +30,11 @@ export async function clientAccess(u: User, clientId: number) {
 export async function myClients(u: User) {
   if (isStaff(u)) return db.select().from(hubClients).orderBy(desc(hubClients.createdAt)).limit(300);
   if (u.role === "assessor") return db.select().from(hubClients).where(eq(hubClients.advisorId, u.id)).orderBy(desc(hubClients.createdAt));
-  let rows = await db.select().from(hubClients).where(sql`${hubClients.userId} = ${u.id} or (${hubClients.userId} is null and lower(${hubClients.email}) = ${u.email.toLowerCase()})`);
+  // Ficha sem dono só é assumida por e-mail confirmado; sem confirmação, a conta ganha uma ficha própria vazia.
+  const email = linkableEmail(u);
+  let rows = email
+    ? await db.select().from(hubClients).where(sql`${hubClients.userId} = ${u.id} or (${hubClients.userId} is null and lower(${hubClients.email}) = ${email})`)
+    : await db.select().from(hubClients).where(eq(hubClients.userId, u.id));
   if (rows.length === 0) { const [c] = await db.insert(hubClients).values({ userId: u.id, type: "PF", name: u.name, email: u.email, phone: u.phone }).returning(); rows = [c]; }
   else for (const r of rows) if (!r.userId) await db.update(hubClients).set({ userId: u.id }).where(eq(hubClients.id, r.id));
   return rows;

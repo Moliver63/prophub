@@ -1,3 +1,4 @@
+import VerifyBanner from "../../components/VerifyBanner";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { trpc, errMsg } from "../../lib/trpc";
@@ -23,6 +24,7 @@ export default function HubHome() {
         <div><span className="eyebrow">{isPro ? "Área do assessor" : "Seu hub financeiro"}</span><h1 className="page-title">Operações e consultas</h1></div>
         <div className="row"><Link href="/hub/alertas" className="btn">Alertas e preferências</Link><Link href="/hub/cambio/nova" className="btn primary">Nova consulta de câmbio</Link></div>
       </div>
+      <VerifyBanner />
       {d && (
         <div className="hub-products" aria-label="Produtos">
           {d.products.map((p) => p.active
