@@ -19,6 +19,7 @@ import { emitEvent } from "./_core/integrations/notify";
 import { registerGoogleRoutes } from "./_core/google";
 import { RateLimiter, APP_RULES } from "../shared/ratelimit";
 import { verifyUpload, KIND_EXT, SAFE_NAME } from "../shared/uploadcheck";
+import { initStorage, putFile, openFile, contentTypeOf, storageDriver } from "./_core/storage";
 
 async function bootstrap() {
   await initDb();
@@ -58,13 +59,13 @@ async function bootstrap() {
     res.status(429).json({ error: msg });
   });
 
-  app.get("/api/health", (_q, r) => r.json({ ok: true, db: dbDriver }));
+  app.get("/api/health", (_q, r) => r.json({ ok: true, db: dbDriver, storage: storageDriver() }));
   registerGoogleRoutes(app);
   app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));
   app.post("/mcp", mcpHandler);
 
   // Upload de documentos. Acesso: protocolo + e-mail de contato (sem login) ou usuário logado dono da demanda.
-  fs.mkdirSync(env.uploadDir, { recursive: true });
+  initStorage();
   // O arquivo é lido em memória (máx. 15 MB), verificado pelo conteúdo real e só então gravado com extensão derivada do tipo.
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 }, fileFilter: (_q, f, cb) => cb(null, path.extname(f.originalname).toLowerCase() in KIND_EXT) });
   app.post("/api/upload", upload.single("file"), async (req, res) => {
@@ -79,7 +80,7 @@ async function bootstrap() {
       if (!valid) { return res.status(400).json({ error: "Documento não faz parte do checklist." }); }
       await ensureChecklistRows(d.id, d.profile as Profile, d.services as ServiceKey[]);
       const stored = `${Date.now()}-${crypto.randomBytes(8).toString("hex")}${SAFE_NAME(verdict.kind)}`;
-      fs.writeFileSync(path.join(env.uploadDir, stored), req.file.buffer, { mode: 0o640 });
+      await putFile(stored, req.file.buffer);
       const url = `/uploads/${stored}`;
       const [blank] = await db.select().from(demandDocs).where(and(eq(demandDocs.demandId, d.id), eq(demandDocs.itemId, itemId))).limit(1);
       const name = req.file.originalname.slice(0, 160);
@@ -138,7 +139,15 @@ async function bootstrap() {
     const u = await userFromRequest(req);
     if (!u || !["master", "analista"].includes(u.role)) return res.status(403).end();
     const f = path.basename(req.params.f);
-    res.sendFile(path.resolve(env.uploadDir, f));
+    try {
+      const file = await openFile(f);
+      if (!file) return res.status(404).end();
+      res.setHeader("Content-Type", contentTypeOf(f));
+      if (file.size) res.setHeader("Content-Length", String(file.size));
+      res.setHeader("Cache-Control", "private, no-store");
+      file.stream.on("error", () => res.destroy());
+      file.stream.pipe(res);
+    } catch { res.status(502).end(); }
   });
 
   const pub = path.resolve("dist/public");

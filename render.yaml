@@ -29,6 +29,16 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      - key: R2_ENDPOINT
+        sync: false
+      - key: R2_BUCKET
+        value: proposito-hub
+      - key: R2_REGION
+        value: auto
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
 databases:
   - name: proposito-hub-db
     plan: basic-256mb

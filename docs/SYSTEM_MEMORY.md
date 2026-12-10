@@ -14,7 +14,7 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 ## Pendências abertas
 1. Revisão jurídica do contrato digital antes de ligar o cadastro de indicadores em produção (ver docs/PENDENCIAS_JURIDICAS.md).
 2. Importador do CRM antigo (xlsx) com mapeamento de colunas e tratamento de CPF/CNPJ, só depois de decidir a política de dados pessoais.
-3. Armazenamento de documentos em objeto (Cloudflare R2 ou S3). Hoje: disco persistente do Render.
+3. ~~Armazenamento de documentos em objeto~~: feito na sessão 10 (Cloudflare R2).
 4. Pagamento de comissões: manual por PIX. Integração Asaas só com autorização expressa.
 5. Abas do CRM ainda não portadas: Notícias de Mercado, MFO Clientes (posições), Financeiro (DRE/fluxo), Parceiros B2B, Boletas com envio por Outlook.
 
@@ -68,3 +68,11 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Decisão: aprovar continua só com o Master (conceder perfil é decisão de acesso). Matriz de permissões por pessoa não foi criada: o escopo por registro e `can_import` cobrem o uso atual.
 - Pendente: aprovação em lote; aviso por e-mail ao Master quando entra cadastro novo; Google cujo e-mail já pertence a conta recusada mostra "conta desativada" (sem o motivo).
 
+
+## Sessão 10 (10/12/2026): documentos no Cloudflare R2 (branch r2-storage)
+- Bucket privado `proposito-hub` (acesso público desligado) na conta Cloudflare do Michel. Token de API próprio, só Object Read & Write e só nesse bucket.
+- Camada `server/_core/storage.ts`: com `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` e `R2_SECRET_ACCESS_KEY` grava no R2 (chave `documentos/<nome aleatório>`); sem elas, segue no disco (`UPLOAD_DIR`). A leitura tenta o R2 e cai no disco, para arquivos antigos.
+- O endereço `/uploads/<arquivo>` e a regra de acesso (só master e analista) não mudaram. O servidor busca no R2 e repassa o arquivo (`Cache-Control: private, no-store`). Nenhum link público ou assinado sai do servidor, então não há CORS a configurar.
+- `/api/health` mostra `storage: r2|disk`.
+- Dependência nova: `@aws-sdk/client-s3`.
+- Pendente: migrar para o R2 arquivos que estejam só no disco do Render (no plano gratuito o disco já é efêmero, então provavelmente não há o que migrar).

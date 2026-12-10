@@ -14,6 +14,15 @@ export const env = {
   masterEmail: process.env.MASTER_EMAIL ?? "master@propositopartners.local",
   masterPassword: process.env.MASTER_PASSWORD ?? "",
   uploadDir: process.env.UPLOAD_DIR ?? "./data/uploads",
+  /** Cloudflare R2 (compatível com S3). Liga só com as quatro variáveis; sem elas os documentos vão para UPLOAD_DIR. */
+  r2: {
+    enabled: Boolean(process.env.R2_ENDPOINT && process.env.R2_BUCKET && process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY),
+    endpoint: process.env.R2_ENDPOINT ?? "",
+    bucket: process.env.R2_BUCKET ?? "",
+    region: process.env.R2_REGION || "auto",
+    accessKeyId: process.env.R2_ACCESS_KEY_ID ?? "",
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY ?? "",
+  },
   pglitePath: process.env.PGLITE_PATH ?? "./data/pglite",
   resendKey: process.env.RESEND_API_KEY ?? "",
   mailFrom: process.env.MAIL_FROM ?? "Propósito Hub <nao-responder@propositopartners.com>",
