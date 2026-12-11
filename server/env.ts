@@ -27,6 +27,10 @@ export const env = {
   resendKey: process.env.RESEND_API_KEY ?? "",
   mailFrom: process.env.MAIL_FROM ?? "Propósito Hub <nao-responder@propositohub.com.br>",
   notifyEmail: process.env.NOTIFY_EMAIL ?? "",
+  /** Segredo (whsec_...) do webhook do Resend para a caixa de entrada. Sem ele o webhook recusa tudo. */
+  resendWebhookSecret: process.env.RESEND_WEBHOOK_SECRET ?? "",
+  /** Remetente das respostas da caixa de entrada (o endereço que recebe). Padrão: MAIL_FROM. */
+  mailInboxFrom: process.env.MAIL_INBOX_FROM ?? "",
   groqKey: process.env.GROQ_API_KEY ?? "",
   geminiKey: process.env.GEMINI_API_KEY ?? "",
   whatsappToken: process.env.WHATSAPP_TOKEN ?? "",

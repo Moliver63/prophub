@@ -5,14 +5,14 @@ const LABEL: Record<string, string> = { enviado: "Enviado", falhou: "Falhou", si
 const when = (d: string | Date) => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** Histórico de e-mails que o sistema enviou: destinatário, assunto e resultado. O corpo não é guardado. */
-export default function MailLog() {
+export default function MailLog({ embedded = false }: { embedded?: boolean }) {
   const [status, setStatus] = useState<"" | "enviado" | "falhou" | "simulado">("");
   const [q, setQ] = useState("");
   const r = trpc.admin.mailLog.useQuery({ status: status || undefined, q: q.trim() || undefined, limit: 100 }, { refetchInterval: 30_000 });
   const t = r.data?.last7 ?? {};
   return (
     <div>
-      <h1 style={{ fontSize: 22, marginBottom: 4 }}>Caixa de e-mails</h1>
+      {!embedded && <h1 style={{ fontSize: 22, marginBottom: 4 }}>Caixa de e-mails</h1>}
       <p className="muted">Tudo que o sistema enviou por e-mail: cadastro, senha, demandas, convites e avisos. {r.data && (r.data.provider ? <>Envio pelo Resend, remetente <b>{r.data.from}</b>.</> : <b>Resend não configurado: os envios aparecem como simulados e nada sai de verdade.</b>)}</p>
       <div className="kpis" style={{ display: "flex", gap: 12, margin: "14px 0", flexWrap: "wrap" }}>
         {(["enviado", "falhou", "simulado"] as const).map((s) => (

@@ -8,7 +8,7 @@ import Dashboard from "./Dashboard";
 import Pipeline from "./Pipeline";
 import DemandDetail from "./DemandDetail";
 import { Closings, Indicators, Users } from "./Tables";
-import MailLog from "./MailLog";
+import Inbox from "./Inbox";
 import Boletador from "./Boletador";
 import Integrations from "./Integrations";
 import { CambioDesk, PartnersAdmin, Ecosystem } from "./HubAdmin";
@@ -67,6 +67,8 @@ export default function Admin() {
   const waiting = (team.data ?? []).filter((u) => u.role === "cliente" && !u.approved && u.active).length;
   const fxq = trpc.hub.manualPending.useQuery(undefined, { enabled: !!me.data && ["master", "analista"].includes(me.data.role), refetchInterval: 60_000 });
   const fxWaiting = fxq.data ?? 0;
+  const mailq = trpc.admin.emailsCountUnread.useQuery(undefined, { enabled: me.data?.role === "master", refetchInterval: 60_000 });
+  const unreadMail = mailq.data ?? 0;
   /** Pedido de cotação à equipe aparece no menu mesmo com a aba de câmbio oculta. */
   const shows = (i: Item) => mods.show(i.mod) || (i.mod === "hub_cambio" && fxWaiting > 0);
   const utils = trpc.useUtils();
@@ -93,13 +95,13 @@ export default function Admin() {
     case "/admin/boletador": page = <Boletador />; break;
     case "/admin/indicadores": page = <Indicators master={isMaster} />; break;
     case "/admin/integracoes": page = isMaster ? <Integrations /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
-    case "/admin/emails": page = isMaster ? <MailLog /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
+    case "/admin/emails": page = isMaster ? <Inbox /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     case "/admin/usuarios": page = isMaster ? <Users /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     case "/admin/manutencao": page = isMaster ? <Manutencao /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     default: page = <Inicio waiting={waiting} fxWaiting={fxWaiting} />;
   }
   const on = (i: Item) => (i.match ? i.match(loc) : loc === i.to);
-  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span>{i.to === "/admin/usuarios" && waiting > 0 && <span className="nb-badge" aria-label={`${waiting} cadastro(s) aguardando aprovação`}>{waiting}</span>}{i.to === "/admin/cambio" && fxWaiting > 0 && <span className="nb-badge" aria-label={`${fxWaiting} pedido(s) aguardando cotação`}>{fxWaiting}</span>}</Link>;
+  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span>{i.to === "/admin/emails" && unreadMail > 0 && <span className="nb-badge" aria-label={`${unreadMail} e-mail(s) não lido(s)`}>{unreadMail}</span>}{i.to === "/admin/usuarios" && waiting > 0 && <span className="nb-badge" aria-label={`${waiting} cadastro(s) aguardando aprovação`}>{waiting}</span>}{i.to === "/admin/cambio" && fxWaiting > 0 && <span className="nb-badge" aria-label={`${fxWaiting} pedido(s) aguardando cotação`}>{fxWaiting}</span>}</Link>;
   return (
     <div className="adm">
       <header className="adm-head">

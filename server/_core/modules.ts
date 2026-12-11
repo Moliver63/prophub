@@ -38,6 +38,7 @@ const TABLES: Record<string, { name: string; date: string }> = {
   partners: { name: "partners", date: "created_at" },
   outbox: { name: "outbox", date: "created_at" },
   api_keys: { name: "api_keys", date: "created_at" },
+  inbox_messages: { name: "inbox_messages", date: "created_at" },
 };
 
 /** Quantos registros cada aba tem e a data do último, para decidir o que ocultar. */

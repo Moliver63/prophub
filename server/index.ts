@@ -17,6 +17,7 @@ import { ensureChecklistRows } from "./_core/services";
 import { buildChecklist, type Profile, type ServiceKey } from "../shared/catalog";
 import { emitEvent } from "./_core/integrations/notify";
 import { registerGoogleRoutes } from "./_core/google";
+import { verifySvix, handleResendEvent } from "./_core/integrations/inbox";
 import { RateLimiter, APP_RULES } from "../shared/ratelimit";
 import { verifyUpload, KIND_EXT, SAFE_NAME } from "../shared/uploadcheck";
 import { initStorage, putFile, openFile, contentTypeOf, storageDriver } from "./_core/storage";
@@ -36,6 +37,15 @@ async function bootstrap() {
 
   const app = express();
   app.set("trust proxy", 1);
+  // Webhook do Resend (caixa de entrada): corpo bruto, porque a assinatura vale sobre os bytes exatos. Antes do express.json.
+  app.post("/api/webhook/resend", express.raw({ type: "application/json", limit: "2mb" }), async (req, res) => {
+    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from("");
+    const h = req.headers;
+    if (!verifySvix(env.resendWebhookSecret, { id: h["svix-id"] as string, timestamp: h["svix-timestamp"] as string, signature: h["svix-signature"] as string }, raw)) return res.status(400).json({ error: "Assinatura inválida" });
+    let event: any; try { event = JSON.parse(raw.toString("utf8")); } catch { return res.status(400).json({ error: "JSON inválido" }); }
+    const r = await handleResendEvent(event);
+    return r === "falhou" ? res.status(500).json({ error: "tente de novo" }) : res.status(200).json({ received: true });
+  });
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
 

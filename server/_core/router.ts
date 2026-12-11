@@ -4,7 +4,7 @@ import { z } from "zod";
 import { and, desc, eq, gte, sql, ilike, or } from "drizzle-orm";
 import { db, dbDriver } from "../db";
 import { env } from "../env";
-import { users, authIdentities, staffInvites, passwordResets, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog, mailLog } from "../schema";
+import { users, authIdentities, staffInvites, passwordResets, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog, mailLog, inboxMessages, sentMessages } from "../schema";
 import { router, publicProcedure, authed, authedAny, staffProcedure, masterProcedure, audit } from "./trpc";
 import { hashPassword, verifyPassword, signSession, setSession, COOKIE } from "./auth";
 import { normalizeUsername, usernameError } from "../../shared/username";
@@ -12,6 +12,7 @@ import { INVITE_DAYS, STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, PASSWORD_M
 import { googleEnabled, readPending, clearPending, linkIdentity, tooManyTries, resetTries, homeFor } from "./google";
 import { ensureChecklistRows, demandReadiness, newProtocol, newIndicatorCode, registerClosing, DuplicateClosingError, stageCounts } from "./services";
 import { getQuotes, getQuote, getPanel, getOnDate, getTicker, SYMBOLS } from "./integrations/ptax";
+import { sendInboxMail } from "./integrations/inbox";
 import { sendMail, mailLayout, emitEvent, whatsappNotify, verifyTurnstile } from "./integrations/notify";
 import { triage } from "./integrations/ai";
 import { STAGES, SERVICES, DOC_STATUS, buildChecklist, type Profile, type ServiceKey } from "../../shared/catalog";
@@ -449,6 +450,53 @@ const adminRouter = router({
     const since = new Date(Date.now() - 7 * 864e5);
     const tally = await db.select({ status: mailLog.status, n: sql<number>`count(*)::int` }).from(mailLog).where(gte(mailLog.createdAt, since)).groupBy(mailLog.status);
     return { rows, last7: Object.fromEntries(tally.map((t) => [t.status, t.n])) as Record<string, number>, provider: !!env.resendKey, from: env.mailFrom };
+  }),
+  // ── Caixa de entrada (e-mails recebidos pelo Resend). Só Master: tem dados pessoais de clientes. ──
+  emailsList: masterProcedure.input(z.object({ folder: z.enum(["inbox", "archived", "trash"]).default("inbox") })).query(async ({ input }) => {
+    const where = input.folder === "trash" ? eq(inboxMessages.isDeleted, true)
+      : input.folder === "archived" ? and(eq(inboxMessages.isArchived, true), eq(inboxMessages.isDeleted, false))
+      : and(eq(inboxMessages.isArchived, false), eq(inboxMessages.isDeleted, false));
+    return db.select().from(inboxMessages).where(where).orderBy(desc(inboxMessages.createdAt)).limit(200);
+  }),
+  emailsListSent: masterProcedure.query(() => db.select().from(sentMessages).orderBy(desc(sentMessages.createdAt)).limit(200)),
+  emailsCountUnread: masterProcedure.query(async () => {
+    const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(inboxMessages).where(and(eq(inboxMessages.isRead, false), eq(inboxMessages.isArchived, false), eq(inboxMessages.isDeleted, false)));
+    return r?.n ?? 0;
+  }),
+  emailsFlag: masterProcedure.input(z.object({ id: z.number(), flag: z.enum(["isRead", "isArchived", "isDeleted"]), value: z.boolean() })).mutation(async ({ input }) => {
+    await db.update(inboxMessages).set({ [input.flag]: input.value }).where(eq(inboxMessages.id, input.id));
+    return { ok: true };
+  }),
+  emailsDeletePermanent: masterProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
+    const [m] = await db.select({ id: inboxMessages.id, isDeleted: inboxMessages.isDeleted }).from(inboxMessages).where(eq(inboxMessages.id, input.id)).limit(1);
+    if (!m) throw new TRPCError({ code: "NOT_FOUND", message: "Mensagem não encontrada." });
+    if (!m.isDeleted) throw new TRPCError({ code: "BAD_REQUEST", message: "Mande para a lixeira antes de excluir de vez." });
+    await db.delete(inboxMessages).where(eq(inboxMessages.id, input.id));
+    await audit(ctx.user.email, "email.delete_permanent", "inbox_message", input.id);
+    return { ok: true };
+  }),
+  emailsAttachmentLink: masterProcedure.input(z.object({ messageId: z.number(), attachmentId: z.string().min(1).max(200) })).query(async ({ input }) => {
+    const [m] = await db.select().from(inboxMessages).where(eq(inboxMessages.id, input.messageId)).limit(1);
+    if (!m || !(m.attachments ?? []).some((a) => a.id === input.attachmentId)) throw new TRPCError({ code: "NOT_FOUND", message: "Anexo não encontrado." });
+    if (!env.resendKey) throw new TRPCError({ code: "BAD_GATEWAY", message: "Resend não configurado no servidor." });
+    const r = await fetch(`https://api.resend.com/emails/receiving/${encodeURIComponent(m.resendEmailId)}/attachments/${encodeURIComponent(input.attachmentId)}`, { headers: { Authorization: `Bearer ${env.resendKey}` }, signal: AbortSignal.timeout(8000) });
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok || !j.download_url) throw new TRPCError({ code: "BAD_GATEWAY", message: "Não foi possível gerar o link do anexo agora." });
+    return { url: String(j.download_url) };
+  }),
+  emailsReply: masterProcedure.input(z.object({ id: z.number(), body: z.string().min(1).max(20000) })).mutation(async ({ input, ctx }) => {
+    const [m] = await db.select().from(inboxMessages).where(eq(inboxMessages.id, input.id)).limit(1);
+    if (!m) throw new TRPCError({ code: "NOT_FOUND", message: "Mensagem não encontrada." });
+    const to = (m.fromAddress.match(/<([^>]+)>/)?.[1] ?? m.fromAddress).trim();
+    const orig = (m.subject ?? "").replace(/[\r\n]+/g, " ").trim();
+    const subject = /^re:/i.test(orig) ? orig : `Re: ${orig || "sua mensagem"}`;
+    await sendInboxMail(ctx.user.email, to, subject, input.body, m.bodyText ? { from: m.fromAddress, date: m.createdAt, body: m.bodyText } : undefined, m.id);
+    await db.update(inboxMessages).set({ isReplied: true, isRead: true }).where(eq(inboxMessages.id, m.id));
+    return { ok: true };
+  }),
+  emailsSendNew: masterProcedure.input(z.object({ to: str(200).email(), subject: str(200).min(1), body: z.string().min(1).max(20000) })).mutation(async ({ input, ctx }) => {
+    await sendInboxMail(ctx.user.email, input.to, input.subject.replace(/[\r\n]+/g, " "), input.body);
+    return { ok: true };
   }),
   setUserActive: masterProcedure.input(z.object({ id: z.number(), active: z.boolean() })).mutation(async ({ input, ctx }) => {
     if (input.id === ctx.user.id) throw new TRPCError({ code: "BAD_REQUEST", message: "Você não pode desativar a si mesmo." });

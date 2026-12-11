@@ -71,7 +71,7 @@ export const MODULES: ModuleDef[] = [
   { key: "hub_instituicoes", area: "hub", label: "Instituições e parceiros", help: "Cadastro único de instituições financeiras e parceiros comerciais.", path: "/admin/parceiros", overlaps: ["crm_parceiros"], usage: { table: "partners" } , defaultState: "oculto" },
   { key: "hub_aliquotas", area: "hub", label: "Alíquotas e comissões", help: "IOF e IR por finalidade, regras de comissão e origem dos clientes.", path: "/admin/aliquotas", usage: { table: "commission_rules" } },
   { key: "hub_ecossistema", area: "hub", label: "Ecossistema", help: "Fila de envios e integrações do hub.", path: "/admin/ecossistema", usage: { table: "outbox" } },
-  { key: "emails", area: "hub", label: "Caixa de e-mails", help: "Histórico dos e-mails enviados pelo sistema.", path: "/admin/emails", usage: { table: "mail_log" } },
+  { key: "emails", area: "hub", label: "Caixa de e-mails", help: "Caixa de entrada, enviados e registro dos e-mails do sistema.", path: "/admin/emails", usage: { table: "inbox_messages" } },
   { key: "hub_indicadores", area: "hub", label: "Indicadores", help: "Aprovação, percentual e comissões dos indicadores.", path: "/admin/indicadores", overlaps: ["crm_leads"], usage: { table: "indicators" } },
   { key: "integracoes", area: "hub", label: "Integrações", help: "Chaves de API e webhooks.", path: "/admin/integracoes", usage: { table: "api_keys" } },
 ];

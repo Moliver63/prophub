@@ -527,3 +527,31 @@ export const mailLog = pgTable("mail_log", {
   error: text("error"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ createdIdx: index("mail_log_created_idx").on(t.createdAt), statusIdx: index("mail_log_status_idx").on(t.status) }));
+
+/** Caixa de entrada: e-mails recebidos pelo Resend (webhook email.received). Só texto, sem HTML de terceiros. */
+export const inboxMessages = pgTable("inbox_messages", {
+  id: serial("id").primaryKey(),
+  /** Idempotência: o Resend pode reenviar o mesmo evento. */
+  resendEmailId: text("resend_email_id").notNull(),
+  fromAddress: text("from_address").notNull(),
+  toAddress: text("to_address"),
+  subject: text("subject"),
+  bodyText: text("body_text"),
+  attachments: jsonb("attachments").$type<{ id: string; filename: string; size: number; contentType: string }[]>(),
+  isRead: boolean("is_read").notNull().default(false),
+  isReplied: boolean("is_replied").notNull().default(false),
+  isArchived: boolean("is_archived").notNull().default(false),
+  isDeleted: boolean("is_deleted").notNull().default(false),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ resendIdx: uniqueIndex("inbox_messages_resend_uq").on(t.resendEmailId), createdIdx: index("inbox_messages_created_idx").on(t.createdAt) }));
+
+/** Respostas e e-mails novos enviados pela caixa de entrada. */
+export const sentMessages = pgTable("sent_messages", {
+  id: serial("id").primaryKey(),
+  originMessageId: integer("origin_message_id").references(() => inboxMessages.id, { onDelete: "set null" }),
+  toAddress: text("to_address").notNull(),
+  subject: text("subject"),
+  body: text("body").notNull(),
+  sentBy: text("sent_by"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ createdIdx: index("sent_messages_created_idx").on(t.createdAt) }));
