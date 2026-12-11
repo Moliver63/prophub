@@ -10,8 +10,15 @@ test("chaves do catálogo são únicas e sobreposições apontam para abas exist
 test("sobreposição é de mão dupla", () => {
   for (const m of MODULES) for (const o of m.overlaps ?? []) assert.ok(MODULES.find((x) => x.key === o)!.overlaps?.includes(m.key), `${o} não aponta de volta para ${m.key}`);
 });
-test("sem configuração tudo fica ligado", () => {
-  for (const m of MODULES) assert.equal(stateOf(DEFAULT_SETTINGS, m.key), "ligado");
+test("sem configuração vale o estado de fábrica: ligado, menos as telas do hub que repetem a Base CRM", () => {
+  for (const m of MODULES) assert.equal(stateOf(DEFAULT_SETTINGS, m.key), m.defaultState ?? "ligado");
+  assert.equal(stateOf(DEFAULT_SETTINGS, "hub_demandas"), "oculto");
+  assert.equal(stateOf(DEFAULT_SETTINGS, "boletador"), "ligado");
+});
+test("religar uma aba oculta de fábrica fica gravado", () => {
+  const s = normalizeSettings({ states: { hub_demandas: "ligado", hub_cambio: "oculto" } });
+  assert.deepEqual(s.states, { hub_demandas: "ligado" });
+  assert.equal(stateOf(s, "hub_demandas"), "ligado"); assert.equal(stateOf(s, "hub_cambio"), "oculto");
 });
 test("normalização descarta lixo e nunca desliga aba travada", () => {
   const s = normalizeSettings({ states: { usuarios: "desligado", boletador: "oculto", mercado: "xyz", inexistente: "desligado", crm_mfo: "ligado" }, maintenance: { on: "sim", message: 5 } });

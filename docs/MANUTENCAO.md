@@ -18,6 +18,8 @@ Chave única com aviso editável. O público vê só o aviso. Ficam no ar: login
 ## Compatibilização
 O painel tem duas origens: Base CRM (planilha importada) e hub financeiro (site). Pares parecidos: Dashboard Gestão × Painel do hub, Pipeline × Demandas, Câmbios Fechados × Câmbio (hub), Parceiros × Instituições, Leads × Indicadores. A tela mostra os pares lado a lado com quantos registros cada um tem e a data do último. Quando uma aba está vazia e a parecida tem uso, aparece a sugestão de ocultar (nunca de desligar).
 
+Desde a sessão 13 a Base CRM é a tela padrão e recebe os dados do site. Painel do hub, Demandas, Câmbio (hub) e Instituições começam **ocultas** (somem do menu, abrem pelo link "Abrir no hub" de cada registro). O Master religa na tela Manutenção. Só se grava o estado que difere do padrão do módulo (`defaultState` em `shared/modules.ts`).
+
 No rodapé, "Área do cliente" e "Área do parceiro" levavam ao mesmo lugar e viraram um link só.
 
 ## Técnica

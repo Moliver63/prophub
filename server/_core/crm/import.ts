@@ -1,18 +1,29 @@
-import { sql, eq } from "drizzle-orm";
+import { sql, eq, and, inArray } from "drizzle-orm";
 import { db } from "../../db";
 import { crmRecords, crmDatasets, crmImports } from "../../schema";
 import { parseCrm, type CrmRecordInput } from "../../../shared/crmimport";
+import { isProtected } from "../../../shared/crmsync";
 import { planMerge, identity, rowsToData, autoMap, specOf, type SheetKind, type MergePlan, type SheetError } from "../../../shared/crmsheet";
 
 export type Mode = "merge" | "replace";
 type Tx = Pick<typeof db, "select" | "insert" | "update" | "delete">;
 
+type Row = { id: number; ref: string; data: Record<string, any>; source: string; manualKeys: string[] };
 async function existingOf(tx: Tx, kind: string) {
-  return (await tx.select({ id: crmRecords.id, ref: crmRecords.ref, data: crmRecords.data }).from(crmRecords).where(eq(crmRecords.kind, kind)).orderBy(crmRecords.id)) as { id: number; ref: string; data: Record<string, any> }[];
+  return (await tx.select({ id: crmRecords.id, ref: crmRecords.ref, data: crmRecords.data, source: crmRecords.source, manualKeys: crmRecords.manualKeys }).from(crmRecords).where(eq(crmRecords.kind, kind)).orderBy(crmRecords.id)) as Row[];
+}
+/**
+ * Substituir tudo: apaga só o que veio puro da planilha. O que veio do site, foi criado pela equipe
+ * ou teve campo digitado no sistema fica, e a planilha nova é mesclada sobre ele.
+ */
+async function replaceKind(tx: Tx, kind: string, existing: Row[]) {
+  const drop = existing.filter((r) => !isProtected(r)).map((r) => r.id);
+  for (let i = 0; i < drop.length; i += 1000) await tx.delete(crmRecords).where(and(eq(crmRecords.kind, kind), inArray(crmRecords.id, drop.slice(i, i + 1000))));
+  return { kept: existing.filter(isProtected), removed: drop.length };
 }
 async function applyPlan(tx: Tx, plan: MergePlan) {
   for (let i = 0; i < plan.insert.length; i += 500) await tx.insert(crmRecords).values(plan.insert.slice(i, i + 500));
-  for (const u of plan.update) await tx.update(crmRecords).set({ data: u.data, name: u.name }).where(eq(crmRecords.id, u.id));
+  for (const u of plan.update) await tx.update(crmRecords).set({ data: u.data, name: u.name, updatedAt: new Date(), updatedBy: "planilha" }).where(eq(crmRecords.id, u.id));
 }
 const counts = (p: MergePlan) => ({ novos: p.insert.length, atualizados: p.update.length, iguais: p.unchanged });
 
@@ -30,9 +41,9 @@ export async function importCrm(input: string, actor: string, mode: Mode = "merg
     for (const k of kinds) {
       const incoming = parsed.records.filter((r) => r.kind === k);
       if (mode === "replace") {
-        await tx.delete(crmRecords).where(sql`${crmRecords.kind} = ${k}`);
-        for (let i = 0; i < incoming.length; i += 500) await tx.insert(crmRecords).values(incoming.slice(i, i + 500));
-        result[k] = { novos: incoming.length, atualizados: 0, iguais: 0 };
+        const { kept } = await replaceKind(tx, k, await existingOf(tx, k));
+        const plan = planMergeRecords(k, kept, incoming);
+        await applyPlan(tx, plan); result[k] = counts(plan);
       } else {
         const plan = planMergeRecords(k, await existingOf(tx, k), incoming);
         await applyPlan(tx, plan); result[k] = counts(plan);
@@ -46,7 +57,7 @@ export async function importCrm(input: string, actor: string, mode: Mode = "merg
   return { source: parsed.source, mode, counts: parsed.counts, result };
 }
 
-function planMergeRecords(kind: string, existing: { id: number; ref: string; data: Record<string, any> }[], incoming: CrmRecordInput[]): MergePlan {
+function planMergeRecords(kind: string, existing: Row[], incoming: CrmRecordInput[]): MergePlan {
   return planMerge(kind, existing, incoming.map((r) => r.data), incoming.map((r) => ({ ref: r.ref, line: r.line })));
 }
 
@@ -73,8 +84,8 @@ export async function importSheet(rows: unknown[][], kind: SheetKind, mapping: R
   const run = async (tx: Tx) => {
     const existing = await existingOf(tx, kind);
     if (mode === "replace") {
-      const plan: MergePlan = { insert: data.map((d, i) => ({ kind, ref: `m:${identity(kind, d)}#${i}`, line: null, name: (kind === "contact" ? d.company : d.name) ?? null, data: d })), update: [], unchanged: 0 };
-      return { plan, removed: existing.length };
+      const kept = existing.filter(isProtected);
+      return { plan: planMerge(kind, kept, data), removed: existing.length - kept.length };
     }
     return { plan: planMerge(kind, existing, data), removed: 0 };
   };
@@ -85,7 +96,7 @@ export async function importSheet(rows: unknown[][], kind: SheetKind, mapping: R
   let out!: ReturnType<typeof summary>;
   await db.transaction(async (tx) => {
     const { plan, removed } = await run(tx);
-    if (mode === "replace") await tx.delete(crmRecords).where(sql`${crmRecords.kind} = ${kind}`);
+    if (mode === "replace") await replaceKind(tx, kind, await existingOf(tx, kind));
     await applyPlan(tx, plan);
     out = summary(plan, removed);
     await tx.insert(crmImports).values({ actor, source: `${fileName} (${spec.label}, ${mode === "merge" ? "mesclar" : "substituir"})`, counts: { [kind]: plan.insert.length + plan.update.length } });

@@ -19,6 +19,7 @@ import { calcBoleta } from "../../shared/boleta";
 import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
 import { commissionFor } from "../../shared/commission";
 import { crmRouter } from "./crm/router";
+import { syncDemand, syncClosing } from "./crm/sync";
 import { canImportCrm } from "../../shared/staff";
 import { getModuleSettings, saveModuleSettings, moduleUsage } from "./modules";
 import { MODULE_STATES, MAINTENANCE_MESSAGE_MAX, canSetState, moduleByKey } from "../../shared/modules";
@@ -273,6 +274,7 @@ const publicRouter = router({
     if (env.notifyEmail) sendMail(env.notifyEmail, `Nova demanda ${protocol}`, mailLayout("Nova demanda", `<p>${d.contactName} (${input.profile}) pediu: ${services.join(", ")}.</p>`));
     whatsappNotify(`Nova demanda ${protocol}: ${d.contactName} (${input.profile}) · ${services.join(", ")}`);
     emitEvent("demand.created", { protocol, profile: input.profile, services, indicatorId });
+    void syncDemand(d.id);
     return { protocol, id: d.id };
   }),
   /** Acompanhamento sem login: protocolo + e-mail de contato. */
@@ -358,6 +360,7 @@ const adminRouter = router({
     if (!d) throw new TRPCError({ code: "NOT_FOUND" });
     await audit(ctx.user.email, "demand.stage", "demand", d.id, { stage: input.stage });
     emitEvent("demand.stage_changed", { protocol: d.protocol, stage: input.stage });
+    void syncDemand(d.id);
     return { ok: true };
   }),
   demand: staffProcedure.input(z.object({ id: z.number() })).query(async ({ input }) => {
@@ -376,6 +379,7 @@ const adminRouter = router({
   }),
   saveNotes: staffProcedure.input(z.object({ id: z.number(), notes: str(8000), assignee: str(120).optional() })).mutation(async ({ input }) => {
     await db.update(demands).set({ internalNotes: input.notes, assignee: input.assignee, updatedAt: new Date() }).where(eq(demands.id, input.id));
+    void syncDemand(input.id);
     return { ok: true };
   }),
   triage: staffProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
@@ -396,6 +400,8 @@ const adminRouter = router({
     const res = await registerClosing({ demandId: input.demandId, product: input.product, bank: input.bank, originator: input.originator, clientName: input.clientName, currency: input.currency, quantity: v(input.quantity), closingRate: v(input.closingRate), coverRate: v(input.coverRate), totalBrl: v(input.totalBrl), gross: String(input.gross), taxes: String(input.taxes), expenses: String(input.expenses) });
     await audit(ctx.user.email, "closing.add", "closing", res.closing.id);
     emitEvent("closing.created", { id: res.closing.id, product: input.product, commission: res.commission?.amount ?? null });
+    void syncClosing(res.closing.id);
+    if (input.demandId) void syncDemand(input.demandId);
     return res;
   }),
   indicators: staffProcedure.query(async () => db.execute(sql`select i.*, u.email, u.name as user_name, (select count(*)::int from demands d where d.indicator_id=i.id) as referrals, (select coalesce(sum(amount),0)::float from commissions c where c.indicator_id=i.id and c.status='a_pagar') as due, (select accepted_at from contract_acceptances a where a.indicator_id=i.id order by id desc limit 1) as accepted_at, (select countersigned_at from contract_acceptances a where a.indicator_id=i.id order by id desc limit 1) as countersigned_at from indicators i join users u on u.id=i.user_id order by i.created_at desc`).then((r: any) => r.rows ?? r)),

@@ -2,7 +2,11 @@ import { z } from "zod";
 import { and, asc, desc, eq, sql, ilike, or, type SQL } from "drizzle-orm";
 import { db } from "../../db";
 import { crmRecords, crmDatasets, crmImports } from "../../schema";
-import { router, staffProcedure } from "../trpc";
+import crypto from "node:crypto";
+import { TRPCError } from "@trpc/server";
+import { router, staffProcedure, masterProcedure, audit } from "../trpc";
+import { EDITABLE_KINDS, applyEdit } from "../../../shared/crmsync";
+import { nameOf } from "../../../shared/crmsheet";
 import { marketNews } from "./news";
 
 const KINDS = ["client", "pipe", "cambio", "other", "contact", "partner", "partner_access", "referral", "institution", "position", "position_asset"] as const;
@@ -51,7 +55,7 @@ export const crmRouter = router({
       const f: any = await db.execute(sql`select coalesce(sum((data->>'total')::float) filter (where jsonb_typeof(data->'total')='number'),0) as total, coalesce(sum((data->>'net')::float) filter (where jsonb_typeof(data->'net')='number'),0) as net, coalesce(sum((data->>'gross')::float) filter (where jsonb_typeof(data->'gross')='number'),0) as gross from crm_records where ${where}`);
       const r = (f.rows ?? f)[0]; sums = { total: Number(r.total), net: Number(r.net), gross: Number(r.gross) };
     }
-    return { total: tot.n, rows: rows.map((r) => ({ id: r.id, ref: r.ref, line: r.line, name: r.name, data: r.data })), sums };
+    return { total: tot.n, rows: rows.map((r) => ({ id: r.id, ref: r.ref, line: r.line, name: r.name, data: r.data, source: r.source, manualKeys: r.manualKeys, updatedBy: r.updatedBy, updatedAt: r.updatedAt })), sums };
   }),
 
   facets: staffProcedure.input(z.object({ kind: z.enum(KINDS), key: z.enum(FILTER_KEYS) })).query(async ({ input }) => {
@@ -66,6 +70,39 @@ export const crmRouter = router({
     return d ? { payload: d.payload, source: d.source, importedAt: d.importedAt } : null;
   }),
 
+  /** Equipe cria ou edita um registro da Base CRM. Os campos digitados ficam protegidos da reimportação da planilha. */
+  save: staffProcedure.input(z.object({
+    kind: z.enum(EDITABLE_KINDS), id: z.number().int().optional(),
+    data: z.record(z.string().max(40), z.union([z.string().max(4000), z.number(), z.null()])),
+  })).mutation(async ({ input, ctx }) => {
+    try {
+      if (input.id) {
+        const [cur] = await db.select().from(crmRecords).where(and(eq(crmRecords.id, input.id), eq(crmRecords.kind, input.kind))).limit(1);
+        if (!cur) throw new TRPCError({ code: "NOT_FOUND", message: "Registro não encontrado." });
+        const r = applyEdit(input.kind, cur.ref, cur.data as Record<string, any>, cur.manualKeys ?? [], input.data);
+        if (!r.changed.length) return { id: cur.id, changed: [] as string[] };
+        await db.update(crmRecords).set({ data: r.data, name: nameOf(input.kind, r.data), manualKeys: r.manualKeys, updatedAt: new Date(), updatedBy: ctx.user.email }).where(eq(crmRecords.id, cur.id));
+        await audit(ctx.user.email, "crm.edit", input.kind, cur.id, { nome: nameOf(input.kind, r.data), campos: r.changed.join(", ") });
+        return { id: cur.id, changed: r.changed };
+      }
+      const r = applyEdit(input.kind, "", {}, [], input.data);
+      const [row] = await db.insert(crmRecords).values({ kind: input.kind, ref: `eq:${crypto.randomBytes(8).toString("hex")}`, line: null, name: nameOf(input.kind, r.data), data: r.data, source: "equipe", manualKeys: r.manualKeys, updatedBy: ctx.user.email }).returning({ id: crmRecords.id });
+      await audit(ctx.user.email, "crm.create", input.kind, row.id, { nome: nameOf(input.kind, r.data) });
+      return { id: row.id, changed: r.changed };
+    } catch (e: any) {
+      if (e instanceof TRPCError) throw e;
+      throw new TRPCError({ code: "BAD_REQUEST", message: e?.message ?? "Não foi possível salvar." });
+    }
+  }),
+  /** Só o Master, e só o que a própria equipe criou (planilha volta na reimportação; o do site segue a demanda). */
+  remove: masterProcedure.input(z.object({ id: z.number().int() })).mutation(async ({ input, ctx }) => {
+    const [cur] = await db.select().from(crmRecords).where(eq(crmRecords.id, input.id)).limit(1);
+    if (!cur) throw new TRPCError({ code: "NOT_FOUND", message: "Registro não encontrado." });
+    if (cur.source !== "equipe") throw new TRPCError({ code: "BAD_REQUEST", message: cur.source === "site" ? "Registro do site segue a demanda: encerre ou marque como perdida por lá." : "Registro da planilha volta na próxima importação. Corrija na planilha ou edite aqui." });
+    await db.delete(crmRecords).where(eq(crmRecords.id, cur.id));
+    await audit(ctx.user.email, "crm.remove", cur.kind, cur.id, { nome: cur.name });
+    return { ok: true };
+  }),
   /** Posições mensais agregadas por cliente (MFO). */
   positions: staffProcedure.input(z.object({ q: z.string().trim().max(120).optional() })).query(async ({ input }) => {
     const w = [eq(crmRecords.kind, "position")];

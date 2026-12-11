@@ -10,6 +10,7 @@ import { DEFAULT_PRICING } from "./connectors";
 import { getHistory, getQuote } from "../integrations/ptax";
 import { sendMail, mailLayout, emitEvent, processOutbox } from "../integrations/notify";
 import { forecastFx, impactBrl } from "../../../shared/forecast";
+import { syncInquiry } from "../crm/sync";
 import { rankOffers, explainDifference, priceFx, type FxQuote } from "../../../shared/fx";
 import { FX_CURRENCIES, INTEGRATION_REGISTRY, PRODUCTS, OPERATION_STATUS_LABEL, type OperationStatus } from "../../../shared/products";
 import { env } from "../../env";
@@ -67,6 +68,7 @@ export const hubRouter = router({
     try {
       const inq = await createFxInquiry({ clientId: input.clientId, createdBy: ctx.user.id, params: { direction: input.direction, currency: input.currency, amountForeign: input.amountForeign, purpose: input.purpose, targetEffectiveRate: input.targetEffectiveRate ?? null }, actor: `${acc.as}:${ctx.user.email}`, sharedWithClient: acc.as === "cliente" ? true : input.shareWithClient, consentBy: acc.as === "cliente" ? ctx.user.email : `${ctx.user.email} (assessor, em nome do cliente)` });
       await audit(ctx.user.email, "inquiry.create", "inquiry", inq.id);
+      void syncInquiry(inq.id);
       return { id: inq.id, protocol: inq.protocol };
     } catch (e: any) { return fail("BAD_REQUEST", e.message); }
   }),
@@ -95,6 +97,7 @@ export const hubRouter = router({
     await db.insert(dataFlows).values({ clientId: view.inquiry.clientId, inquiryId: view.inquiry.id, direction: "enviado", counterparty: o.partnerName, dataset: "Pedido de proposta formal", fields: ["protocolo", "moeda", "valor", "finalidade", "identificação do cliente"], mode: o.source.startsWith("API") ? "api" : "manual" });
     await notifyCase(view.inquiry.clientId, "Pedido de proposta formal registrado", `Protocolo ${view.inquiry.protocol}. Acompanhe a etapa no hub.`, `/hub/consulta/${view.inquiry.id}`, { client: as !== "cliente", advisor: true, channels: ["app"] });
     emitEvent("operation.requested", { protocol: view.inquiry.protocol, partner: o.partnerName });
+    void syncInquiry(view.inquiry.id);
     return { operationId: op.id };
   }),
 
@@ -117,6 +120,7 @@ export const hubRouter = router({
     await notifyCase(inq.clientId, "Proposta formal recebida", `${p.name} enviou a proposta. Confira as condições e a validade e confirme se quiser seguir.`, `/hub/consulta/${inq.id}`);
     emitEvent("proposal.received", { protocol: inq.protocol, partner: p.name });
     await audit(ctx.user.email, "proposal.register", "offer", o.id);
+    void syncInquiry(o.inquiryId);
     return { ok: true };
   }),
 
@@ -136,6 +140,7 @@ export const hubRouter = router({
     await notifyCase(view.inquiry.clientId, "Cliente confirmou a proposta", `Protocolo ${view.inquiry.protocol}. Falta o parceiro efetivar a contratação.`, `/hub/consulta/${view.inquiry.id}`, { client: false, advisor: true });
     emitEvent("operation.confirmed", { protocol: view.inquiry.protocol, partner: o.partnerName });
     await audit(ctx.user.email, "operation.confirm", "operation", op.id);
+    void syncInquiry(input.inquiryId);
     return { ok: true };
   }),
 
@@ -155,6 +160,7 @@ export const hubRouter = router({
     await notifyCase(view.inquiry.clientId, `Operação ${OPERATION_STATUS_LABEL[input.to as OperationStatus].toLowerCase()}`, `Protocolo ${view.inquiry.protocol}.${input.note ? " " + input.note : ""}`, `/hub/consulta/${input.inquiryId}`);
     emitEvent(`operation.${input.to}`, { protocol: view.inquiry.protocol, partner: o.partnerName });
     await audit(ctx.user.email, `operation.${input.to}`, "operation", op.id);
+    void syncInquiry(input.inquiryId);
     return { ok: true };
   }),
 

@@ -384,7 +384,13 @@ export const crmRecords = pgTable("crm_records", {
   line: integer("line"),
   name: text("name"),
   data: jsonb("data").$type<Record<string, any>>().notNull(),
+  /** planilha | site | equipe. Quem criou o registro. */
+  source: text("source").notNull().default("planilha"),
+  /** Campos digitados no sistema (site ou equipe). A reimportação da planilha só preenche esses campos se estiverem vazios. */
+  manualKeys: jsonb("manual_keys").$type<string[]>().notNull().default([]),
+  updatedBy: text("updated_by"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (t) => ({ refIdx: uniqueIndex("crm_records_kind_ref_idx").on(t.kind, t.ref), nameIdx: index("crm_records_kind_name_idx").on(t.kind, t.name) }));
 
 /** Conjuntos que não são lista de linhas: cabeçalhos, séries financeiras, metas, scorecard, planilha de fechamentos. */

@@ -153,7 +153,9 @@ export function identity(kind: string, d: Record<string, any>, ref = ""): string
   }
 }
 
-type Existing = { id: number; ref: string; data: Record<string, any> };
+/** manualKeys: campos digitados no sistema (site ou equipe). Se já estão preenchidos, a planilha não os troca. */
+type Existing = { id: number; ref: string; data: Record<string, any>; manualKeys?: string[] | null };
+const blank = (v: unknown) => v == null || (typeof v === "string" && v.trim() === "");
 export type MergePlan = {
   insert: CrmRecordInput[];
   update: { id: number; data: Record<string, any>; name: string | null }[];
@@ -164,7 +166,7 @@ export const nameOf = (kind: string, d: Record<string, any>) => (kind === "conta
 
 /**
  * Mescla: acha o registro existente pela identidade (com sufixo #n para repetidos), atualiza só os campos que vieram
- * preenchidos e insere o resto. Não apaga nada. `meta` (opcional, paralelo a `incoming`) traz ref e linha de origem,
+ * preenchidos e insere o resto. Não apaga nada. Campo digitado no sistema e preenchido não é trocado (o sistema prevalece). `meta` (opcional, paralelo a `incoming`) traz ref e linha de origem,
  * usados quando o tipo não tem identidade pelo conteúdo e para nomear os novos registros.
  */
 export function planMerge(kind: string, existing: Existing[], incoming: Record<string, any>[], meta?: { ref: string; line: number | null }[]): MergePlan {
@@ -176,7 +178,8 @@ export function planMerge(kind: string, existing: Existing[], incoming: Record<s
   incoming.forEach((d, i) => {
     const k = keyed(identity(kind, d, meta?.[i]?.ref ?? ""), inSeen); const hit = bucket.get(k);
     if (hit) {
-      const merged = { ...hit.data }; for (const [f, v] of Object.entries(d)) if (v != null) merged[f] = v;
+      const manual = new Set(hit.manualKeys ?? []);
+      const merged = { ...hit.data }; for (const [f, v] of Object.entries(d)) if (v != null && !(manual.has(f) && !blank(merged[f]))) merged[f] = v;
       if (same(merged, hit.data)) plan.unchanged++; else plan.update.push({ id: hit.id, data: merged, name: nameOf(kind, merged) });
     } else {
       const wanted = meta?.[i]?.ref; const ref = wanted && !usedRefs.has(wanted) ? wanted : "m:" + k; usedRefs.add(ref);

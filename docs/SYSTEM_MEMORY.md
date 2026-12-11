@@ -89,3 +89,11 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Compatibilização: pares Base CRM × hub mostrados lado a lado com uso real e sugestão de ocultar a aba vazia. Rodapé: link duplicado da área do parceiro unido ao da área do cliente.
 - Decisão: nada foi desligado por padrão, porque os logs de acesso do Render estavam indisponíveis e o banco de produção não é acessível daqui. O Master decide com os números da tela.
 - Migração 0010 (`app_settings`).
+
+## Sessão 13 (11/12/2026): Base CRM ligada ao site
+- A planilha segue como base padrão; o site e a equipe gravam nas mesmas abas. Demanda e consulta de câmbio viram card no Pipeline e lead; fechamento (ou câmbio liquidado) vira linha em Câmbios/Demais operações e cliente.
+- Etapa, valor e responsável do card do site seguem a demanda (travados no editor). Equipe cria e edita pelas abas; Master exclui só o que a equipe criou.
+- Reimportação: o sistema prevalece. Campo digitado não é sobrescrito; "Substituir tudo" só apaga o que veio da planilha sem edição.
+- Abas repetidas do hub (Painel, Demandas, Câmbio, Instituições) ocultas por padrão.
+- Migração 0011 (aditiva). Detalhes em BASE_CRM.md.
+- Pendente: aprovar etapa do Pipeline direto no card do site (hoje é pela demanda); sincronização de indicações de parceiros com Leads.

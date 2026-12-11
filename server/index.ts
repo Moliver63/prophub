@@ -31,6 +31,8 @@ async function bootstrap() {
     console.log(env.masterPassword ? `[bootstrap] Master criado: ${env.masterEmail}` : `[bootstrap] Master criado: ${env.masterEmail} | senha temporária: ${pw}`);
   }
   if (process.env.SEED_DEMO === "1") { const m = await import("./seed"); await m.seedDemo(); await m.seedHubDemo(); }
+  // Base CRM: traz para as abas da planilha o que já entrou pelo site. Em segundo plano, idempotente.
+  import("./_core/crm/sync").then((m) => m.syncAll()).catch((e) => console.error("[crm-sync]", e?.message ?? e));
 
   const app = express();
   app.set("trust proxy", 1);

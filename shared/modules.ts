@@ -29,6 +29,8 @@ export type ModuleDef = {
   overlaps?: string[];
   /** Procedimentos do servidor recusados quando desligada (prefixo exato ou terminado em "."). */
   procedures?: string[];
+  /** Estado de fábrica, quando o Master ainda não mexeu. */
+  defaultState?: ModuleState;
   /** Onde contar uso: tabela do banco ou tipos da Base CRM. */
   usage?: { table?: string; crmKinds?: string[] };
 };
@@ -62,11 +64,11 @@ export const MODULES: ModuleDef[] = [
   { key: "manutencao", area: "painel", label: "Manutenção", help: "Este painel.", path: "/admin/manutencao", locked: true },
 
   // Hub financeiro
-  { key: "hub_painel", area: "hub", label: "Painel do hub", help: "Funil das demandas do site e comissões.", path: "/admin/painel", overlaps: ["crm_dashboard"], usage: { table: "demands" } },
-  { key: "hub_demandas", area: "hub", label: "Demandas", help: "Demandas abertas pelo site, com documentos.", path: "/admin/pipeline", overlaps: ["crm_pipeline"], usage: { table: "demands" } },
+  { key: "hub_painel", area: "hub", label: "Painel do hub", help: "Funil das demandas do site e comissões.", path: "/admin/painel", overlaps: ["crm_dashboard"], usage: { table: "demands" } , defaultState: "oculto" },
+  { key: "hub_demandas", area: "hub", label: "Demandas", help: "Demandas abertas pelo site, com documentos.", path: "/admin/pipeline", overlaps: ["crm_pipeline"], usage: { table: "demands" } , defaultState: "oculto" },
   { key: "hub_fechamentos", area: "hub", label: "Fechamentos", help: "Registra fechamento e gera comissão do indicador.", path: "/admin/fechamentos", usage: { table: "closings" } },
-  { key: "hub_cambio", area: "hub", label: "Câmbio (hub)", help: "Consultas de câmbio dos clientes do hub e alertas.", path: "/admin/cambio", overlaps: ["crm_cambio"], usage: { table: "inquiries" } },
-  { key: "hub_instituicoes", area: "hub", label: "Instituições", help: "Catálogo usado nas ofertas de câmbio.", path: "/admin/parceiros", overlaps: ["crm_parceiros"], usage: { table: "partners" } },
+  { key: "hub_cambio", area: "hub", label: "Câmbio (hub)", help: "Consultas de câmbio dos clientes do hub e alertas.", path: "/admin/cambio", overlaps: ["crm_cambio"], usage: { table: "inquiries" } , defaultState: "oculto" },
+  { key: "hub_instituicoes", area: "hub", label: "Instituições", help: "Catálogo usado nas ofertas de câmbio.", path: "/admin/parceiros", overlaps: ["crm_parceiros"], usage: { table: "partners" } , defaultState: "oculto" },
   { key: "hub_ecossistema", area: "hub", label: "Ecossistema", help: "Fila de envios e integrações do hub.", path: "/admin/ecossistema", usage: { table: "outbox" } },
   { key: "hub_indicadores", area: "hub", label: "Indicadores", help: "Aprovação, percentual e comissões dos indicadores.", path: "/admin/indicadores", overlaps: ["crm_leads"], usage: { table: "indicators" } },
   { key: "integracoes", area: "hub", label: "Integrações", help: "Chaves de API e webhooks.", path: "/admin/integracoes", usage: { table: "api_keys" } },
@@ -87,13 +89,13 @@ export function normalizeSettings(raw: unknown): ModuleSettings {
   const states: Record<string, ModuleState> = {};
   for (const [k, v] of Object.entries(r.states ?? {})) {
     const m = moduleByKey(k);
-    if (m && !m.locked && (MODULE_STATES as readonly string[]).includes(v as string) && v !== "ligado") states[k] = v as ModuleState;
+    if (m && !m.locked && (MODULE_STATES as readonly string[]).includes(v as string) && v !== (m.defaultState ?? "ligado")) states[k] = v as ModuleState;
   }
   const message = typeof r.maintenance?.message === "string" ? r.maintenance.message.slice(0, MAINTENANCE_MESSAGE_MAX) : "";
   return { states, maintenance: { on: r.maintenance?.on === true, message } };
 }
 
-export const stateOf = (s: ModuleSettings, key: string): ModuleState => (moduleByKey(key)?.locked ? "ligado" : s.states[key] ?? "ligado");
+export const stateOf = (s: ModuleSettings, key: string): ModuleState => { const m = moduleByKey(key); return m?.locked ? "ligado" : s.states[key] ?? m?.defaultState ?? "ligado"; };
 /** Aparece em menus e links. */
 export const isShown = (s: ModuleSettings, key: string) => stateOf(s, key) === "ligado";
 /** Abre pelo endereço. */

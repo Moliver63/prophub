@@ -78,7 +78,7 @@ export default function Manutencao() {
 
     <div className="card" style={{ marginTop: 16 }} role="region" aria-label="Compatibilização das abas">
       <h3 style={{ marginTop: 0 }}>Compatibilização</h3>
-      <p className="muted small">O painel tem duas origens de dados: a <b>Base CRM</b>, importada da planilha da Propósito, e o <b>hub financeiro</b>, alimentado pelo site. Estes pares fazem coisas parecidas, cada um com a sua origem. Mantenha ligada a que a equipe usa e oculte a outra.</p>
+      <p className="muted small">O painel tem duas origens de dados: a <b>Base CRM</b>, importada da planilha da Propósito, e o <b>hub financeiro</b>, alimentado pelo site. A Base CRM é o padrão: o que entra pelo site (demandas, consultas de câmbio, fechamentos) também aparece nas abas dela, marcado como Site. Por isso as telas do hub destes pares vêm ocultas. Elas continuam abrindo pelo botão Abrir no hub de cada card, para documentos, etapas e propostas.</p>
       {tips.length > 0 && <div className="banner warn">{tips.map(({ m, tip }) => <div key={m.key} className="row between" style={{ gap: 8 }}><span><b>{m.label}</b>: {tip}</span><button type="button" className="btn sm" onClick={() => change(m, "oculto")}>Ocultar {m.label}</button></div>)}</div>}
       <div className="tablewrap"><table><thead><tr><th>Base CRM (planilha)</th><th>Uso</th><th>Hub financeiro (site)</th><th>Uso</th></tr></thead><tbody>
         {PAIRS.map(([a, b]) => { const [crm, hub] = a.area === "hub" ? [b, a] : [a, b]; return <tr key={crm.key + hub.key}>
@@ -87,7 +87,7 @@ export default function Manutencao() {
       </tbody></table></div>
     </div>
 
-    <p className="small muted" style={{ margin: "20px 0 4px" }}>{changed === 0 ? "Todas as abas estão ligadas." : `${changed} ${changed === 1 ? "aba fora do padrão" : "abas fora do padrão"}.`} <b>Ligada</b>: {STATE_HELP.ligado} <b>Oculta</b>: {STATE_HELP.oculto} <b>Desligada</b>: {STATE_HELP.desligado}</p>
+    <p className="small muted" style={{ margin: "20px 0 4px" }}>{changed === 0 ? "Todas as abas estão ligadas." : `${changed} ${changed === 1 ? "aba oculta ou desligada" : "abas ocultas ou desligadas"}.`} <b>Ligada</b>: {STATE_HELP.ligado} <b>Oculta</b>: {STATE_HELP.oculto} <b>Desligada</b>: {STATE_HELP.desligado}</p>
 
     {(Object.keys(AREA_LABEL) as ModuleArea[]).map((area) => <section key={area} aria-label={AREA_LABEL[area]}>
       <h3 style={{ margin: "20px 0 8px" }}>{AREA_LABEL[area]}</h3>

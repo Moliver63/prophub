@@ -8,7 +8,8 @@ Duas entradas, com prévia e dois modos:
 - **Planilha .xlsx por aba** (`POST /api/admin/crm-sheet`, `step=headers|preview|commit`): lê a primeira aba (até 20 mil linhas), sugere o mapeamento das colunas pelo título, converte data e número em formato brasileiro e **simula antes de gravar** (novos, atualizados, sem mudança, removidos, com erro e a linha de cada erro). Tipos: clientes, leads, câmbios, demais operações, pipeline, parceiros B2B. Colunas por tipo em `shared/crmsheet.ts`.
 - **Arquivo completo do CRM** (`POST /api/admin/crm-import`): HTML ou JSON de origem.
 - **Acrescentar e atualizar** (padrão): cada linha é casada com o registro existente pela identidade (CPF/CNPJ, e-mail, ou nome+produto+data, conforme o tipo). Atualiza só os campos preenchidos, nunca zera campo vazio, insere o novo e não apaga nada. Linhas repetidas legítimas não se fundem.
-- **Substituir tudo**: apaga os registros do tipo e grava só o arquivo. Pede confirmação.
+- **Substituir tudo**: apaga só os registros do tipo que vieram da planilha e não foram editados, depois mescla o arquivo. Registros do site, criados pela equipe ou editados no painel ficam. Pede confirmação.
+- **O sistema prevalece**: campo digitado no painel (`manual_keys`) não é sobrescrito pela planilha, a não ser que esteja vazio.
 - Metas, financeiro e cabeçalhos (`crm_datasets`) sempre vêm da versão do arquivo completo.
 - Auditoria: `crm.import` e `crm.sheet`.
 
@@ -27,7 +28,20 @@ O arquivo de origem (`Proposito_Partners_Acesso.html`) tem CPF/CNPJ, conta banc�
 ## Regras portadas do CRM de origem (`shared/crmview.ts`)
 Etapa do workflow do pipeline a partir do texto livre, rating do scorecard (4 abaixo de 80%, 3 até 100%, 1 acima de 100% com demais áreas em 100%, senão 2), metas (percentual só com resultado e meta maior que zero), faturamento consolidado sem a Holding.
 
+## Ligação com o site (migração 0011)
+A planilha é a base padrão. O site e a equipe gravam nas mesmas abas.
+- Colunas novas em `crm_records`: `source` (planilha, site, equipe), `manual_keys` (campos digitados), `updated_by`, `updated_at`. Cada registro mostra a etiqueta Site, Equipe ou Editado.
+- **Demanda do site** (`site:demand:<id>`): vira card no Pipeline e contato em Leads. A etapa do card, o valor e o responsável seguem a demanda (Novo/Documentos → Pré-cadastro, Análise/Encaminhado → Em análise, Negociação → Formalização, Fechado → Finalizado, Perdido → Encerrado). No editor esses campos ficam travados; o botão "Abrir no hub" leva à demanda.
+- **Consulta de câmbio do hub** (`site:inquiry:<id>`): card no Pipeline e lead. Liquidada, gera linha em Câmbios fechados e cliente.
+- **Fechamento** (`site:closing:<id>`): câmbio vai para Câmbios fechados, o resto para Demais operações. O cliente entra na Base de clientes só aqui, e o lead passa a "Cliente".
+- Clientes e leads são casados por e-mail, CPF/CNPJ ou nome antes de criar outro. Do site só se preenchem campos vazios.
+- Ao subir, o servidor faz a carga do que já existe no site (`[crm-sync] carga do site` no log). Falha de sincronização só gera log, nunca derruba a ação do site.
+- Código: regras puras em `shared/crmsync.ts` (testes em `shared/crmsync.test.ts`), gravação em `server/_core/crm/sync.ts`.
+
+## Edição pela equipe
+- Botões Novo e Editar em Clientes, Pipeline, Câmbios, Demais operações, Leads e Parceiros (`crm.save`, equipe). Só aceita os campos do tipo, valida obrigatórios, número em formato brasileiro e data AAAA-MM-DD. Auditoria `crm.create` e `crm.edit`.
+- Excluir (`crm.remove`): só o Master e só registro criado pela equipe. Registro do site se encerra pela demanda; da planilha, por reimportação. Auditoria `crm.remove`.
+
 ## Pendências
-- Edição pelo painel (hoje as abas são de consulta; o CRM de origem editava em memória do navegador).
 - Notícias de Mercado, Boletador de cenários com cotação em imagem e exportações Outlook/CSV do CRM de origem.
 - Quinta coluna das séries financeiras do CRM de origem sem rótulo conhecido (guardada em `crm_datasets`, não exibida).
