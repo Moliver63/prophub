@@ -652,3 +652,4 @@ fieldset.chk { border: 0; padding: 0; margin: 0; display: flex; flex-direction: 
 .drawer-acct > span { color: #9fb0cc; margin-bottom: 4px; }
 .drawer-acct .linkfoot { background: none; border: 0; font: inherit; cursor: pointer; text-align: left; color: #ffb4b4; padding: 10px 0; }
 .drawer-acct a { padding: 10px 0; font-size: 16px; color: #fff; text-decoration: none; }
+.page-loading { min-height: 60vh; }

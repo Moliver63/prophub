@@ -27,7 +27,7 @@ export const crmRouter = router({
   list: staffProcedure.input(z.object({
     kind: z.enum(KINDS),
     q: z.string().trim().max(120).optional(),
-    filters: z.record(z.enum(FILTER_KEYS), z.string().max(80)).optional(),
+    filters: z.partialRecord(z.enum(FILTER_KEYS), z.string().max(80)).optional(),
     from: z.string().max(10).optional(), to: z.string().max(10).optional(),
     /** yes: só linhas com data real (fechadas). no: PIPE, FECHADO sem data e outros textos. */
     dated: z.enum(["yes", "no"]).optional(),

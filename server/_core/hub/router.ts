@@ -61,7 +61,7 @@ export const hubRouter = router({
   createFxInquiry: authed.input(z.object({
     clientId: z.number(), direction: z.enum(["saida", "entrada"]), currency: z.enum(FX_CURRENCIES), amountForeign: z.number().positive().max(1e9),
     purpose: str(120).optional(), targetEffectiveRate: z.number().positive().nullable().optional(),
-    consent: z.literal(true, { errorMap: () => ({ message: "Autorize o envio dos dados da consulta aos parceiros." }) }),
+    consent: z.literal(true, { error: "Autorize o envio dos dados da consulta aos parceiros." }),
     shareWithClient: z.boolean().default(true),
   })).mutation(async ({ input, ctx }) => {
     const acc = await clientAccess(ctx.user, input.clientId); if (!acc) return fail("FORBIDDEN", "Sem acesso a este cliente.");
@@ -125,7 +125,7 @@ export const hubRouter = router({
   }),
 
   /** Confirmação explícita do cliente. Só o próprio cliente confirma, sobre proposta formal dentro da validade. */
-  confirm: authed.input(z.object({ inquiryId: z.number(), accept: z.literal(true, { errorMap: () => ({ message: "É preciso marcar a confirmação." }) }) })).mutation(async ({ input, ctx }) => {
+  confirm: authed.input(z.object({ inquiryId: z.number(), accept: z.literal(true, { error: "É preciso marcar a confirmação." }) })).mutation(async ({ input, ctx }) => {
     const { view, as } = await loadInquiry(ctx.user, input.inquiryId);
     if (as !== "cliente") return fail("FORBIDDEN", "A confirmação é feita pelo próprio cliente. O assessor pode orientar, mas não confirma por ele.");
     const op = view.operation; if (!op) return fail("BAD_REQUEST", "Peça a proposta formal antes de confirmar.");

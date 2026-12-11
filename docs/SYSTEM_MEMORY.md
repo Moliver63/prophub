@@ -104,3 +104,9 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Minha conta ganhou Sair. Portal ganhou Minha conta e atalho para o hub; hub ganhou Minhas demandas.
 - Indicador não entra mais no hub (vai para o portal) e o hub só mostra "Área do assessor" e Cadastrar cliente para assessor e equipe.
 - Tela de login com sessão aberta mostra "Você já entrou", com Ir para a minha área e Sair e entrar com outra conta.
+
+## Sessão 15 (11/12/2026): bibliotecas atualizadas e carregamento dividido
+- drizzle-orm 0.36 → 0.45 e zod 3 → 4 (alertas altos do npm audit). drizzle-kit 0.31, vite 6, esbuild 0.25. Restam 4 alertas moderados só no drizzle-kit (ferramenta de geração de migração, fora do site).
+- Zod 4: `errorMap` virou `{ error }`; filtro do CRM usa `z.partialRecord` (record com enum agora exige todas as chaves).
+- Telas carregadas sob demanda (`lazy` em `client/src/App.tsx`); React e tRPC em arquivos próprios (`manualChunks` no `vite.config.ts`). Primeira abertura do site: ~107 KB compactados (antes 156 KB). Painel da equipe só baixa para quem entra nele.
+- Esquema do banco inalterado (`db:generate` sem mudanças).

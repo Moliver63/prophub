@@ -1,25 +1,29 @@
 import { Route, Switch, useLocation } from "wouter";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { PublicLayout } from "./components/Layout";
 import Home from "./pages/Home";
-import DemandWizard from "./pages/DemandWizard";
-import Track from "./pages/Track";
-import IndicatorLanding from "./pages/IndicatorLanding";
 import Login from "./pages/Login";
-import Portal from "./pages/Portal";
-import Account from "./pages/Account";
-import Invite from "./pages/Invite";
-import ResetPassword, { ForgotPassword } from "./pages/ResetPassword";
 import { ModuleGate } from "./lib/modules";
 import PtaxPanel from "./components/PtaxPanel";
 import CookieNotice, { readChoice, type CookieChoice } from "./components/CookieNotice";
-import Legal from "./pages/Legal";
-import HubHome from "./pages/hub/HubHome";
-import FxNew from "./pages/hub/FxNew";
-import Inquiry from "./pages/hub/Inquiry";
-import Alerts from "./pages/hub/Alerts";
-import Admin from "./pages/admin/Admin";
 import { trpc } from "./lib/trpc";
+
+/** Telas carregadas sob demanda: a página inicial e o login vêm no primeiro download; o resto chega quando a pessoa abre. */
+const DemandWizard = lazy(() => import("./pages/DemandWizard"));
+const Track = lazy(() => import("./pages/Track"));
+const IndicatorLanding = lazy(() => import("./pages/IndicatorLanding"));
+const Portal = lazy(() => import("./pages/Portal"));
+const Account = lazy(() => import("./pages/Account"));
+const Invite = lazy(() => import("./pages/Invite"));
+const Legal = lazy(() => import("./pages/Legal"));
+const HubHome = lazy(() => import("./pages/hub/HubHome"));
+const FxNew = lazy(() => import("./pages/hub/FxNew"));
+const Inquiry = lazy(() => import("./pages/hub/Inquiry"));
+const Alerts = lazy(() => import("./pages/hub/Alerts"));
+const Admin = lazy(() => import("./pages/admin/Admin"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const ForgotPassword = lazy(() => import("./pages/ResetPassword").then((m) => ({ default: m.ForgotPassword })));
+const Loading = () => <div className="page-loading" role="status" aria-live="polite"><span className="sr-only">Carregando…</span></div>;
 
 /** Cadastro de cliente ainda sem aprovação e indicador não usam o hub: vai para a tela de espera em /portal, em vez de ver erros de acesso. */
 function HubGate({ children }: { children: React.ReactNode }) {
@@ -52,6 +56,7 @@ export default function App() {
   return (
     <>
       <ScrollTop /><Analytics /><PtaxPanel />
+      <Suspense fallback={<Loading />}>
       <Switch>
         <Route path="/entrar" component={Login} />
         <Route path="/convite/:token">{(p) => <Invite token={p.token} />}</Route>
@@ -80,6 +85,7 @@ export default function App() {
           </PublicLayout>
         </Route>
       </Switch>
+      </Suspense>
     </>
   );
 }
