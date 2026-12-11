@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { and, desc, eq, gte, sql, ilike, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql, ilike, or } from "drizzle-orm";
 import { db, dbDriver } from "../db";
 import { env } from "../env";
 import { users, authIdentities, staffInvites, passwordResets, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog, mailLog, inboxMessages, sentMessages } from "../schema";
@@ -367,7 +367,40 @@ const adminRouter = router({
     const monthly = await db.execute(sql`select to_char(date_trunc('month', closed_at),'YYYY-MM') as month, sum(gross-taxes-expenses)::float as net from closings group by 1 order by 1 desc limit 12`);
     return { counts, demands: tot.n, pipelineAmount: Number(tot.amount), closings: cl.n, gross: Number(cl.gross), net: Number(cl.net), commissionsDue: { n: pend.n, value: Number(pend.v) }, indicators: ind, byService: (byService as any).rows ?? byService, monthly: ((monthly as any).rows ?? monthly).reverse() };
   }),
-  pipeline: staffProcedure.query(async () => db.select({ id: demands.id, protocol: demands.protocol, stage: demands.stage, services: demands.services, profile: demands.profile, name: demands.companyOrPerson, contact: demands.contactName, amount: demands.amount, assignee: demands.assignee, createdAt: demands.createdAt, indicatorId: demands.indicatorId }).from(demands).orderBy(desc(demands.updatedAt)).limit(500)),
+  pipeline: staffProcedure.query(async () => db.select({ id: demands.id, protocol: demands.protocol, stage: demands.stage, services: demands.services, profile: demands.profile, name: demands.companyOrPerson, contact: demands.contactName, amount: demands.amount, assignee: demands.assignee, createdAt: demands.createdAt, indicatorId: demands.indicatorId, assessorId: demands.assessorId, assessorName: users.name }).from(demands).leftJoin(users, eq(users.id, demands.assessorId)).orderBy(desc(demands.updatedAt)).limit(500)),
+  /** Pessoas que podem receber demandas. */
+  assignableStaff: masterProcedure.query(() => db.select({ id: users.id, name: users.name, email: users.email, role: users.role }).from(users).where(and(inArray(users.role, ["assessor", "analista"]), eq(users.active, true), eq(users.approved, true))).orderBy(users.name)),
+  /** O Master define quem atende a demanda. A pessoa é avisada por e-mail. */
+  assignDemand: masterProcedure.input(z.object({ id: z.number(), assessorId: z.number().nullable() })).mutation(async ({ input, ctx }) => {
+    const [d] = await db.select().from(demands).where(eq(demands.id, input.id)).limit(1);
+    if (!d) throw new TRPCError({ code: "NOT_FOUND", message: "Demanda não encontrada." });
+    let target: { id: number; name: string; email: string; role: string } | null = null;
+    if (input.assessorId != null) {
+      const [u] = await db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, approved: users.approved }).from(users).where(eq(users.id, input.assessorId)).limit(1);
+      if (!u || !u.active || !u.approved || !["assessor", "analista"].includes(u.role)) throw new TRPCError({ code: "BAD_REQUEST", message: "Escolha um assessor ou analista ativo da equipe." });
+      target = u;
+    }
+    if ((d.assessorId ?? null) === (input.assessorId ?? null)) return { ok: true, changed: false };
+    await db.update(demands).set({ assessorId: input.assessorId, assignedAt: input.assessorId == null ? null : new Date(), assignedBy: input.assessorId == null ? null : ctx.user.email, updatedAt: new Date() }).where(eq(demands.id, input.id));
+    await audit(ctx.user.email, input.assessorId == null ? "demand.unassign" : "demand.assign", "demand", d.protocol, { assessorId: input.assessorId, anterior: d.assessorId });
+    if (target) {
+      const link = `${baseUrl()}/hub/atendimento/${d.id}`;
+      void sendMail(target.email, `Demanda ${d.protocol} atribuída a você`, mailLayout("Nova demanda para atender", `<p>Olá, ${escHtml(target.name.split(" ")[0])}. A demanda <b>${escHtml(d.protocol)}</b> (${escHtml(d.companyOrPerson || d.contactName)}) foi atribuída a você pelo Master.</p><p><a href="${link}">Abrir a demanda</a></p>`));
+    }
+    return { ok: true, changed: true };
+  }),
+  /** Demandas sob a responsabilidade de quem está logado (assessor, analista ou master). Dados de contato e escopo, sem KYC nem documentos. */
+  myDemands: authed.query(async ({ ctx }) => {
+    if (!["assessor", "analista", "master"].includes(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito à equipe." });
+    return db.select({ id: demands.id, protocol: demands.protocol, stage: demands.stage, services: demands.services, name: demands.companyOrPerson, contact: demands.contactName, amount: demands.amount, assignedAt: demands.assignedAt, createdAt: demands.createdAt }).from(demands).where(eq(demands.assessorId, ctx.user.id)).orderBy(desc(demands.assignedAt)).limit(200);
+  }),
+  myDemand: authed.input(z.object({ id: z.number() })).query(async ({ input, ctx }) => {
+    if (!["assessor", "analista", "master"].includes(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito à equipe." });
+    const [d] = await db.select().from(demands).where(and(eq(demands.id, input.id), eq(demands.assessorId, ctx.user.id))).limit(1);
+    if (!d) throw new TRPCError({ code: "NOT_FOUND", message: "Demanda não encontrada para você." });
+    const note = (d.payload as any)?.notes;
+    return { id: d.id, protocol: d.protocol, stage: d.stage, services: d.services, profile: d.profile, contactName: d.contactName, contactRole: d.contactRole, contactEmail: d.contactEmail, contactPhone: d.contactPhone, name: d.companyOrPerson, amount: d.amount, assignedAt: d.assignedAt, assignedBy: d.assignedBy, createdAt: d.createdAt, clientNote: typeof note === "string" ? note : null };
+  }),
   moveStage: staffProcedure.input(z.object({ id: z.number(), stage: z.enum(stageKeys) })).mutation(async ({ input, ctx }) => {
     const [d] = await db.update(demands).set({ stage: input.stage, updatedAt: new Date() }).where(eq(demands.id, input.id)).returning();
     if (!d) throw new TRPCError({ code: "NOT_FOUND" });
@@ -381,7 +414,8 @@ const adminRouter = router({
     if (!r) throw new TRPCError({ code: "NOT_FOUND" });
     const view = await clientView(input.id);
     const [ind] = r.demand.indicatorId ? await db.select({ code: indicators.code, legalName: indicators.legalName }).from(indicators).where(eq(indicators.id, r.demand.indicatorId)).limit(1) : [null];
-    return { demand: r.demand, view, indicator: ind };
+    const [as] = r.demand.assessorId ? await db.select({ name: users.name }).from(users).where(eq(users.id, r.demand.assessorId)).limit(1) : [null];
+    return { demand: r.demand, view, indicator: ind, assessorName: as?.name ?? null };
   }),
   setDoc: staffProcedure.input(z.object({ demandId: z.number(), itemId: str(80), status: z.enum(DOC_STATUS), note: str(400).optional() })).mutation(async ({ input, ctx }) => {
     const rows = await db.select().from(demandDocs).where(and(eq(demandDocs.demandId, input.demandId), eq(demandDocs.itemId, input.itemId)));

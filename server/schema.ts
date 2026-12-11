@@ -53,11 +53,15 @@ export const demands = pgTable("demands", {
   companyOrPerson: text("company_or_person"),
   amount: numeric("amount", { precision: 16, scale: 2 }),
   assignee: text("assignee"),
+  /** Assessor ou analista que vai atender a demanda, definido pelo Master. */
+  assessorId: integer("assessor_id").references(() => users.id),
+  assignedAt: timestamp("assigned_at"),
+  assignedBy: text("assigned_by"),
   aiSummary: text("ai_summary"),
   internalNotes: text("internal_notes"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-}, (t) => ({ protoIdx: uniqueIndex("demands_protocol_idx").on(t.protocol), stageIdx: index("demands_stage_idx").on(t.stage) }));
+}, (t) => ({ protoIdx: uniqueIndex("demands_protocol_idx").on(t.protocol), stageIdx: index("demands_stage_idx").on(t.stage), assessorIdx: index("demands_assessor_idx").on(t.assessorId) }));
 
 export const demandDocs = pgTable("demand_docs", {
   id: serial("id").primaryKey(),

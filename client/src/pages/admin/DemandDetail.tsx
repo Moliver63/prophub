@@ -12,6 +12,10 @@ export default function DemandDetail({ id }: { id: number }) {
   const setDoc = trpc.admin.setDoc.useMutation({ onSuccess: refresh });
   const move = trpc.admin.moveStage.useMutation({ onSuccess: refresh });
   const saveNotes = trpc.admin.saveNotes.useMutation();
+  const me = trpc.auth.me.useQuery();
+  const isMaster = me.data?.role === "master";
+  const staff = trpc.admin.assignableStaff.useQuery(undefined, { enabled: isMaster });
+  const assign = trpc.admin.assignDemand.useMutation({ onSuccess: refresh });
   const tri = trpc.admin.triage.useMutation({ onSuccess: refresh });
   const [notes, setNotes] = useState(""); const [assignee, setAssignee] = useState("");
   const [tab, setTab] = useState<"docs" | "dados" | "interno">("docs");
@@ -55,7 +59,15 @@ export default function DemandDetail({ id }: { id: number }) {
       </div>}
 
       {tab === "interno" && <div className="card"><h3>Controle interno</h3>
-        <div className="grid2"><Field label="Responsável pela conferência"><input value={assignee} onChange={(e) => setAssignee(e.target.value)} /></Field></div>
+        <div className="grid2"><Field label="Responsável pela conferência"><input value={assignee} onChange={(e) => setAssignee(e.target.value)} /></Field>
+          <Field label="Assessor que vai atender">
+            {isMaster ? (
+              <select value={q.data.demand.assessorId ?? ""} disabled={assign.isPending} onChange={(e) => assign.mutate({ id, assessorId: e.target.value ? Number(e.target.value) : null }, { onSuccess: (r) => t.show(r.changed ? (e.target.value ? "Atribuída. A pessoa foi avisada por e-mail." : "Atribuição removida.") : "Sem mudança."), onError: (x) => t.show(x.message) })}>
+                <option value="">Sem atribuição</option>
+                {(staff.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.role === "assessor" ? "assessor" : "analista"})</option>)}
+              </select>
+            ) : <input readOnly value={q.data.assessorName ?? "Sem atribuição"} />}
+          </Field></div>
         <Field label="Pendências e encaminhamento" style={{ marginTop: 12 }}><textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
         <div style={{ marginTop: 14 }}><button className="btn primary" onClick={() => saveNotes.mutate({ id, notes, assignee }, { onSuccess: () => t.show("Anotações salvas.") })}>Salvar</button></div></div>}
       {t.node}

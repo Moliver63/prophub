@@ -20,6 +20,7 @@ const HubHome = lazy(() => import("./pages/hub/HubHome"));
 const FxNew = lazy(() => import("./pages/hub/FxNew"));
 const Inquiry = lazy(() => import("./pages/hub/Inquiry"));
 const Alerts = lazy(() => import("./pages/hub/Alerts"));
+const MyDemand = lazy(() => import("./pages/hub/MyDemands"));
 const Admin = lazy(() => import("./pages/admin/Admin"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const ForgotPassword = lazy(() => import("./pages/ResetPassword").then((m) => ({ default: m.ForgotPassword })));
@@ -87,6 +88,7 @@ export default function App() {
               <Route path="/politica-de-uso">{() => <Legal slug="uso" />}</Route>
               <Route path="/hub">{() => <ModuleGate mod="site_hub_cliente"><HubGate><HubHome /></HubGate></ModuleGate>}</Route>
               <Route path="/hub/cambio/nova">{() => <ModuleGate mod="site_hub_cliente"><HubGate><FxNew /></HubGate></ModuleGate>}</Route>
+              <Route path="/hub/atendimento/:id">{(p) => <ModuleGate mod="site_hub_cliente"><HubGate><MyDemand id={Number(p.id)} /></HubGate></ModuleGate>}</Route>
               <Route path="/hub/alertas">{() => <ModuleGate mod="site_hub_cliente"><HubGate><Alerts /></HubGate></ModuleGate>}</Route>
               <Route path="/hub/consulta/:id">{(p) => <ModuleGate mod="site_hub_cliente"><HubGate><Inquiry id={Number(p.id)} /></HubGate></ModuleGate>}</Route>
               <Route><div className="narrow page-head"><h1 className="page-title">Página não encontrada</h1></div></Route>

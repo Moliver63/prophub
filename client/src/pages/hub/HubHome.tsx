@@ -4,6 +4,7 @@ import { trpc, errMsg } from "../../lib/trpc";
 import { Field, useToast } from "../../components/ui";
 import { StatusPill, ago } from "./parts";
 import { fx, num } from "@shared/format";
+import { MyDemandsCard } from "./MyDemands";
 
 export default function HubHome() {
   const [, go] = useLocation();
@@ -30,6 +31,7 @@ export default function HubHome() {
             : <div key={p.key} className="hp"><b>{p.label}</b><span>Usa o mesmo cadastro, as mesmas notificações e o mesmo acompanhamento.</span><em>{p.next}</em></div>)}
         </div>
       )}
+      {isPro && <MyDemandsCard />}
       <div className="hub-cols">
         <section>
           <h2 className="h3">Consultas e operações</h2>

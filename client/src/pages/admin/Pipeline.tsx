@@ -27,6 +27,7 @@ export default function Pipeline() {
                   <Link href={`/admin/demanda/${r.id}`} style={{ textDecoration: "none", color: "inherit" }}><b>{r.name || r.contact}</b></Link>
                   <span className="small muted">{(r.services as string[]).map((x) => SERVICE_BY_KEY[x as keyof typeof SERVICE_BY_KEY]?.label ?? x).join(", ")} · {r.profile}</span>
                   <div className="m"><span className="num">{r.amount ? brl(Number(r.amount)) : "sem valor"}</span>{r.indicatorId && <span className="pill brass">Indicado</span>}</div>
+                  <span className="small muted">{r.assessorName ? `Atende: ${r.assessorName}` : "Sem responsável"}</span>
                   <select aria-label="Mover para" style={{ marginTop: 8, minHeight: 32, padding: "4px 8px", fontSize: 12.5 }} value={r.stage} onChange={(e) => move.mutate({ id: r.id, stage: e.target.value })}>{STAGES.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select>
                 </div>))}
             </section>);
