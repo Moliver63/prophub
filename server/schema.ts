@@ -362,6 +362,14 @@ export const passwordResets = pgTable("password_resets", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ tokenIdx: uniqueIndex("password_resets_token_idx").on(t.tokenHash), userIdx: index("password_resets_user_idx").on(t.userId) }));
 
+/** Configurações do sistema em chave e valor (ex.: "modules", o painel de manutenção). */
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 /* ===== Base do CRM de gestão (importada da planilha/HTML da Propósito) ===== */
 
 /**

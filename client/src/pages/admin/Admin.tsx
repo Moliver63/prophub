@@ -14,35 +14,39 @@ import { CambioDesk, PartnersAdmin, Ecosystem } from "./HubAdmin";
 import Crm from "./Crm";
 import Mercado from "./Mercado";
 import Inicio from "./Inicio";
+import Manutencao from "./Manutencao";
+import { useModules } from "../../lib/modules";
+import { isOpen, moduleForAdminPath } from "@shared/modules";
 
-type Item = { to: string; label: string; icon: string; master?: boolean; match?: (loc: string) => boolean };
+type Item = { to: string; label: string; icon: string; mod: string; master?: boolean; match?: (loc: string) => boolean };
 /** Mesma ordem e mesmos nomes das abas do CRM de origem. */
 const MAIN: Item[] = [
-  { to: "/admin", label: "Início", icon: "home_equity" },
-  { to: "/admin/crm/dashboard", label: "Dashboard Gestão", icon: "nav_dash", match: (l) => l === "/admin/crm" || l.startsWith("/admin/crm/dashboard") },
-  { to: "/admin/crm/clientes", label: "Base de Clientes", icon: "user" },
-  { to: "/admin/crm/pipeline", label: "Pipeline", icon: "nav_pipe" },
-  { to: "/admin/mercado", label: "Notícias Mercado", icon: "link" },
-  { to: "/admin/boletador", label: "Boletador", icon: "nav_bol" },
-  { to: "/admin/crm/cambio", label: "Câmbios Fechados", icon: "cambio" },
-  { to: "/admin/crm/outras", label: "Demais operações", icon: "briefcase" },
-  { to: "/admin/crm/mfo", label: "MFO Clientes", icon: "fidc" },
-  { to: "/admin/crm/financeiro", label: "Financeiro", icon: "credito" },
-  { to: "/admin/crm/parceiros", label: "Parceiros", icon: "nav_inst" },
-  { to: "/admin/crm/leads", label: "Leads", icon: "consorcio" },
-  { to: "/admin/crm/importar", label: "Base e revisão", icon: "nav_plug" },
-  { to: "/admin/usuarios", label: "Usuários", icon: "nav_lock", master: true },
+  { mod: "inicio", to: "/admin", label: "Início", icon: "home_equity" },
+  { mod: "crm_dashboard", to: "/admin/crm/dashboard", label: "Dashboard Gestão", icon: "nav_dash", match: (l) => l === "/admin/crm" || l.startsWith("/admin/crm/dashboard") },
+  { mod: "crm_clientes", to: "/admin/crm/clientes", label: "Base de Clientes", icon: "user" },
+  { mod: "crm_pipeline", to: "/admin/crm/pipeline", label: "Pipeline", icon: "nav_pipe" },
+  { mod: "mercado", to: "/admin/mercado", label: "Notícias Mercado", icon: "link" },
+  { mod: "boletador", to: "/admin/boletador", label: "Boletador", icon: "nav_bol" },
+  { mod: "crm_cambio", to: "/admin/crm/cambio", label: "Câmbios Fechados", icon: "cambio" },
+  { mod: "crm_outras", to: "/admin/crm/outras", label: "Demais operações", icon: "briefcase" },
+  { mod: "crm_mfo", to: "/admin/crm/mfo", label: "MFO Clientes", icon: "fidc" },
+  { mod: "crm_financeiro", to: "/admin/crm/financeiro", label: "Financeiro", icon: "credito" },
+  { mod: "crm_parceiros", to: "/admin/crm/parceiros", label: "Parceiros", icon: "nav_inst" },
+  { mod: "crm_leads", to: "/admin/crm/leads", label: "Leads", icon: "consorcio" },
+  { mod: "crm_importar", to: "/admin/crm/importar", label: "Base e revisão", icon: "nav_plug" },
+  { mod: "usuarios", to: "/admin/usuarios", label: "Usuários", icon: "nav_lock", master: true },
+  { mod: "manutencao", to: "/admin/manutencao", label: "Manutenção", icon: "nav_plug", master: true },
 ];
 /** Telas do hub financeiro, mantidas num grupo à parte. */
 const HUB: Item[] = [
-  { to: "/admin/painel", label: "Painel do hub", icon: "nav_dash" },
-  { to: "/admin/pipeline", label: "Demandas", icon: "nav_pipe", match: (l) => l === "/admin/pipeline" || l.startsWith("/admin/demanda/") },
-  { to: "/admin/fechamentos", label: "Fechamentos", icon: "nav_fech" },
-  { to: "/admin/cambio", label: "Câmbio (hub)", icon: "cambio" },
-  { to: "/admin/parceiros", label: "Instituições", icon: "nav_inst" },
-  { to: "/admin/ecossistema", label: "Ecossistema", icon: "nav_eco" },
-  { to: "/admin/indicadores", label: "Indicadores", icon: "link" },
-  { to: "/admin/integracoes", label: "Integrações", icon: "nav_plug", master: true },
+  { mod: "hub_painel", to: "/admin/painel", label: "Painel do hub", icon: "nav_dash" },
+  { mod: "hub_demandas", to: "/admin/pipeline", label: "Demandas", icon: "nav_pipe", match: (l) => l === "/admin/pipeline" || l.startsWith("/admin/demanda/") },
+  { mod: "hub_fechamentos", to: "/admin/fechamentos", label: "Fechamentos", icon: "nav_fech" },
+  { mod: "hub_cambio", to: "/admin/cambio", label: "Câmbio (hub)", icon: "cambio" },
+  { mod: "hub_instituicoes", to: "/admin/parceiros", label: "Instituições", icon: "nav_inst" },
+  { mod: "hub_ecossistema", to: "/admin/ecossistema", label: "Ecossistema", icon: "nav_eco" },
+  { mod: "hub_indicadores", to: "/admin/indicadores", label: "Indicadores", icon: "link" },
+  { mod: "integracoes", to: "/admin/integracoes", label: "Integrações", icon: "nav_plug", master: true },
 ];
 
 export default function Admin() {
@@ -54,6 +58,7 @@ export default function Admin() {
   useEffect(() => { setOpen(false); }, [loc]);
   useEffect(() => { if (!open) return; const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false); document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, [open]);
   const me = trpc.auth.me.useQuery();
+  const mods = useModules();
   const team = trpc.admin.users.useQuery(undefined, { enabled: me.data?.role === "master", refetchInterval: 60_000 });
   const waiting = (team.data ?? []).filter((u) => u.role === "cliente" && !u.approved && u.active).length;
   const utils = trpc.useUtils();
@@ -63,7 +68,10 @@ export default function Admin() {
   const isMaster = me.data.role === "master";
   const demandMatch = loc.match(/^\/admin\/demanda\/(\d+)/);
   let page;
-  if (demandMatch) page = <DemandDetail id={Number(demandMatch[1])} />;
+  const current = moduleForAdminPath(loc.split("?")[0]);
+  const closed = !!current && !isOpen(mods.settings, current.key);
+  if (closed && !isMaster) page = <div className="card"><h1 style={{ fontSize: 20 }}>Aba em manutenção</h1><p className="muted">{current!.label} está desligada no momento. Fale com o Master se precisar dela.</p><Link href="/admin" className="btn">Ir para o Início</Link></div>;
+  else if (demandMatch) page = <DemandDetail id={Number(demandMatch[1])} />;
   else if (loc === "/admin/crm" || loc.startsWith("/admin/crm/")) page = <Crm canImport={!!me.data.canImport} />;
   else switch (loc) {
     case "/admin/mercado": page = <Mercado />; break;
@@ -77,6 +85,7 @@ export default function Admin() {
     case "/admin/indicadores": page = <Indicators master={isMaster} />; break;
     case "/admin/integracoes": page = isMaster ? <Integrations /> : null; break;
     case "/admin/usuarios": page = isMaster ? <Users /> : null; break;
+    case "/admin/manutencao": page = isMaster ? <Manutencao /> : null; break;
     default: page = <Inicio waiting={waiting} />;
   }
   const on = (i: Item) => (i.match ? i.match(loc) : loc === i.to);
@@ -87,19 +96,19 @@ export default function Admin() {
         <div className="adm-brand"><Link href="/" aria-label="Propósito Partners. Ir ao site"><Logo /></Link><h1>Plataforma Propósito Partners</h1></div>
         <div className="adm-user"><span>{me.data.email} · {isMaster ? "Master" : "Analista"}</span><Link href="/conta" className="adm-btn">Minha conta</Link><button type="button" className="adm-btn" onClick={() => logout.mutate()}>Sair</button></div>
       </header>
-      <div className="adm-bar"><MarketStrip /></div>
+      {mods.show("site_ticker") && <div className="adm-bar"><MarketStrip /></div>}
       <div className="adm-layout">
         <aside className="adm-side">
           <button type="button" className="adm-menu" aria-expanded={open} aria-controls="painel-nav" onClick={() => setOpen(!open)}>Menu de abas</button>
           <nav id="painel-nav" className={open ? "open" : ""} aria-label="Seções">
-            {MAIN.filter((i) => !i.master || isMaster).map(btn)}
-            <details className="nb-hub" open={hubOpen} onToggle={(e) => setHubOpen(e.currentTarget.open)}>
+            {MAIN.filter((i) => (!i.master || isMaster) && mods.show(i.mod)).map(btn)}
+            {HUB.some((i) => (!i.master || isMaster) && mods.show(i.mod)) && <details className="nb-hub" open={hubOpen} onToggle={(e) => setHubOpen(e.currentTarget.open)}>
               <summary>Hub financeiro</summary>
-              <div className="nb-hub-list">{HUB.filter((i) => !i.master || isMaster).map(btn)}</div>
-            </details>
+              <div className="nb-hub-list">{HUB.filter((i) => (!i.master || isMaster) && mods.show(i.mod)).map(btn)}</div>
+            </details>}
           </nav>
         </aside>
-        <div className="main" id="conteudo">{page}</div>
+        <div className="main" id="conteudo">{closed && isMaster && <p className="banner warn" role="status" style={{ marginTop: 0 }}>Esta aba está desligada para a equipe. Você vê porque é Master. <Link href="/admin/manutencao">Religar em Manutenção</Link></p>}{page}</div>
       </div>
     </div>
   );

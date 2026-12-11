@@ -20,6 +20,8 @@ import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
 import { commissionFor } from "../../shared/commission";
 import { crmRouter } from "./crm/router";
 import { canImportCrm } from "../../shared/staff";
+import { getModuleSettings, saveModuleSettings, moduleUsage } from "./modules";
+import { MODULE_STATES, MAINTENANCE_MESSAGE_MAX, canSetState, moduleByKey } from "../../shared/modules";
 import { RESET_MINUTES_SELF, RESET_HOURS_ADMIN, RESET_REASON, RESET_REQUEST_MESSAGE, resetState, maskEmail, canAdminChangeEmail } from "../../shared/passwordreset";
 
 const serviceKeys = SERVICES.map((s) => s.key) as [ServiceKey, ...ServiceKey[]];
@@ -225,6 +227,8 @@ const authRouter = router({
 });
 
 const publicRouter = router({
+  /** Estado das abas para montar menus e telas (o que está oculto ou desligado). */
+  modules: publicProcedure.query(() => getModuleSettings()),
   quotes: publicProcedure.query(() => getQuotes()),
   ticker: publicProcedure.query(() => getTicker()),
   ptaxPanel: publicProcedure.input(z.object({ symbol: z.enum(SYMBOLS), days: z.number().int().min(2).max(400) })).query(({ input }) => getPanel(input.symbol, input.days)),
@@ -454,6 +458,22 @@ const adminRouter = router({
     const mail = await sendMail(t.email, "Criar uma nova senha no Propósito Hub", resetMail(t.name, link, `${RESET_HOURS_ADMIN} horas`, true)).catch(() => null) as any;
     await audit(ctx.user.email, "admin.password.reset", "user", t.id, { email: t.email });
     return { link, email: t.email, emailed: !!mail && mail.ok === true && !mail.dev, hours: RESET_HOURS_ADMIN };
+  }),
+  /** Painel de manutenção: estado de cada aba e quanto ela tem de uso. */
+  modules: masterProcedure.query(async () => ({ settings: await getModuleSettings(), usage: await moduleUsage() })),
+  setModule: masterProcedure.input(z.object({ key: z.string().max(40), state: z.enum(MODULE_STATES) })).mutation(async ({ input, ctx }) => {
+    const why = canSetState(input.key, input.state); if (why) throw new TRPCError({ code: "BAD_REQUEST", message: why });
+    const cur = await getModuleSettings();
+    const from = cur.states[input.key] ?? "ligado";
+    const settings = await saveModuleSettings({ ...cur, states: { ...cur.states, [input.key]: input.state } }, ctx.user.email);
+    await audit(ctx.user.email, "admin.module.set", "module", input.key, { aba: moduleByKey(input.key)?.label, de: from, para: input.state });
+    return settings;
+  }),
+  setMaintenance: masterProcedure.input(z.object({ on: z.boolean(), message: z.string().trim().max(MAINTENANCE_MESSAGE_MAX).default("") })).mutation(async ({ input, ctx }) => {
+    const cur = await getModuleSettings();
+    const settings = await saveModuleSettings({ ...cur, maintenance: { on: input.on, message: input.message } }, ctx.user.email);
+    await audit(ctx.user.email, input.on ? "admin.maintenance.on" : "admin.maintenance.off", "module", "site", input.message ? { mensagem: input.message } : undefined);
+    return settings;
   }),
   /** O Master libera ou retira a importação da Base CRM para um analista. */
   setCanImport: masterProcedure.input(z.object({ id: z.number(), allow: z.boolean() })).mutation(async ({ input, ctx }) => {

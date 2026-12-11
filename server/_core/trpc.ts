@@ -3,6 +3,8 @@ import type { CreateExpressContextOptions } from "@trpc/server/adapters/express"
 import { userFromRequest } from "./auth";
 import { db } from "../db";
 import { auditLog } from "../schema";
+import { getModuleSettings } from "./modules";
+import { blockedModule, blockedMessage } from "../../shared/modules";
 
 export async function createContext({ req, res }: CreateExpressContextOptions) {
   return { req, res, user: await userFromRequest(req) };
@@ -11,9 +13,17 @@ type Ctx = Awaited<ReturnType<typeof createContext>>;
 const t = initTRPC.context<Ctx>().create();
 
 export const router = t.router;
-export const publicProcedure = t.procedure;
+/** Painel de manutenção: recusa as ações públicas de uma aba desligada (ou todas, no modo manutenção). A equipe passa. */
+const moduleGate = t.middleware(async ({ ctx, path, next }) => {
+  const s = await getModuleSettings();
+  const m = blockedModule(s, path, ctx.user?.role);
+  if (m) throw new TRPCError({ code: "SERVICE_UNAVAILABLE", message: blockedMessage(s, m) });
+  return next();
+});
+const base = t.procedure.use(moduleGate);
+export const publicProcedure = base;
 /** Logado, qualquer situação (inclui cliente ainda sem aprovação). Use só para conta e senha. */
-export const authedAny = t.procedure.use(({ ctx, next }) => {
+export const authedAny = base.use(({ ctx, next }) => {
   if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED", message: "Entre para continuar." });
   return next({ ctx: { ...ctx, user: ctx.user } });
 });

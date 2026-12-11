@@ -83,3 +83,9 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Master troca o e-mail de login de qualquer pessoa da equipe ou indicador, inclusive o próprio (`admin.changeUserEmail`, pede a senha dele).
 - Recuperação de senha: Esqueci minha senha (60 min) e link gerado pelo Master (24 h), uso único, tabela `password_resets` (migração 0009). Regras em `shared/passwordreset.ts` com testes. Detalhes em EQUIPE_E_ACESSOS.md.
 - Pendente: `RESEND_API_KEY` no Render; registrar `https://propositohub.com.br/api/auth/google/callback` no Google Cloud e então trocar `APP_URL` e `GOOGLE_CALLBACK_URL`; banco gratuito do Render vence em 08/01/2027.
+
+## Sessão 12 (11/12/2026): painel de manutenção e compatibilização das abas
+- Tela Manutenção (só Master): cada aba do site e do painel fica ligada, oculta ou desligada, mais um modo manutenção do site inteiro com aviso. Detalhes em MANUTENCAO.md.
+- Compatibilização: pares Base CRM × hub mostrados lado a lado com uso real e sugestão de ocultar a aba vazia. Rodapé: link duplicado da área do parceiro unido ao da área do cliente.
+- Decisão: nada foi desligado por padrão, porque os logs de acesso do Render estavam indisponíveis e o banco de produção não é acessível daqui. O Master decide com os números da tela.
+- Migração 0010 (`app_settings`).

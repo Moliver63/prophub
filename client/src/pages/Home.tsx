@@ -2,10 +2,14 @@ import { Link } from "wouter";
 import { SERVICES } from "@shared/catalog";
 import { OFFER_KIND_LABEL, OFFER_KIND_HELP } from "@shared/products";
 import { Icon } from "../components/icons";
+import { useModules } from "../lib/modules";
 
 const KINDS = ["simulacao", "proposta", "contratada"] as const;
 
 export default function Home() {
+  const m = useModules();
+  const dem = m.show("site_demanda"), acp = m.show("site_acompanhar");
+  const ctas = (lg: string) => (dem || acp) && <div className="ctas">{dem && <Link href="/demanda" className={`btn primary ${lg}`}>Abrir minha demanda</Link>}{acp && <Link href="/acompanhar" className={`btn ghost-light ${lg}`}>Acompanhar demanda</Link>}</div>;
   return (
     <>
       <section className="hero">
@@ -14,10 +18,7 @@ export default function Home() {
             <span className="eyebrow on-dark">Propósito Hub Financeiro</span>
             <h1 className="display">Conectamos você às soluções financeiras <em>certas</em>.</h1>
             <p className="lead">Crédito, câmbio, consórcios, seguros e operações estruturadas em uma única plataforma. Solicite sua operação, envie os documentos e acompanhe cada etapa.</p>
-            <div className="ctas">
-              <Link href="/demanda" className="btn primary lg">Abrir minha demanda</Link>
-              <Link href="/acompanhar" className="btn ghost-light lg">Acompanhar demanda</Link>
-            </div>
+            {ctas("lg")}
           </div>
           <aside className="hero-card" aria-label="Como tratamos cada valor">
             <h2>Cada número com seu rótulo</h2>
@@ -26,7 +27,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section id="solucoes" className="section wrap">
+      {m.show("site_solucoes") && <section id="solucoes" className="section wrap">
         <div className="section-head">
           <span className="eyebrow">Soluções financeiras</span>
           <h2>Oito frentes, um único cadastro.</h2>
@@ -44,9 +45,9 @@ export default function Home() {
             </li>
           ))}
         </ul>
-      </section>
+      </section>}
 
-      <section id="parceiros" className="section wrap">
+      {m.show("site_parceiros") && <section id="parceiros" className="section wrap">
         <div className="section-head">
           <span className="eyebrow">Quem usa a plataforma</span>
           <h2>Cada perfil entra pelo seu caminho.</h2>
@@ -57,7 +58,7 @@ export default function Home() {
             <span className="aud-icon"><Icon name="user" /></span>
             <h3>Cliente</h3>
             <p>Pessoa física ou empresa que quer contratar uma operação. Abre a demanda, envia documentos e acompanha tudo em um só lugar.</p>
-            <div className="aud-actions"><Link href="/demanda" className="btn primary">Abrir demanda</Link><Link href="/entrar" className="btn">Entrar</Link></div>
+            <div className="aud-actions">{dem && <Link href="/demanda" className="btn primary">Abrir demanda</Link>}<Link href="/entrar" className="btn">Entrar</Link></div>
           </article>
           <article className="aud">
             <span className="aud-icon"><Icon name="briefcase" /></span>
@@ -70,10 +71,10 @@ export default function Home() {
             <span className="aud-icon"><Icon name="link" /></span>
             <h3>Indicador</h3>
             <p>Indica potenciais clientes por um link próprio, acompanha as indicações e consulta o extrato de comissão. Não opera a demanda do cliente.</p>
-            <div className="aud-actions"><Link href="/indicador" className="btn">Conhecer o programa</Link></div>
+            {m.show("site_indicador") && <div className="aud-actions"><Link href="/indicador" className="btn">Conhecer o programa</Link></div>}
           </article>
         </div>
-      </section>
+      </section>}
 
       <section className="section wrap">
         <div className="section-head">
@@ -90,7 +91,7 @@ export default function Home() {
       <section className="section wrap">
         <div className="cta-band">
           <div><h2>Pronto para começar?</h2><p>A abertura leva poucos minutos. Você só envia o que já tem em mãos e completa o resto depois.</p></div>
-          <div className="ctas"><Link href="/demanda" className="btn primary lg">Abrir minha demanda</Link><Link href="/acompanhar" className="btn ghost-light lg">Acompanhar demanda</Link></div>
+          {ctas("lg")}
         </div>
       </section>
     </>

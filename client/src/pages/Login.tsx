@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
+import { useModules } from "../lib/modules";
 import { trpc, errMsg } from "../lib/trpc";
 import { Field, Logo, Button, GoogleG } from "../components/ui";
 import { GOOGLE_ERRORS } from "@shared/oauth";
@@ -15,6 +16,8 @@ export default function Login() {
   const inviteG = trpc.auth.acceptInviteGoogle.useMutation();
   const g = trpc.auth.google.useQuery();
   const [mode, setMode] = useState<"in" | "up">("in");
+  const mods = useModules();
+  const canSignup = mods.show("site_cadastro") && !mods.settings.maintenance.on;
   const [f, setF] = useState({ name: "", email: "", password: "", phone: "" });
   const [err, setErr] = useState("");
   const [gphone, setGphone] = useState("");
@@ -109,8 +112,8 @@ export default function Login() {
             <Button className="primary block" style={{ marginTop: 20 }} loading={busy}>{mode === "in" ? "Entrar" : "Criar conta"}</Button>
             <p className="small muted legal-note">Ao continuar, você concorda com os <Link href="/termos-de-uso">Termos de Uso</Link> e com a <Link href="/politica-de-privacidade">Política de Privacidade</Link>.</p>
             {mode === "in" && <p className="small" style={{ textAlign: "center", margin: "16px 0 0" }}><Link href="/esqueci-senha">Esqueci minha senha</Link></p>}
-            <p className="small" style={{ textAlign: "center", margin: mode === "in" ? "4px 0 0" : "16px 0 0" }}><button type="button" className="linkbtn" onClick={() => { setMode(mode === "in" ? "up" : "in"); setErr(""); }}>{mode === "in" ? "Ainda não tenho conta" : "Já tenho conta"}</button></p>
-            <p className="small" style={{ textAlign: "center", margin: "4px 0 0" }}><Link href="/acompanhar">Acompanhar demanda com protocolo e e-mail</Link></p>
+            {(canSignup || mode === "up") && <p className="small" style={{ textAlign: "center", margin: mode === "in" ? "4px 0 0" : "16px 0 0" }}><button type="button" className="linkbtn" onClick={() => { setMode(mode === "in" ? "up" : "in"); setErr(""); }}>{mode === "in" ? "Ainda não tenho conta" : "Já tenho conta"}</button></p>}
+            {mods.show("site_acompanhar") && !mods.settings.maintenance.on && <p className="small" style={{ textAlign: "center", margin: "4px 0 0" }}><Link href="/acompanhar">Acompanhar demanda com protocolo e e-mail</Link></p>}
           </form>
         )}
       </div>

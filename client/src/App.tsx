@@ -10,6 +10,7 @@ import Portal from "./pages/Portal";
 import Account from "./pages/Account";
 import Invite from "./pages/Invite";
 import ResetPassword, { ForgotPassword } from "./pages/ResetPassword";
+import { ModuleGate } from "./lib/modules";
 import PtaxPanel from "./components/PtaxPanel";
 import CookieNotice, { readChoice, type CookieChoice } from "./components/CookieNotice";
 import Legal from "./pages/Legal";
@@ -62,18 +63,18 @@ export default function App() {
           <PublicLayout>
             <Switch>
               <Route path="/" component={Home} />
-              <Route path="/demanda" component={DemandWizard} />
-              <Route path="/acompanhar" component={Track} />
-              <Route path="/indicador" component={IndicatorLanding} />
+              <Route path="/demanda">{() => <ModuleGate mod="site_demanda"><DemandWizard /></ModuleGate>}</Route>
+              <Route path="/acompanhar">{() => <ModuleGate mod="site_acompanhar"><Track /></ModuleGate>}</Route>
+              <Route path="/indicador">{() => <ModuleGate mod="site_indicador"><IndicatorLanding /></ModuleGate>}</Route>
               <Route path="/portal" component={Portal} />
               <Route path="/conta" component={Account} />
               <Route path="/termos-de-uso">{() => <Legal slug="termos" />}</Route>
               <Route path="/politica-de-privacidade">{() => <Legal slug="privacidade" />}</Route>
               <Route path="/politica-de-uso">{() => <Legal slug="uso" />}</Route>
-              <Route path="/hub">{() => <HubGate><HubHome /></HubGate>}</Route>
-              <Route path="/hub/cambio/nova">{() => <HubGate><FxNew /></HubGate>}</Route>
-              <Route path="/hub/alertas">{() => <HubGate><Alerts /></HubGate>}</Route>
-              <Route path="/hub/consulta/:id">{(p) => <HubGate><Inquiry id={Number(p.id)} /></HubGate>}</Route>
+              <Route path="/hub">{() => <ModuleGate mod="site_hub_cliente"><HubGate><HubHome /></HubGate></ModuleGate>}</Route>
+              <Route path="/hub/cambio/nova">{() => <ModuleGate mod="site_hub_cliente"><HubGate><FxNew /></HubGate></ModuleGate>}</Route>
+              <Route path="/hub/alertas">{() => <ModuleGate mod="site_hub_cliente"><HubGate><Alerts /></HubGate></ModuleGate>}</Route>
+              <Route path="/hub/consulta/:id">{(p) => <ModuleGate mod="site_hub_cliente"><HubGate><Inquiry id={Number(p.id)} /></HubGate></ModuleGate>}</Route>
               <Route><div className="narrow page-head"><h1 className="page-title">Página não encontrada</h1></div></Route>
             </Switch>
           </PublicLayout>

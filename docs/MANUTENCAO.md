@@ -1,0 +1,28 @@
+# Painel de manutenção (liga e desliga das abas)
+
+Tela **Manutenção** no painel (`/admin/manutencao`), só para o Master. Catálogo das abas em `shared/modules.ts` (regras puras, testes em `shared/modules.test.ts`). Aba nova = um item a mais no catálogo.
+
+## Estados
+- **Ligada**: aparece no menu e funciona. É o padrão (sem configuração, tudo ligado).
+- **Oculta**: some dos menus, botões e links. O endereço direto continua abrindo. Bom para compatibilizar abas repetidas sem bloquear ninguém.
+- **Desligada**: some e o endereço mostra "em manutenção".
+  - Site público: o servidor também recusa a ação (503) para quem não é da equipe. Master e analista continuam usando, para testar.
+  - Painel: some para o analista; o Master ainda abre pelo endereço, com uma faixa avisando.
+- Travadas (sempre ligadas): Início, Usuários e Manutenção.
+
+Nenhum estado apaga dados.
+
+## Site inteiro em manutenção
+Chave única com aviso editável. O público vê só o aviso. Ficam no ar: login, páginas legais e o painel. Todas as ações públicas do catálogo (abrir demanda, acompanhar, cadastro de indicador, hub do cliente, criar conta) são recusadas no servidor. A equipe logada navega normalmente, com uma faixa avisando.
+
+## Compatibilização
+O painel tem duas origens: Base CRM (planilha importada) e hub financeiro (site). Pares parecidos: Dashboard Gestão × Painel do hub, Pipeline × Demandas, Câmbios Fechados × Câmbio (hub), Parceiros × Instituições, Leads × Indicadores. A tela mostra os pares lado a lado com quantos registros cada um tem e a data do último. Quando uma aba está vazia e a parecida tem uso, aparece a sugestão de ocultar (nunca de desligar).
+
+No rodapé, "Área do cliente" e "Área do parceiro" levavam ao mesmo lugar e viraram um link só.
+
+## Técnica
+- Tabela `app_settings` (chave `modules`, migração 0010, aditiva). Cache de 30 s no servidor; com várias instâncias a mudança leva até 30 s para valer em todas.
+- Bloqueio no servidor: middleware em `server/_core/trpc.ts` (`moduleGate`), aplicado a todos os procedimentos; decide por `blockedModule`.
+- Navegador: `client/src/lib/modules.tsx` (`useModules`, `ModuleGate`, `MaintenanceNotice`).
+- Auditoria: `admin.module.set` (de, para), `admin.maintenance.on` e `admin.maintenance.off`.
+- Abas do painel desligadas não têm bloqueio no servidor (a Base CRM usa uma consulta comum a várias abas). O acesso ao painel já é só da equipe.
