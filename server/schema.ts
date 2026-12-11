@@ -18,6 +18,8 @@ export const users = pgTable("users", {
   approvedAt: timestamp("approved_at"),
   /** Analista só importa dados na Base CRM se o Master liberar. Master sempre pode. */
   canImport: boolean("can_import").notNull().default(false),
+  /** Senha provisória definida pelo Master: a pessoa precisa trocar no primeiro acesso antes de usar o sistema. */
+  mustChangePassword: boolean("must_change_password").notNull().default(false),
   /** Recusa do cadastro: quando e o motivo (opcional). Conta recusada fica inativa; o Master pode reconsiderar. */
   rejectedAt: timestamp("rejected_at"),
   rejectReason: text("reject_reason"),
@@ -513,3 +515,15 @@ export const crmImports = pgTable("crm_imports", {
   counts: jsonb("counts").$type<Record<string, number>>().notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+/** Histórico de e-mails enviados pelo sistema. Guarda destinatário, assunto e resultado, nunca o corpo (links de senha ficam fora). */
+export const mailLog = pgTable("mail_log", {
+  id: serial("id").primaryKey(),
+  toEmail: text("to_email").notNull(),
+  subject: text("subject").notNull(),
+  /** enviado | falhou | simulado (sem chave do Resend) */
+  status: text("status").notNull(),
+  providerId: text("provider_id"),
+  error: text("error"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ createdIdx: index("mail_log_created_idx").on(t.createdAt), statusIdx: index("mail_log_status_idx").on(t.status) }));

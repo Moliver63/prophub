@@ -97,7 +97,7 @@ export function Users() {
   const [resetMade, setResetMade] = useState<{ link: string; emailed: boolean; email: string; hours: number } | null>(null);
   const [f, setF] = useState({ email: "", role: "analista" as StaffRole });
   const [made, setMade] = useState<{ link: string; emailed: boolean; email: string } | null>(null);
-  const [direct, setDirect] = useState({ name: "", email: "", password: "", role: "analista" as StaffRole });
+  const [direct, setDirect] = useState({ name: "", email: "", password: "", role: "analista" as StaffRole, mustChange: true });
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const copy = async (t: string) => { try { await navigator.clipboard.writeText(t); setMsg("Link copiado."); } catch { setMsg("Copie o link manualmente."); } };
@@ -165,11 +165,12 @@ export function Users() {
 
     <details className="card" style={{ marginTop: 16 }}><summary style={{ cursor: "pointer", fontWeight: 600 }}>Criar conta com senha definida por você</summary>
       <p className="muted small">Use só quando a pessoa não puder aceitar o convite por link. Combine a senha por um canal seguro e peça para ela trocar.</p>
-      <form onSubmit={async (e) => { e.preventDefault(); await act(async () => { await create.mutateAsync(direct); setDirect({ name: "", email: "", password: "", role: "analista" }); setMsg("Conta criada."); })(); }}><div className="grid4">
+      <form onSubmit={async (e) => { e.preventDefault(); await act(async () => { await create.mutateAsync(direct); setDirect({ name: "", email: "", password: "", role: "analista", mustChange: true }); setMsg("Conta criada."); })(); }}><div className="grid4">
         <Field label="Nome"><input value={direct.name} onChange={(e) => setDirect({ ...direct, name: e.target.value })} required /></Field>
         <Field label="E-mail"><input type="email" value={direct.email} onChange={(e) => setDirect({ ...direct, email: e.target.value })} required /></Field>
         <Field label="Senha (10+ caracteres)"><input type="password" value={direct.password} onChange={(e) => setDirect({ ...direct, password: e.target.value })} required minLength={10} autoComplete="new-password" /></Field>
         <Field label="Perfil"><select value={direct.role} onChange={(e) => setDirect({ ...direct, role: e.target.value as StaffRole })}>{STAFF_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></Field></div>
+        <label className="small" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}><input type="checkbox" checked={direct.mustChange} onChange={(e) => setDirect({ ...direct, mustChange: e.target.checked })} />Pedir troca de senha no primeiro acesso (recomendado)</label>
         <div style={{ marginTop: 14 }}><Button className="primary" loading={create.isPending}>Criar conta</Button></div></form></details>
 
     {others.length > 0 && <><h3 style={{ margin: "24px 0 8px" }}>Clientes e indicadores</h3><div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th /></tr></thead><tbody>

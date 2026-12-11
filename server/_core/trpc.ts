@@ -33,6 +33,7 @@ export const authedAny = base.use(({ ctx, next }) => {
 });
 /** Logado e liberado: cliente com cadastro próprio precisa do ok do Master. */
 export const authed = authedAny.use(({ ctx, next }) => {
+  if (ctx.user.mustChangePassword) throw new TRPCError({ code: "FORBIDDEN", message: "Troque a senha provisória em Minha conta para continuar." });
   if (ctx.user.role === "cliente" && !ctx.user.approved) throw new TRPCError({ code: "FORBIDDEN", message: "Seu cadastro está aguardando aprovação da equipe." });
   return next();
 });

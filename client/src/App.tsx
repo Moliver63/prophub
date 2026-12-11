@@ -34,6 +34,15 @@ function HubGate({ children }: { children: React.ReactNode }) {
   return waiting ? null : <>{children}</>;
 }
 
+/** Senha provisória definida pelo Master: leva a pessoa para Minha conta até ela trocar. */
+function PwGate() {
+  const me = trpc.auth.me.useQuery();
+  const [loc, go] = useLocation();
+  const must = !!me.data?.mustChangePassword;
+  useEffect(() => { if (must && loc !== "/conta") go("/conta"); }, [must, loc, go]);
+  return null;
+}
+
 function ScrollTop() { const [l] = useLocation(); useEffect(() => { if (!location.hash) window.scrollTo(0, 0); }, [l]); return null; }
 
 /** Google Analytics só carrega depois do consentimento da pessoa (LGPD e guia de cookies da ANPD). */
@@ -55,7 +64,7 @@ function Analytics() {
 export default function App() {
   return (
     <>
-      <ScrollTop /><Analytics /><PtaxPanel />
+      <ScrollTop /><PwGate /><Analytics /><PtaxPanel />
       <Suspense fallback={<Loading />}>
       <Switch>
         <Route path="/entrar" component={Login} />

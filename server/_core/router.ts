@@ -1,10 +1,10 @@
 import crypto from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { and, desc, eq, sql, ilike, or } from "drizzle-orm";
+import { and, desc, eq, gte, sql, ilike, or } from "drizzle-orm";
 import { db, dbDriver } from "../db";
 import { env } from "../env";
-import { users, authIdentities, staffInvites, passwordResets, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog } from "../schema";
+import { users, authIdentities, staffInvites, passwordResets, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog, mailLog } from "../schema";
 import { router, publicProcedure, authed, authedAny, staffProcedure, masterProcedure, audit } from "./trpc";
 import { hashPassword, verifyPassword, signSession, setSession, COOKIE } from "./auth";
 import { normalizeUsername, usernameError } from "../../shared/username";
@@ -52,7 +52,7 @@ async function findResetToken(token: string) {
 }
 
 const authRouter = router({
-  me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, username: ctx.user.username, role: ctx.user.role, approved: ctx.user.approved, canImport: canImportCrm(ctx.user) } : null),
+  me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, username: ctx.user.username, role: ctx.user.role, approved: ctx.user.approved, mustChangePassword: ctx.user.mustChangePassword, canImport: canImportCrm(ctx.user) } : null),
   /** Entra com e-mail ou nome de usuário. A mesma mensagem para qualquer erro, para não revelar quais contas existem. */
   login: publicProcedure.input(z.object({ identifier: str(160).optional(), email: str(160).optional(), password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
     const id = (input.identifier ?? input.email ?? "").trim().toLowerCase();
@@ -102,7 +102,7 @@ const authRouter = router({
     if (!u || !u.active) throw new TRPCError({ code: "FORBIDDEN", message: u ? inactiveLoginMessage(u) : "Conta não encontrada." });
     const done = await db.update(passwordResets).set({ usedAt: new Date() }).where(and(eq(passwordResets.id, r.id), sql`${passwordResets.usedAt} is null`)).returning({ id: passwordResets.id });
     if (!done.length) throw new TRPCError({ code: "BAD_REQUEST", message: RESET_REASON.usado });
-    await db.update(users).set({ passwordHash: hashPassword(input.password), passwordSet: true }).where(eq(users.id, u.id));
+    await db.update(users).set({ passwordHash: hashPassword(input.password), passwordSet: true, mustChangePassword: false }).where(eq(users.id, u.id));
     await db.delete(passwordResets).where(and(eq(passwordResets.userId, u.id), sql`${passwordResets.usedAt} is null`));
     resetTries(`reset:${u.email}`); if (u.username) resetTries(`reset:${u.username}`);
     await audit(u.email, "password.reset", "user", u.id, r.requestedBy ? { via: "link da equipe" } : { via: "esqueci minha senha" });
@@ -218,7 +218,8 @@ const authRouter = router({
     if (!ctx.user.passwordSet) throw new TRPCError({ code: "BAD_REQUEST", message: "Use Criar senha." });
     if (tooManyTries(`pw:${ctx.user.id}`)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Muitas tentativas. Aguarde alguns minutos." });
     if (!verifyPassword(input.current, ctx.user.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Senha atual incorreta." });
-    await db.update(users).set({ passwordHash: hashPassword(input.password) }).where(eq(users.id, ctx.user.id));
+    if (input.password === input.current) throw new TRPCError({ code: "BAD_REQUEST", message: "A nova senha precisa ser diferente da atual." });
+    await db.update(users).set({ passwordHash: hashPassword(input.password), mustChangePassword: false }).where(eq(users.id, ctx.user.id));
     resetTries(`pw:${ctx.user.id}`);
     await audit(ctx.user.email, "password.change", "user", ctx.user.id);
     return { ok: true };
@@ -435,12 +436,19 @@ const adminRouter = router({
     return { ok: true };
   }),
   users: masterProcedure.query(async () => db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, approved: users.approved, canImport: users.canImport, rejectedAt: users.rejectedAt, rejectReason: users.rejectReason, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt)).limit(300)),
-  createStaff: masterProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(10).max(200), role: z.enum(["analista", "master", "assessor"]) })).mutation(async ({ input, ctx }) => {
+  createStaff: masterProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(10).max(200), role: z.enum(["analista", "master", "assessor"]), mustChange: z.boolean().default(true) })).mutation(async ({ input, ctx }) => {
     const [dupe] = await db.select({ id: users.id }).from(users).where(eq(users.email, input.email.toLowerCase())).limit(1);
     if (dupe) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Em Equipe e acessos, mude o perfil dela." });
-    await db.insert(users).values({ name: input.name, email: input.email.toLowerCase(), role: input.role, passwordHash: hashPassword(input.password) });
-    await audit(ctx.user.email, "user.create", "user", input.email);
+    await db.insert(users).values({ name: input.name, email: input.email.toLowerCase(), role: input.role, passwordHash: hashPassword(input.password), mustChangePassword: input.mustChange });
+    await audit(ctx.user.email, "user.create", "user", input.email, { role: input.role, mustChange: input.mustChange });
     return { ok: true };
+  }),
+  mailLog: masterProcedure.input(z.object({ status: z.enum(["enviado", "falhou", "simulado"]).optional(), q: z.string().max(120).optional(), limit: z.number().int().min(1).max(200).default(100) })).query(async ({ input }) => {
+    const conds = [input.status ? eq(mailLog.status, input.status) : undefined, input.q?.trim() ? or(ilike(mailLog.toEmail, `%${input.q.trim()}%`), ilike(mailLog.subject, `%${input.q.trim()}%`)) : undefined].filter(Boolean) as any[];
+    const rows = await db.select().from(mailLog).where(conds.length ? and(...conds) : undefined).orderBy(desc(mailLog.id)).limit(input.limit);
+    const since = new Date(Date.now() - 7 * 864e5);
+    const tally = await db.select({ status: mailLog.status, n: sql<number>`count(*)::int` }).from(mailLog).where(gte(mailLog.createdAt, since)).groupBy(mailLog.status);
+    return { rows, last7: Object.fromEntries(tally.map((t) => [t.status, t.n])) as Record<string, number>, provider: !!env.resendKey, from: env.mailFrom };
   }),
   setUserActive: masterProcedure.input(z.object({ id: z.number(), active: z.boolean() })).mutation(async ({ input, ctx }) => {
     if (input.id === ctx.user.id) throw new TRPCError({ code: "BAD_REQUEST", message: "Você não pode desativar a si mesmo." });

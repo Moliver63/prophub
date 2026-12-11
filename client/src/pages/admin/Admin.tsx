@@ -8,6 +8,7 @@ import Dashboard from "./Dashboard";
 import Pipeline from "./Pipeline";
 import DemandDetail from "./DemandDetail";
 import { Closings, Indicators, Users } from "./Tables";
+import MailLog from "./MailLog";
 import Boletador from "./Boletador";
 import Integrations from "./Integrations";
 import { CambioDesk, PartnersAdmin, Ecosystem } from "./HubAdmin";
@@ -48,6 +49,7 @@ const HUB: Item[] = [
   { mod: "hub_aliquotas", to: "/admin/aliquotas", label: "Alíquotas e comissões", icon: "nav_fech" },
   { mod: "hub_ecossistema", to: "/admin/ecossistema", label: "Ecossistema", icon: "nav_eco" },
   { mod: "hub_indicadores", to: "/admin/indicadores", label: "Indicadores", icon: "link" },
+  { mod: "emails", to: "/admin/emails", label: "Caixa de e-mails", icon: "nav_eco", master: true },
   { mod: "integracoes", to: "/admin/integracoes", label: "Integrações", icon: "nav_plug", master: true },
 ];
 
@@ -91,6 +93,7 @@ export default function Admin() {
     case "/admin/boletador": page = <Boletador />; break;
     case "/admin/indicadores": page = <Indicators master={isMaster} />; break;
     case "/admin/integracoes": page = isMaster ? <Integrations /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
+    case "/admin/emails": page = isMaster ? <MailLog /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     case "/admin/usuarios": page = isMaster ? <Users /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     case "/admin/manutencao": page = isMaster ? <Manutencao /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     default: page = <Inicio waiting={waiting} fxWaiting={fxWaiting} />;

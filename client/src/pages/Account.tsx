@@ -40,12 +40,13 @@ export default function Account() {
   const isStaff = ["master", "analista", "assessor"].includes(me.data.role);
   const doEmail = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { const r = await chEmail.mutateAsync(em); setEm({ email: "", password: "" }); setOk(`E-mail de login alterado para ${r.email}.`); await utils.auth.me.invalidate(); } catch (x) { setErr(errMsg(x)); } };
   const doUser = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { const r = await setUser.mutateAsync({ username: un }); setUn(""); setOk(`Usuário definido: ${r.username}. Agora você entra com ele ou com o e-mail.`); await utils.auth.me.invalidate(); } catch (x) { setErr(errMsg(x)); } };
-  const doChPw = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { await chPw.mutateAsync(cp); setCp({ current: "", password: "" }); setOk("Senha alterada."); } catch (x) { setErr(errMsg(x)); } };
+  const doChPw = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { await chPw.mutateAsync(cp); setCp({ current: "", password: "" }); setOk("Senha alterada."); await utils.auth.me.invalidate(); } catch (x) { setErr(errMsg(x)); } };
 
   return (
     <div className="narrow page-head">
       <span className="eyebrow">Minha conta</span>
       <h1 className="page-title" style={{ margin: "10px 0 24px" }}>{me.data.name}</h1>
+      {me.data.mustChangePassword && <div className="card" role="alert" style={{ marginBottom: 16 }}><b>Troque a senha provisória.</b> Sua conta foi criada com uma senha definida pela equipe. Escolha uma nova em Alterar senha, abaixo, para liberar o acesso.</div>}
       <div className="card">
         <h3>Acesso</h3>
         <p style={{ margin: 0 }}><b>{me.data.email}</b>{me.data.username && <span className="muted"> · usuário {me.data.username}</span>}</p>

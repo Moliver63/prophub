@@ -2,11 +2,15 @@ import crypto from "node:crypto";
 import { and, eq, lte } from "drizzle-orm";
 import { env } from "../../env";
 import { db } from "../../db";
-import { webhooks, outbox } from "../../schema";
+import { webhooks, outbox, mailLog } from "../../schema";
 
 /** E-mail transacional via Resend. Sem chave, só registra no log (modo desenvolvimento). */
+async function logMail(toEmail: string, subject: string, status: "enviado" | "falhou" | "simulado", providerId?: string | null, error?: string | null) {
+  try { await db.insert(mailLog).values({ toEmail: toEmail.slice(0, 200), subject: subject.slice(0, 300), status, providerId: providerId ?? null, error: error ? error.slice(0, 300) : null }); } catch { /* o histórico nunca derruba o envio */ }
+}
+
 export async function sendMail(to: string, subject: string, html: string) {
-  if (!env.resendKey) { console.log(`[mail:dev] para=${to} assunto=${subject}`); return { ok: true, dev: true }; }
+  if (!env.resendKey) { console.log(`[mail:dev] para=${to} assunto=${subject}`); await logMail(to, subject, "simulado"); return { ok: true, dev: true }; }
   try {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -14,8 +18,10 @@ export async function sendMail(to: string, subject: string, html: string) {
       body: JSON.stringify({ from: env.mailFrom, to, subject, html }),
       signal: AbortSignal.timeout(10000),
     });
+    const j: any = await r.json().catch(() => ({}));
+    await logMail(to, subject, r.ok ? "enviado" : "falhou", j?.id, r.ok ? null : j?.message ?? `HTTP ${r.status}`);
     return { ok: r.ok };
-  } catch { return { ok: false }; }
+  } catch (e) { await logMail(to, subject, "falhou", null, e instanceof Error ? e.message : "erro de rede"); return { ok: false }; }
 }
 
 /** Aviso interno por WhatsApp Cloud API (opcional). */
