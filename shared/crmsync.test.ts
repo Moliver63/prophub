@@ -35,6 +35,10 @@ test("consulta de câmbio acompanha a operação e só vira câmbio fechado quan
   const i = { id: 3, protocol: "FX-1", createdAt: "2026-12-02", params: { direction: "saida", currency: "USD", amountForeign: 2000 }, clientName: "Beto" };
   assert.equal(inquiryToPipe(i).workflowStage, "Pré-cadastro");
   assert.equal(inquiryToPipe(i, { status: "contratada" }).workflowStage, "Formalização");
+  // pedido manual de cotação: situação exibida no card segue o pedido
+  const m = inquiryToPipe({ ...i, manual: true, stageLabel: "Aguardando cotação" });
+  assert.equal(m.stage, "Aguardando cotação");
+  assert.match(m.details, /enviado à equipe/);
   assert.equal(inquiryDealToCambio(i, { status: "contratada" }), null);
   const c = inquiryDealToCambio(i, { status: "liquidada", partnerName: "Banco Y", quote: { rate: 5 }, updatedAt: "2026-12-04" })!;
   assert.equal(c.total, 10000); assert.equal(c.side, "Importação"); assert.equal(c.bank, "Banco Y");

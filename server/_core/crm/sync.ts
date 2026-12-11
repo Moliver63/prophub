@@ -4,6 +4,7 @@
  * Idempotente: chamar de novo só atualiza (a referência do registro é fixa, ex. site:demand:12).
  */
 import { and, desc, eq, sql } from "drizzle-orm";
+import { displayStatus, displayLabel } from "../hub/manual";
 import { db } from "../../db";
 import { crmRecords, demands, closings, indicators, inquiries, hubClients, operations, offers, partners } from "../../schema";
 import { nameOf } from "../../../shared/crmsheet";
@@ -94,7 +95,9 @@ export const syncInquiry = (id: number) => safe(`consulta ${id}`, async () => {
   const [o] = await db.select({ op: operations, offer: offers, partner: partners.name }).from(operations)
     .innerJoin(offers, eq(offers.id, operations.offerId)).leftJoin(partners, eq(partners.id, offers.partnerId))
     .where(eq(operations.inquiryId, id)).orderBy(desc(operations.id)).limit(1);
-  const inq = { id: i.inq.id, protocol: i.inq.protocol, createdAt: i.inq.createdAt, params: i.inq.params, clientName: i.cli.name, clientEmail: i.cli.email, clientDoc: i.cli.document, clientPhone: i.cli.phone };
+  const manual = i.inq.requestMode === "manual";
+  const shown = displayStatus(i.inq, o?.op, o ? { expiresAt: o.offer.expiresAt } : null);
+  const inq = { id: i.inq.id, protocol: i.inq.protocol, createdAt: i.inq.createdAt, params: i.inq.params, clientName: i.cli.name, clientEmail: i.cli.email, clientDoc: i.cli.document, clientPhone: i.cli.phone, manual, stageLabel: manual ? displayLabel(shown) : null };
   const op = o ? { status: o.op.status, updatedAt: o.op.updatedAt, partnerName: o.partner, quote: (o.offer.metrics as any)?.quote ?? null } : null;
   await upsertByRef("pipe", refInquiry(id), inquiryToPipe(inq, op));
   await upsertPerson("contact", { company: inq.clientName, contact: inq.clientName, email: inq.clientEmail?.toLowerCase(), phone: inq.clientPhone, origin: "Hub de câmbio" }, `site:lead:${inq.clientEmail?.toLowerCase()}`);

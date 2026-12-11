@@ -25,6 +25,7 @@ export const dt = (d: string | Date) => new Date(d).toLocaleString("pt-BR", { da
 export const STATUS_PILL: Record<string, [string, string]> = {
   consulta: ["Simulação", ""], proposta_solicitada: ["Proposta solicitada", "warn"], aguardando_confirmacao: ["Aguardando confirmação", "brass"],
   confirmada_cliente: ["Confirmada, aguardando parceiro", "brass"], contratada: ["Contratada", "ok"], liquidada: ["Liquidada", "ok"], cancelada: ["Cancelada", "bad"], proposta_formal: ["Proposta formal", "brass"],
+  aguardando_cotacao: ["Aguardando cotação", "warn"], proposta_enviada: ["Proposta enviada", "brass"], proposta_expirada: ["Proposta expirada", "bad"],
 };
 export const StatusPill = ({ s }: { s: string }) => { const [t, c] = STATUS_PILL[s] ?? [s, ""]; return <span className={`pill ${c}`}>{t}</span>; };
 

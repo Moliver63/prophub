@@ -61,6 +61,10 @@ export default function Admin() {
   const mods = useModules();
   const team = trpc.admin.users.useQuery(undefined, { enabled: me.data?.role === "master", refetchInterval: 60_000 });
   const waiting = (team.data ?? []).filter((u) => u.role === "cliente" && !u.approved && u.active).length;
+  const fxq = trpc.hub.manualPending.useQuery(undefined, { enabled: !!me.data && ["master", "analista"].includes(me.data.role), refetchInterval: 60_000 });
+  const fxWaiting = fxq.data ?? 0;
+  /** Pedido de cotação à equipe aparece no menu mesmo com a aba de câmbio oculta. */
+  const shows = (i: Item) => mods.show(i.mod) || (i.mod === "hub_cambio" && fxWaiting > 0);
   const utils = trpc.useUtils();
   const logout = trpc.auth.logout.useMutation({ onSuccess: async () => { await utils.auth.me.invalidate(); go("/entrar"); } });
   if (me.isLoading) return null;
@@ -86,10 +90,10 @@ export default function Admin() {
     case "/admin/integracoes": page = isMaster ? <Integrations /> : null; break;
     case "/admin/usuarios": page = isMaster ? <Users /> : null; break;
     case "/admin/manutencao": page = isMaster ? <Manutencao /> : null; break;
-    default: page = <Inicio waiting={waiting} />;
+    default: page = <Inicio waiting={waiting} fxWaiting={fxWaiting} />;
   }
   const on = (i: Item) => (i.match ? i.match(loc) : loc === i.to);
-  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span>{i.to === "/admin/usuarios" && waiting > 0 && <span className="nb-badge" aria-label={`${waiting} cadastro(s) aguardando aprovação`}>{waiting}</span>}</Link>;
+  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span>{i.to === "/admin/usuarios" && waiting > 0 && <span className="nb-badge" aria-label={`${waiting} cadastro(s) aguardando aprovação`}>{waiting}</span>}{i.to === "/admin/cambio" && fxWaiting > 0 && <span className="nb-badge" aria-label={`${fxWaiting} pedido(s) aguardando cotação`}>{fxWaiting}</span>}</Link>;
   return (
     <div className="adm">
       <header className="adm-head">
@@ -102,9 +106,9 @@ export default function Admin() {
           <button type="button" className="adm-menu" aria-expanded={open} aria-controls="painel-nav" onClick={() => setOpen(!open)}>Menu de abas</button>
           <nav id="painel-nav" className={open ? "open" : ""} aria-label="Seções">
             {MAIN.filter((i) => (!i.master || isMaster) && mods.show(i.mod)).map(btn)}
-            {HUB.some((i) => (!i.master || isMaster) && mods.show(i.mod)) && <details className="nb-hub" open={hubOpen} onToggle={(e) => setHubOpen(e.currentTarget.open)}>
+            {HUB.some((i) => (!i.master || isMaster) && shows(i)) && <details className="nb-hub" open={hubOpen} onToggle={(e) => setHubOpen(e.currentTarget.open)}>
               <summary>Hub financeiro</summary>
-              <div className="nb-hub-list">{HUB.filter((i) => (!i.master || isMaster) && mods.show(i.mod)).map(btn)}</div>
+              <div className="nb-hub-list">{HUB.filter((i) => (!i.master || isMaster) && shows(i)).map(btn)}</div>
             </details>}
           </nav>
         </aside>

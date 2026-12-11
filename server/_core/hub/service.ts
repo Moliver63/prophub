@@ -8,6 +8,12 @@ import { PRODUCT_BY_KEY, OPERATION_STATUS_LABEL, kindOfStatus, type OperationSta
 import { priceFx, rankOffers, summaryText, type FxQuote, type FxRequest, type Preferences } from "../../../shared/fx";
 import { env } from "../../env";
 import crypto from "node:crypto";
+import { MANUAL_UNAVAILABLE } from "../../../shared/fxmanual";
+
+/** A consulta automática não trouxe nenhuma oferta. Nada foi gravado; o cliente pode pedir cotação à equipe. */
+export class NoOffersError extends Error {
+  constructor(public reason: string) { super(MANUAL_UNAVAILABLE); }
+}
 
 type User = typeof users.$inferSelect;
 export const isStaff = (u: User) => u.role === "master" || u.role === "analista";
@@ -62,13 +68,22 @@ export interface CreateInquiryInput {
 export async function createFxInquiry(inp: CreateInquiryInput) {
   const [client] = await db.select().from(hubClients).where(eq(hubClients.id, inp.clientId)).limit(1);
   if (!client) throw new Error("Cliente não encontrado.");
-  const ref = await getQuote(inp.params.currency);
-  if (ref.buy == null || ref.sell == null) throw new Error("Cotação de referência indisponível agora. Tente novamente em instantes.");
+  const ref = await getQuote(inp.params.currency).catch(() => ({ buy: null, sell: null } as any));
+  if (ref.buy == null || ref.sell == null) throw new NoOffersError("Cotação de referência indisponível.");
   const eligible = (await db.select().from(partners).where(eq(partners.active, true))).filter((p) => p.products.includes("cambio") && (!inp.onlyParametrized || p.connectorMode === "parametrizado"));
-  if (eligible.length === 0) throw new Error("Nenhum parceiro de câmbio ativo.");
+  if (eligible.length === 0) throw new NoOffersError("Nenhum parceiro de câmbio ativo.");
   const prefs = (client.preferences ?? {}) as Preferences;
+  // Consulta os parceiros antes de gravar: sem nenhuma oferta, nada fica registrado e o cliente pode pedir cotação à equipe.
+  const protocol = protocolOf();
+  const request: FxRequest = { direction: inp.params.direction, currency: inp.params.currency, amountForeign: inp.params.amountForeign };
+  const results: { p: (typeof eligible)[number]; res: Awaited<ReturnType<typeof runConnector>> }[] = [];
+  for (const p of eligible) {
+    const res = await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: ref.source.startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol, purpose: inp.params.purpose }).catch((e: any) => ({ type: "skip" as const, reason: String(e?.message ?? e) }));
+    results.push({ p, res });
+  }
+  if (!results.some((r) => r.res.type === "offer")) throw new NoOffersError("Nenhum parceiro devolveu oferta.");
   const [inq] = await db.insert(inquiries).values({
-    protocol: protocolOf(), product: "cambio", clientId: client.id, createdBy: inp.createdBy,
+    protocol, product: "cambio", clientId: client.id, createdBy: inp.createdBy,
     params: inp.params, prefsSnapshot: { ...prefs, targetEffectiveRate: inp.params.targetEffectiveRate ?? prefs.targetEffectiveRate ?? null },
     sharedWithClient: inp.sharedWithClient, referenceRate: { symbol: ref.symbol, buy: ref.buy, sell: ref.sell, refDate: ref.refDate, source: ref.source },
   }).returning();
@@ -76,9 +91,7 @@ export async function createFxInquiry(inp: CreateInquiryInput) {
   await logEvent({ inquiryId: inq.id, label: inp.autoReason ?? "Consulta criada e consentimento registrado", owner: inp.autoReason ? "hub" : "cliente", actor: inp.actor });
   await db.insert(dataFlows).values({ clientId: client.id, inquiryId: inq.id, direction: "recebido", counterparty: ref.source.startsWith("BCB") ? "Banco Central (PTAX)" : ref.source, dataset: `Cotação de referência ${ref.symbol}`, fields: ["compra", "venda", "data"], mode: "api" });
 
-  const request: FxRequest = { direction: inp.params.direction, currency: inp.params.currency, amountForeign: inp.params.amountForeign };
-  for (const p of eligible) {
-    const res = await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: ref.source.startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol: inq.protocol, purpose: inp.params.purpose });
+  for (const { p, res } of results) {
     if (res.type === "skip") continue;
     if (res.type === "offer") {
       await db.insert(offers).values({ inquiryId: inq.id, partnerId: p.id, kind: res.kind, status: "valida", metrics: { quote: res.quote }, expiresAt: res.expiresAt, source: res.source, partnerReference: res.reference, pendencies: res.pendencies });
@@ -93,7 +106,7 @@ export async function createFxInquiry(inp: CreateInquiryInput) {
   return inq;
 }
 
-export interface OfferView { id: number; partnerId: number; partnerName: string; kind: "simulacao" | "proposta"; status: string; quote: FxQuote | null; expiresAt: string | null; expired: boolean; source: string; pendencies: string[]; updatedAt: string; reasons: string[]; rank: number | null; reference: string | null }
+export interface OfferView { id: number; partnerId: number; partnerName: string; kind: "simulacao" | "proposta"; status: string; quote: FxQuote | null; expiresAt: string | null; expired: boolean; source: string; pendencies: string[]; updatedAt: string; reasons: string[]; rank: number | null; reference: string | null; iofPct: number | null }
 
 export async function inquiryView(id: number) {
   const [inq] = await db.select().from(inquiries).where(eq(inquiries.id, id)).limit(1); if (!inq) return null;
@@ -108,7 +121,7 @@ export async function inquiryView(id: number) {
   const list: OfferView[] = rows.map((r) => ({
     id: r.o.id, partnerId: r.o.partnerId, partnerName: r.pn, kind: r.o.kind as any, status: r.o.status, quote: (r.o.metrics?.quote as FxQuote) ?? null,
     expiresAt: r.o.expiresAt ? new Date(r.o.expiresAt).toISOString() : null, expired: !!r.o.expiresAt && new Date(r.o.expiresAt).getTime() < now, source: r.o.source, pendencies: r.o.pendencies,
-    updatedAt: new Date(r.o.updatedAt).toISOString(), reasons: rk.get(r.o.id)?.reasons ?? [], rank: rk.get(r.o.id)?.rank ?? null, reference: r.o.partnerReference,
+    updatedAt: new Date(r.o.updatedAt).toISOString(), reasons: rk.get(r.o.id)?.reasons ?? [], rank: rk.get(r.o.id)?.rank ?? null, reference: r.o.partnerReference, iofPct: (r.o.metrics?.iofPct as number | undefined) ?? null,
   }));
   const ops = await db.select().from(operations).where(eq(operations.inquiryId, id));
   const events = await db.select().from(caseEvents).where(eq(caseEvents.inquiryId, id)).orderBy(caseEvents.id);

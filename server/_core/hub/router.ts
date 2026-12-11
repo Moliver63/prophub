@@ -4,7 +4,9 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { router, authed, staffProcedure, audit } from "../trpc";
 import { db } from "../../db";
 import { hubClients, partners, inquiries, offers, operations, caseEvents, notifications, alertRules, shares, outbox, dataFlows, users } from "../../schema";
-import { clientAccess, myClients, createFxInquiry, inquiryView, offerSummary, logEvent, notifyCase, isStaff } from "./service";
+import { clientAccess, myClients, createFxInquiry, inquiryView, offerSummary, logEvent, notifyCase, isStaff, NoOffersError } from "./service";
+import { createManualRequest, sendManualProposal, statusMap, displayStatus, isHouse, manualPendingCount } from "./manual";
+import { MANUAL_STATUS_LABEL } from "../../../shared/fxmanual";
 import { evaluateAlerts } from "./alerts";
 import { DEFAULT_PRICING } from "./connectors";
 import { getHistory, getQuote } from "../integrations/ptax";
@@ -33,12 +35,12 @@ export const hubRouter = router({
     const ids = cl.map((c) => c.id);
     const inqs = ids.length ? await db.select().from(inquiries).where(inArray(inquiries.clientId, ids)).orderBy(desc(inquiries.createdAt)).limit(100) : [];
     const visible = isStaff(ctx.user) || ctx.user.role === "assessor" ? inqs : inqs.filter((i) => i.sharedWithClient);
-    const ops = visible.length ? await db.select().from(operations).where(inArray(operations.inquiryId, visible.map((i) => i.id))) : [];
+    const st = await statusMap(visible);
     return {
       role: ctx.user.role, clients: cl.map((c) => ({ id: c.id, name: c.name, type: c.type, email: c.email, preferences: c.preferences })),
       products: PRODUCTS.map((p) => ({ key: p.key, label: p.label, active: p.active, next: p.next ?? null })),
-      inquiries: visible.map((i) => ({ id: i.id, protocol: i.protocol, product: i.product, clientId: i.clientId, params: i.params, createdAt: i.createdAt, status: ops.find((o) => o.inquiryId === i.id)?.status ?? "consulta" })),
-      statusLabels: OPERATION_STATUS_LABEL,
+      inquiries: visible.map((i) => ({ id: i.id, protocol: i.protocol, product: i.product, clientId: i.clientId, params: i.params, createdAt: i.createdAt, status: st.get(i.id) ?? "consulta", manual: i.requestMode === "manual" })),
+      statusLabels: { ...OPERATION_STATUS_LABEL, ...MANUAL_STATUS_LABEL },
     };
   }),
 
@@ -69,9 +71,40 @@ export const hubRouter = router({
       const inq = await createFxInquiry({ clientId: input.clientId, createdBy: ctx.user.id, params: { direction: input.direction, currency: input.currency, amountForeign: input.amountForeign, purpose: input.purpose, targetEffectiveRate: input.targetEffectiveRate ?? null }, actor: `${acc.as}:${ctx.user.email}`, sharedWithClient: acc.as === "cliente" ? true : input.shareWithClient, consentBy: acc.as === "cliente" ? ctx.user.email : `${ctx.user.email} (assessor, em nome do cliente)` });
       await audit(ctx.user.email, "inquiry.create", "inquiry", inq.id);
       void syncInquiry(inq.id);
-      return { id: inq.id, protocol: inq.protocol };
+      return { noOffers: false as const, id: inq.id, protocol: inq.protocol };
+    } catch (e: any) {
+      if (e instanceof NoOffersError) { console.warn(`[hub] consulta sem ofertas (${e.reason})`); return { noOffers: true as const, message: e.message }; }
+      return fail("BAD_REQUEST", e.message);
+    }
+  }),
+
+  /** Pedido de cotação à equipe quando a consulta automática não trouxe ofertas. Mesma chave = mesmo pedido. */
+  requestManualQuote: authed.input(z.object({
+    clientId: z.number(), direction: z.enum(["saida", "entrada"]), currency: z.enum(FX_CURRENCIES), amountForeign: z.number().positive().max(1e9),
+    purpose: str(120).optional(), targetEffectiveRate: z.number().positive().max(1e4).nullable().optional(),
+    requestKey: z.string().trim().min(8).max(64),
+  })).mutation(async ({ input, ctx }) => {
+    const acc = await clientAccess(ctx.user, input.clientId); if (!acc) return fail("FORBIDDEN", "Sem acesso a este cliente.");
+    try {
+      const r = await createManualRequest({ clientId: input.clientId, createdBy: ctx.user.id, actor: `${acc.as}:${ctx.user.email}`, requestKey: input.requestKey, params: { direction: input.direction, currency: input.currency, amountForeign: input.amountForeign, purpose: input.purpose, targetEffectiveRate: input.targetEffectiveRate ?? null } });
+      if (!r.duplicate) { await audit(ctx.user.email, "inquiry.manual_request", "inquiry", r.inquiry.id); void syncInquiry(r.inquiry.id); }
+      return { id: r.inquiry.id, protocol: r.inquiry.protocol, duplicate: r.duplicate };
     } catch (e: any) { return fail("BAD_REQUEST", e.message); }
   }),
+
+  /** Equipe envia a proposta de um pedido manual: taxa, IOF, tarifas, prazo e validade. Publica no portal do cliente. */
+  sendManualProposal: staffProcedure.input(z.object({
+    inquiryId: z.number(), rate: z.number().positive().max(1e4), iofPct: z.number().min(0).max(25), feesBrl: z.number().min(0).max(1e7),
+    settlementDays: z.number().int().min(0).max(10), validUntil: z.string().min(10).max(40), reference: str(80).optional(), note: str(300).optional(),
+  })).mutation(async ({ input, ctx }) => {
+    try {
+      const r = await sendManualProposal(input, ctx.user.email);
+      await audit(ctx.user.email, r.renewed ? "proposal.manual_renew" : "proposal.manual_send", "inquiry", input.inquiryId);
+      void syncInquiry(input.inquiryId);
+      return r;
+    } catch (e: any) { return fail("BAD_REQUEST", e.message); }
+  }),
+  manualPending: staffProcedure.query(() => manualPendingCount()),
 
   inquiry: authed.input(z.object({ id: z.number(), sort: z.enum(["preferencia", "custo", "prazo", "validade"]).default("preferencia") })).query(async ({ input, ctx }) => {
     const { view, as } = await loadInquiry(ctx.user, input.id);
@@ -82,7 +115,9 @@ export const hubRouter = router({
     const sorted = [...view.offers].sort((a, b) => (pos.get(a.id) ?? 999) - (pos.get(b.id) ?? 999));
     const top = order[0], second = order[1];
     const explain = top && second ? explainDifference({ partnerName: top.partnerName, q: priced.find((o) => o.id === top.id)!.quote as FxQuote }, { partnerName: second.partnerName, q: priced.find((o) => o.id === second.id)!.quote as FxQuote }, params.direction) : [];
-    return { ...view, offers: sorted, as, explain, sort: input.sort, kindLabels: { simulacao: "Simulação", proposta: "Proposta formal", contratada: "Contratada" } };
+    const mine = view.operation ? view.offers.find((o) => o.id === view.operation!.offerId) : null;
+    const display = displayStatus(view.inquiry, view.operation, mine ? { expiresAt: mine.expiresAt } : null);
+    return { ...view, offers: sorted, as, explain, sort: input.sort, manual: view.inquiry.requestMode === "manual", display, kindLabels: { simulacao: "Simulação", proposta: "Proposta formal", contratada: "Contratada" } };
   }),
 
   /** Cliente pede a proposta formal de uma oferta. Cria a operação e a tarefa do parceiro no fluxo. */
@@ -223,11 +258,11 @@ export const hubRouter = router({
   // ===== Equipe =====
   adminInquiries: staffProcedure.query(async () => {
     const rows = await db.select({ i: inquiries, c: hubClients.name }).from(inquiries).innerJoin(hubClients, eq(hubClients.id, inquiries.clientId)).orderBy(desc(inquiries.id)).limit(200);
-    const ops = await db.select().from(operations);
+    const st = await statusMap(rows.map((r) => r.i));
     const pend = await db.select().from(caseEvents).where(eq(caseEvents.status, "pendente"));
-    return rows.map((r) => ({ id: r.i.id, protocol: r.i.protocol, client: r.c, params: r.i.params, createdAt: r.i.createdAt, status: ops.find((o) => o.inquiryId === r.i.id)?.status ?? "consulta", pendencias: pend.filter((p) => p.inquiryId === r.i.id).map((p) => p.label) }));
+    return rows.map((r) => ({ id: r.i.id, protocol: r.i.protocol, client: r.c, params: r.i.params, createdAt: r.i.createdAt, status: st.get(r.i.id) ?? "consulta", manual: r.i.requestMode === "manual", pendencias: pend.filter((p) => p.inquiryId === r.i.id).map((p) => p.label) }));
   }),
-  partnersList: staffProcedure.query(() => db.select().from(partners).orderBy(partners.id)),
+  partnersList: staffProcedure.query(async () => (await db.select().from(partners).orderBy(partners.id)).filter((p) => !isHouse(p))),
   savePartner: staffProcedure.input(z.object({ id: z.number().optional(), name: str(120).min(2), kind: z.enum(["corretora_cambio", "banco", "seguradora", "credito"]), connectorMode: z.enum(["parametrizado", "manual", "http"]), active: z.boolean(), cambio: z.object({ spreadPct: z.number().min(0).max(30), feeBrl: z.number().min(0), feeForeign: z.number().min(0), iofPct: z.number().min(0).max(10), irPct: z.union([z.literal(0), z.literal(15), z.literal(25)]), settlementDays: z.number().int().min(0).max(10), validityMinutes: z.number().int().min(1).max(1440), cutoff: str(5).optional(), minAmount: z.number().min(0).optional(), maxAmount: z.number().min(0).optional(), currencies: z.array(z.string()).optional() }), httpUrl: str(300).url().optional(), httpSecret: z.string().min(16).max(120).optional() })).mutation(async ({ input, ctx }) => {
     const config: Record<string, any> = { cambio: { ...DEFAULT_PRICING, ...input.cambio } };
     if (input.connectorMode === "http" && input.httpUrl && input.httpSecret) config.http = { url: input.httpUrl, secret: input.httpSecret };

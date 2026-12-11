@@ -11,12 +11,16 @@ export function CambioDesk() {
   const toast = useToast();
   const rows = q.data ?? [];
   const pend = rows.filter((r) => r.pendencias.length);
+  const [only, setOnly] = useState(false);
+  const waiting = rows.filter((r) => r.status === "aguardando_cotacao");
+  const shown = only ? waiting : rows;
   return (
     <div>
       <div className="row between"><h1 className="h2">Câmbio do hub</h1><button className="btn sm" onClick={() => run.mutate()}>Avaliar alertas agora</button></div>
-      <div className="kpis"><div className="kpi"><span className="v">{rows.length}</span><span className="l">Consultas</span></div><div className="kpi"><span className="v">{pend.length}</span><span className="l">Com etapa manual pendente</span></div><div className="kpi"><span className="v">{rows.filter((r) => r.status === "aguardando_confirmacao" || r.status === "confirmada_cliente").length}</span><span className="l">Em confirmação</span></div><div className="kpi"><span className="v">{rows.filter((r) => ["contratada", "liquidada"].includes(r.status)).length}</span><span className="l">Contratadas</span></div></div>
+      {waiting.length > 0 && <div className="home-alert" role="status" style={{ margin: "0 0 16px" }}><b>{waiting.length} {waiting.length === 1 ? "pedido aguardando cotação" : "pedidos aguardando cotação"} da equipe.</b> Abra o pedido para preencher taxa, IOF, tarifas, prazo e validade. <button type="button" className="linkbtn" onClick={() => setOnly(!only)}>{only ? "Ver todas as consultas" : "Mostrar só esses"}</button></div>}
+      <div className="kpis"><div className="kpi"><span className="v">{waiting.length}</span><span className="l">Aguardando cotação</span></div><div className="kpi"><span className="v">{rows.length}</span><span className="l">Consultas</span></div><div className="kpi"><span className="v">{pend.length}</span><span className="l">Com etapa manual pendente</span></div><div className="kpi"><span className="v">{rows.filter((r) => r.status === "aguardando_confirmacao" || r.status === "proposta_enviada" || r.status === "confirmada_cliente").length}</span><span className="l">Em confirmação</span></div><div className="kpi"><span className="v">{rows.filter((r) => ["contratada", "liquidada"].includes(r.status)).length}</span><span className="l">Contratadas</span></div></div>
       <div className="tablewrap"><table><thead><tr><th>Protocolo</th><th>Cliente</th><th>Operação</th><th>Situação</th><th>O que falta</th><th>Criada</th></tr></thead><tbody>
-        {rows.map((r) => { const p = r.params as any; return <tr key={r.id}><td><Link href={`/hub/consulta/${r.id}`}>{r.protocol}</Link></td><td>{r.client}</td><td>{p.direction === "saida" ? "Envio" : "Recebimento"} {p.currency} {num(p.amountForeign)}</td><td><StatusPill s={r.status} /></td><td className="small">{r.pendencias.length ? r.pendencias.map((t, i) => <div key={i}>{t}</div>) : <span className="muted">Nada pendente</span>}</td><td className="muted">{ago(r.createdAt as any)}</td></tr>; })}
+        {shown.map((r) => { const p = r.params as any; return <tr key={r.id}><td><Link href={`/hub/consulta/${r.id}`}>{r.protocol}</Link>{r.manual && <span className="muted small"><br />Pedido à equipe</span>}</td><td>{r.client}</td><td>{p.direction === "saida" ? "Envio" : "Recebimento"} {p.currency} {num(p.amountForeign)}</td><td><StatusPill s={r.status} /></td><td className="small">{r.pendencias.length ? r.pendencias.map((t, i) => <div key={i}>{t}</div>) : <span className="muted">Nada pendente</span>}</td><td className="muted">{ago(r.createdAt as any)}</td></tr>; })}
         {rows.length === 0 && <tr><td colSpan={6} className="muted">Nenhuma consulta ainda.</td></tr>}
       </tbody></table></div>
       {toast.node}

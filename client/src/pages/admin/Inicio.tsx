@@ -2,10 +2,11 @@ import { Link } from "wouter";
 import { Logo } from "../../components/ui";
 
 /** Tela de início, no mesmo formato da aba Início do CRM de origem. */
-export default function Inicio({ waiting = 0 }: { waiting?: number }) {
+export default function Inicio({ waiting = 0, fxWaiting = 0 }: { waiting?: number; fxWaiting?: number }) {
   return (
     <>
     {waiting > 0 && <div className="home-alert" role="status"><b>{waiting} {waiting === 1 ? "cadastro aguardando" : "cadastros aguardando"} aprovação.</b> <Link href="/admin/usuarios">Revisar e liberar</Link></div>}
+    {fxWaiting > 0 && <div className="home-alert" role="status"><b>{fxWaiting} {fxWaiting === 1 ? "pedido de cotação de câmbio aguardando" : "pedidos de cotação de câmbio aguardando"} a equipe.</b> <Link href="/admin/cambio">Abrir pedidos</Link></div>}
     <section className="home-brand" aria-labelledby="home-slogan">
       <Logo className="home-logo" dark />
       <h2 id="home-slogan">Cuidamos do que é seu e do ainda será</h2>

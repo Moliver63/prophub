@@ -116,3 +116,14 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Falha de DNS do servidor não barra o cliente: se nem um domínio conhecido resolve, a checagem de domínio é ignorada.
 - Mensagens padrão de validação do zod em português (`z.config(z.locales.pt())` em `server/_core/trpc.ts`).
 - Ramos antigos: os demais já estavam no main. `fase1-seguranca-infra` não foi incorporado (choca com a recuperação de senha e o R2 do main e mexe no banco).
+
+## Sessão 17 (11/12/2026): cotação manual de câmbio
+- Consulta automática sem oferta (sem PTAX, sem parceiro ativo ou nenhum parceiro devolveu preço) não grava nada e devolve `noOffers`. O formulário mantém os dados, mostra "A cotação online está indisponível no momento…" e o botão "Solicitar cotação à equipe".
+- O pedido entra no mesmo fluxo de consultas (`inquiries.request_mode = 'manual'`), ligado ao cliente autenticado, com moeda, valor, finalidade e cotação-alvo. A meta é só referência e pode ficar abaixo da PTAX.
+- Duplicidade: chave gerada pelo formulário com índice único (cliente, chave), e o mesmo pedido em aberto nos últimos 10 minutos devolve o existente. O teste fez três cliques simultâneos e gerou um só pedido.
+- A área de acompanhamento do cliente é "Consultas e operações", no Hub financeiro (`/hub`). Não existe "Minhas solicitações", e "Minhas demandas" é o portal das demandas do site.
+- Equipe (master e analista): aviso no Início, item "Câmbio (hub)" no menu com contador (aparece mesmo com a aba oculta) e o pedido na mesa como "Aguardando cotação". Na tela do pedido, a equipe preenche taxa, IOF %, tarifas, prazo D+ e validade, revisa a prévia e clica em "Enviar proposta".
+- A proposta é gravada como oferta da instituição interna "Mesa de câmbio Propósito" (inativa, fora da lista de Instituições) e abre a operação em aguardando confirmação. Com isso a confirmação, o histórico, o compartilhamento e o card do Pipeline existentes são reaproveitados.
+- Situação exibida: Aguardando cotação, Proposta enviada e Proposta expirada (após a validade, com a confirmação recusada). A equipe pode enviar uma nova proposta enquanto o cliente não confirmar; depois da confirmação, os valores ficam travados.
+- Cálculo em `shared/fxmanual.ts`, com testes. Pagamento ao exterior: convertido = valor × taxa; IOF = convertido × %; total = convertido + IOF + tarifas. Recebimento: líquido = convertido − IOF − tarifas.
+- Migração 0012 (aditiva): `request_mode`, `request_key` e índice único. Para testar localmente com ofertas: `FX_REF_OVERRIDE=USD=5.30`.

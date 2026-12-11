@@ -113,15 +113,15 @@ export function closingToClient(c: ClosingLike, d?: DemandLike | null): Record<s
 }
 
 /* ---------- consulta de câmbio do hub ---------- */
-export type InquiryLike = { id: number; protocol: string; createdAt: Date | string; params: Record<string, any>; clientName: string; clientEmail?: string | null; clientDoc?: string | null; clientPhone?: string | null };
+export type InquiryLike = { id: number; protocol: string; createdAt: Date | string; params: Record<string, any>; clientName: string; clientEmail?: string | null; clientDoc?: string | null; clientPhone?: string | null; manual?: boolean; stageLabel?: string | null };
 export type OperationLike = { status: string; updatedAt?: Date | string | null; partnerName?: string | null; quote?: { rate?: number; finalCost?: number } | null };
 export function inquiryToPipe(i: InquiryLike, op?: OperationLike | null): Record<string, any> {
   const p = i.params ?? {};
   const dir = p.direction === "entrada" ? "recebimento" : p.direction === "saida" ? "envio" : null;
   return clean({
-    area: "Câmbio", name: i.clientName, date: day(i.createdAt), stage: op ? OPERATION_STATUS_LABEL[op.status as keyof typeof OPERATION_STATUS_LABEL] ?? op.status : "Consulta aberta",
+    area: "Câmbio", name: i.clientName, date: day(i.createdAt), stage: i.stageLabel ?? (op ? OPERATION_STATUS_LABEL[op.status as keyof typeof OPERATION_STATUS_LABEL] ?? op.status : "Consulta aberta"),
     workflowStage: opPipeStage(op?.status), product: ["Câmbio", dir, p.currency].filter(Boolean).join(" "), value: num(p.amountForeign),
-    partner: op?.partnerName, origin: "Hub de câmbio", details: `Consulta ${i.protocol} aberta no hub de câmbio.`, protocol: i.protocol,
+    partner: op?.partnerName, origin: "Hub de câmbio", details: i.manual ? `Pedido de cotação ${i.protocol} enviado à equipe pelo hub de câmbio.` : `Consulta ${i.protocol} aberta no hub de câmbio.`, protocol: i.protocol,
   });
 }
 /** Operação liquidada vira linha em Câmbios Fechados. */

@@ -653,3 +653,14 @@ fieldset.chk { border: 0; padding: 0; margin: 0; display: flex; flex-direction: 
 .drawer-acct .linkfoot { background: none; border: 0; font: inherit; cursor: pointer; text-align: left; color: #ffb4b4; padding: 10px 0; }
 .drawer-acct a { padding: 10px 0; font-size: 16px; color: #fff; text-decoration: none; }
 .page-loading { min-height: 60vh; }
+
+/* Cotação manual de câmbio */
+.manual .mx { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.breakdown { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 14.5px; }
+.breakdown th { text-align: left; font-weight: 500; font-size: 14.5px; text-transform: none; letter-spacing: normal; white-space: normal; background: none; color: var(--muted); padding: 9px 0; border-bottom: 1px solid var(--line); }
+.breakdown td { text-align: right; font-weight: 600; padding: 9px 0; border-bottom: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.breakdown tr.total th { color: var(--navy-900, inherit); font-weight: 700; border-bottom: 0; padding-top: 12px; }
+.breakdown tr.total td { font-size: 20px; border-bottom: 0; padding-top: 12px; }
+.proposal.dead .breakdown, .proposal.dead .mx { opacity: .55; }
+.staff .preview { border-top: 1px dashed var(--line); margin-top: 16px; }
+@media (max-width: 760px) { .manual .mx { grid-template-columns: 1fr 1fr; } }

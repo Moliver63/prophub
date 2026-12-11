@@ -5,6 +5,7 @@ import { Field, useToast } from "../../components/ui";
 import { KindBadge, Countdown, StatusPill, ago, dt, CHANNEL_LABEL, MODE_LABEL } from "./parts";
 import { brl, num, parseNum } from "@shared/format";
 import { kindOfStatus, OPERATION_STATUS_LABEL, type OperationStatus } from "@shared/products";
+import { ManualRequest, ManualStaff } from "./Manual";
 
 type View = Out["hub"]["inquiry"];
 type OfferV = View["offers"][number];
@@ -32,18 +33,20 @@ export default function Inquiry({ id }: { id: number }) {
           <div>
             <span className="eyebrow">Câmbio · {v.inquiry.protocol}</span>
             <h1 className="page-title">{p.direction === "saida" ? "Envio" : "Recebimento"} de {p.currency} {num(p.amountForeign)}</h1>
-            <p className="muted" style={{ margin: 0 }}>{v.client.name}{p.purpose ? ` · ${p.purpose}` : ""} · referência {ref.symbol} {num(ref.sell, 4)} <span className="tag">{ref.source}</span></p>
+            <p className="muted" style={{ margin: 0 }}>{v.client.name}{p.purpose ? ` · ${p.purpose}` : ""}{ref ? <> · referência {ref.symbol} {num(ref.sell, 4)} <span className="tag">{ref.source}</span></> : null}</p>
           </div>
-          <div className="row"><StatusPill s={opStatus} /></div>
+          <div className="row"><StatusPill s={v.display} /></div>
         </div>
       </div>
 
-      <Tracker status={opStatus} />
-      {as === "equipe" && <StaffBar v={v} onDone={refresh} toast={toast.show} />}
-      {op && op.status === "aguardando_confirmacao" && <ConfirmPanel v={v} as={as} onDone={() => { refresh(); toast.show("Confirmação registrada."); }} />}
+      <Tracker status={opStatus} manual={v.manual} />
+      {as === "equipe" && (v.manual ? <ManualStaff v={v} onDone={refresh} toast={toast.show} /> : <StaffBar v={v} onDone={refresh} toast={toast.show} />)}
+      {v.manual && <ManualRequest v={v} />}
+      {op && op.status === "aguardando_confirmacao" && v.display !== "proposta_expirada" && <ConfirmPanel v={v} as={as} onDone={() => { refresh(); toast.show("Confirmação registrada."); }} />}
       {op && op.status === "confirmada_cliente" && <div className="banner ok"><b>Você confirmou em {dt(op.confirmedAt as any)}.</b> Agora o parceiro precisa efetivar a contratação nas condições dele. Você será avisado a cada etapa.</div>}
       {(op?.status === "contratada" || op?.status === "liquidada") && <div className="banner ok"><b>{OPERATION_STATUS_LABEL[op.status as OperationStatus]}.</b> Compartilhe o comprovante por e-mail ou WhatsApp abaixo.</div>}
 
+      {!v.manual && <>
       <div className="row between" style={{ margin: "28px 0 12px" }}>
         <h2 className="h3" style={{ margin: 0 }}>Ofertas lado a lado</h2>
         <div className="row"><label className="small muted" htmlFor="sort">Ordenar por</label><select id="sort" className="sel" value={sort} onChange={(e) => setSort(e.target.value as any)}>{SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
@@ -53,6 +56,7 @@ export default function Inquiry({ id }: { id: number }) {
         {v.offers.map((o) => <OfferCard key={o.id} o={o} v={v} as={as} best={best?.id === o.id} onShare={() => setShareFor(o.id)} onDone={refresh} toast={toast.show} />)}
       </div>
 
+      </>}
       {v.explain.length > 0 && <details className="card explain"><summary>Entenda as diferenças entre as duas primeiras</summary><ul>{v.explain.map((t, i) => <li key={i}>{t}</li>)}</ul></details>}
       {shareFor != null && <SharePanel v={v} offerId={shareFor} onClose={() => { setShareFor(null); refresh(); }} />}
 
@@ -78,8 +82,8 @@ export default function Inquiry({ id }: { id: number }) {
   );
 }
 
-function Tracker({ status }: { status: string }) {
-  const steps = ["Consulta", "Proposta formal", "Confirmação", "Contratação", "Liquidação"];
+function Tracker({ status, manual }: { status: string; manual?: boolean }) {
+  const steps = manual ? ["Pedido", "Proposta da equipe", "Confirmação", "Contratação", "Liquidação"] : ["Consulta", "Proposta formal", "Confirmação", "Contratação", "Liquidação"];
   const now = { consulta: 1, proposta_solicitada: 1, aguardando_confirmacao: 2, confirmada_cliente: 3, contratada: 4, liquidada: 5, cancelada: -1 }[status] ?? 1;
   if (status === "cancelada") return <div className="banner bad">Operação cancelada.</div>;
   return <div className="timeline" aria-label="Etapas">{steps.map((s, i) => <div key={s} className={i < now ? "done" : i === now ? "now" : ""}>{s}</div>)}</div>;

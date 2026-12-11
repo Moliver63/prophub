@@ -210,8 +210,12 @@ export const inquiries = pgTable("inquiries", {
   prefsSnapshot: jsonb("prefs_snapshot").$type<Record<string, any>>().notNull().default({}),
   sharedWithClient: boolean("shared_with_client").notNull().default(true),
   referenceRate: jsonb("reference_rate").$type<Record<string, any>>(),
+  /** auto: consulta aos parceiros | manual: pedido de cotação à equipe quando não houve ofertas */
+  requestMode: text("request_mode").notNull().default("auto"),
+  /** chave gerada pelo formulário; o mesmo envio repetido devolve o mesmo pedido */
+  requestKey: text("request_key"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-}, (t) => ({ protoIdx: uniqueIndex("inquiries_protocol_idx").on(t.protocol), clientIdx: index("inquiries_client_idx").on(t.clientId) }));
+}, (t) => ({ protoIdx: uniqueIndex("inquiries_protocol_idx").on(t.protocol), clientIdx: index("inquiries_client_idx").on(t.clientId), keyIdx: uniqueIndex("inquiries_request_key_idx").on(t.clientId, t.requestKey) }));
 
 export const offers = pgTable("offers", {
   id: serial("id").primaryKey(),
