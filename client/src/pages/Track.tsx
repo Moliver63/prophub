@@ -57,8 +57,16 @@ export default function Track() {
   const [protocol, setProtocol] = useState(q.get("protocolo") ?? saved.protocol ?? "");
   const [email, setEmail] = useState(q.get("email") ?? saved.email ?? "");
   const [sent, setSent] = useState<{ protocol: string; email: string } | null>(null);
-  const query = trpc.public.track.useQuery({ protocol: sent?.protocol ?? "", email: sent?.email ?? "" }, { enabled: !!sent });
-  useEffect(() => { if (q.get("protocolo") && q.get("email")) setSent({ protocol: q.get("protocolo")!, email: q.get("email")! }); }, []);
+  // POST: o e-mail do cliente não vai na URL da API (nem nos logs do servidor)
+  const track = trpc.public.track.useMutation();
+  const query = { data: track.data, error: track.error, isFetching: track.isPending, refetch: () => sent && track.mutate(sent) };
+  useEffect(() => { if (sent) track.mutate(sent); }, [sent]);
+  useEffect(() => {
+    // o e-mail não fica na barra de endereço: vem do que o próprio navegador guardou nesta sessão, ou de um link antigo (e é retirado da URL)
+    const p = q.get("protocolo"); const mail = q.get("email") ?? (saved.protocol === p ? saved.email : null);
+    if (q.get("email")) history.replaceState(null, "", `/acompanhar?protocolo=${encodeURIComponent(p ?? "")}`);
+    if (p && mail) setSent({ protocol: p, email: mail });
+  }, []);
   return (
     <div className="narrow" style={{ padding: "48px 0 0" }}>
       <span className="eyebrow">Acompanhamento</span>

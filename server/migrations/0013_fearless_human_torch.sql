@@ -140,14 +140,15 @@ FROM "indicators" i;--> statement-breakpoint
 UPDATE "commissions" SET "base" = 'resultado_liquido', "base_amount" = "net_result" WHERE "base" IS NULL;--> statement-breakpoint
 -- Propostas formais em aberto ganham a versão 1, para que a confirmação aponte para uma versão.
 INSERT INTO "proposal_versions" ("inquiry_id", "offer_id", "version", "partner_id", "source_reference", "client_rate", "iof_pct", "ir_pct", "institution_fees_brl", "passed_fees_brl", "settlement_days", "valid_until", "quote", "created_by", "created_at")
-SELECT o."inquiry_id", f."id", 1, f."partner_id", f."partner_reference",
+SELECT DISTINCT ON (o."inquiry_id") o."inquiry_id", f."id", 1, f."partner_id", f."partner_reference",
   (f."metrics"->'quote'->>'rate')::numeric,
   coalesce((f."metrics"->>'iofPct')::numeric, CASE WHEN (f."metrics"->'quote'->>'gross')::numeric > 0 THEN round((f."metrics"->'quote'->>'iof')::numeric / (f."metrics"->'quote'->>'gross')::numeric * 100, 3) ELSE 0 END),
   0, 0, coalesce((f."metrics"->'quote'->>'fees')::numeric, 0),
   coalesce((f."metrics"->'quote'->>'settlementDays')::int, 0), f."expires_at", f."metrics"->'quote', 'migracao:0013', f."updated_at"
 FROM "operations" o JOIN "offers" f ON f."id" = o."offer_id"
 WHERE o."status" = 'aguardando_confirmacao' AND f."kind" = 'proposta' AND f."expires_at" IS NOT NULL AND f."metrics" ? 'quote'
-  AND NOT EXISTS (SELECT 1 FROM "proposal_versions" v WHERE v."inquiry_id" = o."inquiry_id");--> statement-breakpoint
+  AND NOT EXISTS (SELECT 1 FROM "proposal_versions" v WHERE v."inquiry_id" = o."inquiry_id")
+ORDER BY o."inquiry_id", o."id";--> statement-breakpoint
 INSERT INTO "audit_log" ("actor", "action", "entity", "meta")
 SELECT 'migracao:0013', 'migration.cambio_margem', 'schema', jsonb_build_object(
   'parceiros_criados_da_base_crm', (SELECT count(*) FROM "partners" WHERE "config"->>'origin' = 'crm'),

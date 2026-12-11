@@ -10,7 +10,7 @@ import { hashPassword, verifyPassword, signSession, setSession, COOKIE } from ".
 import { normalizeUsername, usernameError } from "../../shared/username";
 import { INVITE_DAYS, STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, PASSWORD_MIN, canChangeRole, canDecide, canReconsider, inactiveLoginMessage, inviteState, ROLE_LABEL } from "../../shared/staff";
 import { googleEnabled, readPending, clearPending, linkIdentity, tooManyTries, resetTries, homeFor } from "./google";
-import { ensureChecklistRows, demandReadiness, newProtocol, newIndicatorCode, registerClosing, stageCounts } from "./services";
+import { ensureChecklistRows, demandReadiness, newProtocol, newIndicatorCode, registerClosing, DuplicateClosingError, stageCounts } from "./services";
 import { getQuotes, getQuote, getPanel, getOnDate, getTicker, SYMBOLS } from "./integrations/ptax";
 import { sendMail, mailLayout, emitEvent, whatsappNotify, verifyTurnstile } from "./integrations/notify";
 import { triage } from "./integrations/ai";
@@ -289,7 +289,7 @@ const publicRouter = router({
     return { protocol, id: d.id };
   }),
   /** Acompanhamento sem login: protocolo + e-mail de contato. */
-  track: publicProcedure.input(z.object({ protocol: str(40), email: str(160).email() })).query(async ({ input }) => {
+  track: publicProcedure.input(z.object({ protocol: str(40), email: str(160).email() })).mutation(async ({ input }) => {
     const [d] = await db.select().from(demands).where(and(eq(demands.protocol, input.protocol.toUpperCase()), eq(demands.contactEmail, input.email.toLowerCase()))).limit(1);
     if (!d) throw new TRPCError({ code: "NOT_FOUND", message: "Não encontramos uma demanda com esses dados." });
     return clientView(d.id);
@@ -405,11 +405,11 @@ const adminRouter = router({
   addClosing: staffProcedure.input(z.object({
     demandId: z.number().optional(), product: str(40).min(2), bank: str(60).optional(), originator: str(80).optional(), clientName: str(160).min(2),
     currency: str(6).optional(), quantity: z.number().optional(), closingRate: z.number().optional(), coverRate: z.number().optional(), totalBrl: z.number().optional(),
-    gross: z.number(), taxes: z.number().default(0), expenses: z.number().default(0),
+    gross: z.number(), taxes: z.number().default(0), expenses: z.number().default(0), allowDuplicate: z.boolean().optional(),
   })).mutation(async ({ input, ctx }) => {
     const v = (n?: number) => (n == null ? undefined : String(n));
-    const res = await registerClosing({ demandId: input.demandId, product: input.product, bank: input.bank, originator: input.originator, clientName: input.clientName, currency: input.currency, quantity: v(input.quantity), closingRate: v(input.closingRate), coverRate: v(input.coverRate), totalBrl: v(input.totalBrl), gross: String(input.gross), taxes: String(input.taxes), expenses: String(input.expenses) }, ctx.user.email);
-    await audit(ctx.user.email, "closing.add", "closing", res.closing.id);
+    const res = await registerClosing({ demandId: input.demandId, product: input.product, bank: input.bank, originator: input.originator, clientName: input.clientName, currency: input.currency, quantity: v(input.quantity), closingRate: v(input.closingRate), coverRate: v(input.coverRate), totalBrl: v(input.totalBrl), gross: String(input.gross), taxes: String(input.taxes), expenses: String(input.expenses) }, ctx.user.email, { allowDuplicate: input.allowDuplicate }).catch((e) => { if (e instanceof DuplicateClosingError) throw new TRPCError({ code: "CONFLICT", message: e.message }); throw e; });
+    await audit(ctx.user.email, "closing.add", "closing", res.closing.id, { gross: input.gross, taxes: input.taxes, expenses: input.expenses, commission: res.commission?.amount ?? null, allowDuplicate: !!input.allowDuplicate });
     emitEvent("closing.created", { id: res.closing.id, product: input.product, commission: res.commission?.amount ?? null });
     void syncClosing(res.closing.id);
     if (input.demandId) void syncDemand(input.demandId);

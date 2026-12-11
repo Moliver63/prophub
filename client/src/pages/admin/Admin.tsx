@@ -90,9 +90,9 @@ export default function Admin() {
     case "/admin/ecossistema": page = <Ecosystem />; break;
     case "/admin/boletador": page = <Boletador />; break;
     case "/admin/indicadores": page = <Indicators master={isMaster} />; break;
-    case "/admin/integracoes": page = isMaster ? <Integrations /> : null; break;
-    case "/admin/usuarios": page = isMaster ? <Users /> : null; break;
-    case "/admin/manutencao": page = isMaster ? <Manutencao /> : null; break;
+    case "/admin/integracoes": page = isMaster ? <Integrations /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
+    case "/admin/usuarios": page = isMaster ? <Users /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
+    case "/admin/manutencao": page = isMaster ? <Manutencao /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     default: page = <Inicio waiting={waiting} fxWaiting={fxWaiting} />;
   }
   const on = (i: Item) => (i.match ? i.match(loc) : loc === i.to);

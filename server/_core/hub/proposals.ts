@@ -41,6 +41,8 @@ export interface ProposalSave {
   validUntil: string;
   clientNote?: string | null;
   internalNote?: string | null;
+  /** só o master: aceitar proposta com margem operacional negativa */
+  allowLoss?: boolean;
 }
 
 /** Grava uma nova versão de proposta. Nunca sobrescreve: a anterior fica registrada como substituída. */
@@ -75,7 +77,10 @@ export async function saveProposal(inp: ProposalSave, user: User) {
     if (err) throw new FlowError(err);
     if (manual && pin.costRate == null) throw new FlowError("Informe a taxa de custo da instituição.");
     const quote = proposalQuote(pin);
+    if (!(quote.finalCost > 0)) throw new FlowError("As tarifas repassadas superam o valor da operação. Confira os valores.");
     const economics = proposalEconomics(pin);
+    if (economics && economics.operatingMargin < 0 && !(inp.allowLoss && user.role === "master"))
+      throw new FlowError(`Esta proposta gera margem operacional negativa (R$ ${economics.operatingMargin.toFixed(2).replace(".", ",")}). Só o master pode autorizar uma operação com prejuízo.`);
     const validUntil = new Date(inp.validUntil);
 
     if (!offer) {
@@ -157,12 +162,17 @@ export async function confirmVersion(inquiryId: number, versionId: number, user:
  * Liquidação: marca a operação e gera o fechamento a partir da versão confirmada,
  * com receita, margens e comissões. Um fechamento por consulta (índice único).
  */
-export async function settle(inquiryId: number, user: User, otherDirectCostsBrl = 0, note?: string) {
+export async function settle(inquiryId: number, user: User, otherDirectCostsBrl = 0, note?: string, costRateOverride?: number) {
   if (!(otherDirectCostsBrl >= 0)) throw new FlowError("Outros custos diretos não podem ser negativos.");
   return db.transaction(async (tx) => {
     await lockInquiry(tx, inquiryId);
     const [op] = await tx.select().from(operations).where(eq(operations.inquiryId, inquiryId)).limit(1);
     if (!op || op.status !== "contratada") throw new FlowError("Só uma operação contratada pode ser liquidada.");
+    // sem taxa de custo não há margem nem comissão: pede o custo antes de liquidar, para não gerar fechamento incompleto
+    if (op.confirmedVersionId) {
+      const [cv] = await tx.select().from(proposalVersions).where(eq(proposalVersions.id, op.confirmedVersionId)).limit(1);
+      if (cv && cv.costRate == null && !(costRateOverride && costRateOverride > 0)) throw new FlowError("A proposta confirmada não tem taxa de custo. Informe a taxa de custo da instituição para liquidar e gerar a margem e as comissões.");
+    }
     const now = new Date();
     await tx.update(operations).set({ status: "liquidada", updatedAt: now }).where(eq(operations.id, op.id));
     await tx.update(caseEvents).set({ status: "feito", at: now }).where(and(eq(caseEvents.inquiryId, inquiryId), eq(caseEvents.stepKey, "liquidacao"), eq(caseEvents.status, "pendente")));
@@ -175,7 +185,7 @@ export async function settle(inquiryId: number, user: User, otherDirectCostsBrl 
     const [cli] = await tx.select().from(hubClients).where(eq(hubClients.id, inq.clientId)).limit(1);
     const [inst] = v.partnerId ? await tx.select().from(partners).where(eq(partners.id, v.partnerId)).limit(1) : [];
     const p = inq.params as any; const q = v.quote as any;
-    const pin = { direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: Number(v.clientRate), costRate: num(v.costRate), iofPct: Number(v.iofPct), irPct: v.irPct, institutionFeesBrl: Number(v.institutionFeesBrl), passedFeesBrl: Number(v.passedFeesBrl), settlementDays: v.settlementDays };
+    const pin = { direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: Number(v.clientRate), costRate: num(v.costRate) ?? costRateOverride ?? null, iofPct: Number(v.iofPct), irPct: v.irPct, institutionFeesBrl: Number(v.institutionFeesBrl), passedFeesBrl: Number(v.passedFeesBrl), settlementDays: v.settlementDays };
     const eco = proposalEconomics(pin, otherDirectCostsBrl);
     const parties: Party[] = [];
     if (cli?.indicatorId) parties.push({ partyType: "indicador", partyId: cli.indicatorId });
@@ -185,7 +195,7 @@ export async function settle(inquiryId: number, user: User, otherDirectCostsBrl 
     const comm = figures ? computeCommissions(parties, rules, "cambio", figures) : { lines: [], missing: parties, total: 0 };
     const [c] = await tx.insert(closings).values({
       product: "Câmbio", bank: inst?.name ?? null, partnerId: inst?.id ?? null, inquiryId, versionId: v.id, originator: "Hub de câmbio", clientName: cli?.name ?? "",
-      currency: p.currency, quantity: String(p.amountForeign), closingRate: String(v.clientRate), coverRate: v.costRate, totalBrl: String(q.finalCost),
+      currency: p.currency, quantity: String(p.amountForeign), closingRate: String(v.clientRate), coverRate: v.costRate ?? (costRateOverride != null ? String(costRateOverride) : null), totalBrl: String(q.finalCost),
       gross: String(eco?.revenue ?? 0), taxes: "0", expenses: String(eco?.directCosts ?? 0),
       revenue: eco ? String(eco.revenue) : null, grossMargin: eco ? String(eco.grossMargin) : null, directCosts: eco ? String(eco.directCosts) : null,
       operatingMargin: eco ? String(eco.operatingMargin) : null, commissionsTotal: String(comm.total), resultAfterCommissions: eco ? String(Math.round((eco.operatingMargin - comm.total) * 100) / 100) : null,
@@ -196,6 +206,23 @@ export async function settle(inquiryId: number, user: User, otherDirectCostsBrl 
     }
     await tx.insert(caseEvents).values({ inquiryId, operationId: op.id, stepKey: "fechamento", label: eco ? `Fechamento gerado da versão ${v.version}` : `Fechamento gerado da versão ${v.version}, sem taxa de custo: margem não calculada`, owner: "hub", actor: user.email });
     return { closing: c, reason: comm.missing.length ? `Sem regra de comissão para ${comm.missing.length} parte(s).` : null };
+  });
+}
+
+/**
+ * Contratar ou cancelar. Relê a operação com a consulta travada e só grava se o estado ainda for o lido,
+ * para não competir com a liquidação (que também trava a consulta).
+ */
+export async function moveOperation(inquiryId: number, to: "contratada" | "cancelada") {
+  return db.transaction(async (tx) => {
+    await lockInquiry(tx, inquiryId);
+    const [op] = await tx.select().from(operations).where(eq(operations.inquiryId, inquiryId)).limit(1);
+    if (!op) throw new FlowError("Não há operação nesta consulta.");
+    if (op.status === "liquidada" || op.status === "cancelada") throw new FlowError("Operação já encerrada.");
+    if (to === "contratada" && !(op.status === "confirmada_cliente" && op.confirmedAt)) throw new FlowError("A contratação exige a confirmação explícita do cliente.");
+    const done = await tx.update(operations).set({ status: to, updatedAt: new Date() }).where(and(eq(operations.id, op.id), eq(operations.status, op.status))).returning({ id: operations.id });
+    if (!done.length) throw new FlowError("A operação mudou de estado enquanto você agia. Recarregue e tente de novo.");
+    return op;
   });
 }
 

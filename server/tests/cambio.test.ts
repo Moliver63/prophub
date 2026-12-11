@@ -167,7 +167,7 @@ test("liquidação gera o fechamento da versão confirmada com margem e comissõ
   const v = await caller(staff).hub.saveProposal(proposal(inq.id));
   await caller(clientUser).hub.confirm({ inquiryId: inq.id, versionId: v.versionId, accept: true });
   await caller(staff).hub.advance({ inquiryId: inq.id, to: "contratada" });
-  const r = await caller(staff).hub.advance({ inquiryId: inq.id, to: "liquidada", otherDirectCostsBrl: 20 });
+  const r = await caller(master).hub.advance({ inquiryId: inq.id, to: "liquidada", otherDirectCostsBrl: 20 });
   assert.ok(r.closingId);
   const { eq } = await import("drizzle-orm");
   const [c] = await M.db.select().from(M.s.closings).where(eq(M.s.closings.id, r.closingId));

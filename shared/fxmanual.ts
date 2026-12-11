@@ -14,7 +14,7 @@ export const MANUAL_STATUS_LABEL: Record<ManualStatus, string> = {
 };
 
 /** Limites da proposta da equipe. Validade máxima de 30 dias. */
-export const PROPOSAL_LIMITS = { maxSettlementDays: 10, maxValidityDays: 30, minValidityMinutes: 5 } as const;
+export const PROPOSAL_LIMITS = { maxSettlementDays: 10, maxValidityDays: 30, minValidityMinutes: 5, maxIofPct: 10 } as const;
 
 /** O que a equipe preenche numa versão de proposta. */
 export interface ProposalInput {
@@ -38,6 +38,7 @@ export interface ProposalInput {
 export function proposalError(p: Partial<ProposalInput>): string | null {
   const e = calcError({ amountForeign: p.amountForeign, rate: p.clientRate, iofPct: p.iofPct, irPct: p.irPct, feesBrl: p.passedFeesBrl, settlementDays: p.settlementDays });
   if (e) return e === "Informe a taxa de câmbio." ? "Informe a taxa ao cliente." : e;
+  if (p.iofPct != null && p.iofPct > PROPOSAL_LIMITS.maxIofPct) return `IOF acima de ${PROPOSAL_LIMITS.maxIofPct}% não é aceito. Confira o percentual digitado.`;
   if (p.costRate != null && !(p.costRate > 0)) return "A taxa de custo precisa ser maior que zero.";
   if (p.institutionFeesBrl == null || !Number.isFinite(p.institutionFeesBrl) || p.institutionFeesBrl < 0) return "Informe as tarifas da instituição em reais (0 se não houver).";
   return null;

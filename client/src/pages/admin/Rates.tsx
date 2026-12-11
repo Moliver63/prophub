@@ -14,15 +14,15 @@ export default function RatesAdmin({ isMaster }: { isMaster: boolean }) {
     <div>
       <h1 className="h2">Alíquotas e comissões</h1>
       <p className="muted small">Tudo aqui é preenchido pela equipe. O sistema não traz alíquota nem percentual pronto. Cada alteração fica na auditoria com o valor anterior, o novo e quem mudou.</p>
-      <TaxRates toast={toast.show} />
+      <TaxRates toast={toast.show} isMaster={isMaster} />
       <Rules toast={toast.show} isMaster={isMaster} />
-      <Referrals toast={toast.show} />
+      <Referrals toast={toast.show} isMaster={isMaster} />
       {toast.node}
     </div>
   );
 }
 
-function TaxRates({ toast }: { toast: (m: string) => void }) {
+function TaxRates({ toast, isMaster }: { toast: (m: string) => void; isMaster: boolean }) {
   const q = trpc.hub.taxRates.useQuery(); const utils = trpc.useUtils();
   const blank = { purpose: "", direction: "saida", iof: "", ir: "0", note: "", active: true };
   const [f, setF] = useState<typeof blank | null>(null); const [err, setErr] = useState("");
@@ -30,11 +30,11 @@ function TaxRates({ toast }: { toast: (m: string) => void }) {
   const set = (k: string) => (e: any) => setF({ ...f!, [k]: e.target.value });
   return (
     <section style={{ marginTop: 24 }}>
-      <div className="row between"><h2 className="h3" style={{ margin: 0 }}>IOF e IR por finalidade</h2><button className="btn sm primary" onClick={() => { setErr(""); setF({ ...blank }); }}>Nova alíquota</button></div>
+      <div className="row between"><h2 className="h3" style={{ margin: 0 }}>IOF e IR por finalidade</h2>{isMaster && <button className="btn sm primary" onClick={() => { setErr(""); setF({ ...blank }); }}>Nova alíquota</button>}</div>
       <p className="muted small">A finalidade escolhida pelo cliente puxa a alíquota daqui na consulta automática, na proposta da equipe e no Boletador. Sem alíquota cadastrada, a consulta automática pula a simulação e a equipe informa à mão. As finalidades sugeridas são as mesmas do formulário do cliente.</p>
       <div className="tablewrap"><table><thead><tr><th>Finalidade</th><th>Sentido</th><th>IOF</th><th>IR</th><th>Observação</th><th>Atualizado</th><th>Status</th><th></th></tr></thead><tbody>
         {(q.data ?? []).map((t) => <tr key={t.id}><td><b>{t.purpose}</b></td><td>{DIR[t.direction]}</td><td className="num">{num(t.iofPct, 2)}%</td><td>{t.irPct ? `${t.irPct}%` : "Sem IR"}</td><td className="small">{t.note ?? ""}</td><td className="small muted">{t.updatedBy}<br />{dt(t.updatedAt as any)}</td><td><span className={`pill ${t.active ? "ok" : ""}`}>{t.active ? "Ativa" : "Inativa"}</span></td>
-          <td><button className="linkbtn" onClick={() => { setErr(""); setF({ purpose: t.purpose, direction: t.direction, iof: num(t.iofPct, 2), ir: String(t.irPct), note: t.note ?? "", active: t.active }); }}>Editar</button></td></tr>)}
+          <td>{isMaster && <button className="linkbtn" onClick={() => { setErr(""); setF({ purpose: t.purpose, direction: t.direction, iof: num(t.iofPct, 2), ir: String(t.irPct), note: t.note ?? "", active: t.active }); }}>Editar</button>}</td></tr>)}
         {!q.data?.length && <tr><td colSpan={8} className="muted">Nenhuma alíquota cadastrada ainda.</td></tr>}
       </tbody></table></div>
       {f && <form className="card" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); setErr(""); const iof = f.iof.trim() === "" ? NaN : parseNum(f.iof); if (!(iof >= 0)) return setErr("Informe o IOF em %."); save.mutate({ purpose: f.purpose, direction: f.direction as any, iofPct: iof, irPct: Number(f.ir) as 0 | 15 | 25, note: f.note || null, active: f.active }); }}>
@@ -92,7 +92,7 @@ function Rules({ toast, isMaster }: { toast: (m: string) => void; isMaster: bool
   );
 }
 
-function Referrals({ toast }: { toast: (m: string) => void }) {
+function Referrals({ toast, isMaster }: { toast: (m: string) => void; isMaster: boolean }) {
   const q = trpc.hub.clientsReferral.useQuery(); const parties = trpc.hub.commissionParties.useQuery(); const utils = trpc.useUtils();
   const m = trpc.hub.setClientReferral.useMutation({ onSuccess: () => { utils.hub.clientsReferral.invalidate(); toast("Origem do cliente salva."); }, onError: (e) => toast(errMsg(e)) });
   const [filter, setFilter] = useState("");
@@ -100,12 +100,12 @@ function Referrals({ toast }: { toast: (m: string) => void }) {
   return (
     <section style={{ marginTop: 36 }}>
       <h2 className="h3">Quem trouxe cada cliente do hub</h2>
-      <p className="muted small">Na liquidação, o fechamento calcula a comissão do indicador e do parceiro ligados ao cliente, pela regra de cada um.</p>
+      <p className="muted small">Na liquidação, o fechamento calcula a comissão do indicador e do parceiro ligados ao cliente, pela regra de cada um.{!isMaster && " Só o master altera quem recebe a comissão."}</p>
       <Field label="Buscar cliente" style={{ maxWidth: 320 }}><input value={filter} onChange={(e) => setFilter(e.target.value)} /></Field>
       <div className="tablewrap"><table><thead><tr><th>Cliente</th><th>Indicador</th><th>Parceiro comercial</th></tr></thead><tbody>
         {rows.map((c) => <tr key={c.id}><td><b>{c.name}</b> <span className="muted small">{c.type}</span></td>
-          <td><select className="sel" value={c.indicatorId ?? ""} onChange={(e) => m.mutate({ clientId: c.id, indicatorId: e.target.value ? Number(e.target.value) : null, referralPartnerId: c.referralPartnerId })}><option value="">Nenhum</option>{(parties.data?.indicators ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></td>
-          <td><select className="sel" value={c.referralPartnerId ?? ""} onChange={(e) => m.mutate({ clientId: c.id, indicatorId: c.indicatorId, referralPartnerId: e.target.value ? Number(e.target.value) : null })}><option value="">Nenhum</option>{(parties.data?.partners ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></td></tr>)}
+          <td><select className="sel" disabled={!isMaster} value={c.indicatorId ?? ""} onChange={(e) => m.mutate({ clientId: c.id, indicatorId: e.target.value ? Number(e.target.value) : null, referralPartnerId: c.referralPartnerId })}><option value="">Nenhum</option>{(parties.data?.indicators ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></td>
+          <td><select className="sel" disabled={!isMaster} value={c.referralPartnerId ?? ""} onChange={(e) => m.mutate({ clientId: c.id, indicatorId: c.indicatorId, referralPartnerId: e.target.value ? Number(e.target.value) : null })}><option value="">Nenhum</option>{(parties.data?.partners ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></td></tr>)}
         {!rows.length && <tr><td colSpan={3} className="muted">Nenhum cliente.</td></tr>}
       </tbody></table></div>
     </section>

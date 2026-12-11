@@ -1,7 +1,7 @@
 import { computeCommissions, type RuleLike } from "../../shared/commission";
 import { indicatorRule } from "./hub/commissionRules";
 import crypto from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../db";
 import { demands, demandDocs, indicators, commissions, closings } from "../schema";
 import { buildChecklist, type Profile, type ServiceKey, type DocStatus } from "../../shared/catalog";
@@ -41,26 +41,45 @@ export async function demandReadiness(demandId: number) {
  * sem regra, usa o percentual do cadastro do indicador sobre o resultado líquido, como nos contratos antigos.
  * Margem operacional antes das comissões, num lançamento manual: bruto − tributos − despesas.
  */
-export async function registerClosing(input: typeof closings.$inferInsert, actor = "sistema") {
+export class DuplicateClosingError extends Error { constructor(public existingId: number, public minutes: number) { super(`Já existe um fechamento idêntico (nº ${existingId}) lançado há ${minutes} min. Se for outra operação, confirme o lançamento duplicado.`); } }
+const DUPLICATE_WINDOW_MIN = 15;
+
+export async function registerClosing(input: typeof closings.$inferInsert, actor = "sistema", opts: { allowDuplicate?: boolean } = {}) {
   const gross = Number(input.gross), taxes = Number(input.taxes ?? 0), expenses = Number(input.expenses ?? 0);
   const operatingMargin = Math.round((gross - taxes - expenses) * 100) / 100;
-  const [c] = await db.insert(closings).values({ ...input, revenue: String(gross), directCosts: String(expenses), operatingMargin: String(operatingMargin), createdBy: actor }).returning();
-  let commission = null;
-  const indicatorId = c.indicatorId ?? (c.demandId ? (await db.select().from(demands).where(eq(demands.id, c.demandId)).limit(1))[0]?.indicatorId : null);
+  // tudo que usa o banco global fica antes da transação (a conexão única do PGlite travaria)
+  const indicatorId = input.indicatorId ?? (input.demandId ? (await db.select().from(demands).where(eq(demands.id, input.demandId)).limit(1))[0]?.indicatorId : null);
+  let ind: typeof indicators.$inferSelect | undefined, rule: Awaited<ReturnType<typeof indicatorRule>> | null = null;
   if (indicatorId) {
-    const [ind] = await db.select().from(indicators).where(eq(indicators.id, indicatorId)).limit(1);
+    [ind] = await db.select().from(indicators).where(eq(indicators.id, indicatorId)).limit(1);
+    if (ind && ind.status === "ativo") rule = await indicatorRule(ind.id, input.product);
+  }
+  return db.transaction(async (tx) => {
+    // lançamentos idênticos e simultâneos esperam um pelo outro; o segundo enxerga o primeiro
+    const key = [input.product, (input.clientName ?? "").trim().toLowerCase(), input.bank ?? "", input.demandId ?? "", gross, taxes, expenses].join("|");
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"closing:" + key}))`);
+    if (!opts.allowDuplicate) {
+      const since = new Date(Date.now() - DUPLICATE_WINDOW_MIN * 60_000);
+      const [dup] = await tx.select().from(closings).where(and(
+        eq(closings.product, input.product), sql`lower(trim(${closings.clientName})) = ${(input.clientName ?? "").trim().toLowerCase()}`,
+        sql`coalesce(${closings.bank}, '') = ${input.bank ?? ""}`, input.demandId ? eq(closings.demandId, input.demandId) : sql`${closings.demandId} is null`,
+        sql`${closings.gross} = ${gross}`, sql`${closings.taxes} = ${taxes}`, sql`${closings.expenses} = ${expenses}`,
+        sql`${closings.inquiryId} is null`, sql`${closings.closedAt} > ${since}`)).orderBy(desc(closings.id)).limit(1);
+      if (dup) throw new DuplicateClosingError(dup.id, Math.max(0, Math.round((Date.now() - new Date(dup.closedAt).getTime()) / 60_000)));
+    }
+    const [c] = await tx.insert(closings).values({ ...input, revenue: String(gross), directCosts: String(expenses), operatingMargin: String(operatingMargin), createdBy: actor }).returning();
+    let commission = null;
     if (ind && ind.status === "ativo") {
-      const rule = await indicatorRule(ind.id, c.product);
       const rules: RuleLike[] = rule ? [rule] : [{ id: 0, partyType: "indicador", indicatorId: ind.id, partnerId: null, product: "*", pct: Number(ind.commissionPct), base: "resultado_liquido", active: true }];
       const r = computeCommissions([{ partyType: "indicador", partyId: ind.id }], rules, c.product, { gross, taxes, expenses, operatingMargin });
       const l = r.lines[0];
       if (l) {
-        [commission] = await db.insert(commissions).values({ partyType: "indicador", indicatorId: ind.id, closingId: c.id, ruleId: rule ? rule.id : null, pct: String(l.pct), base: l.base, baseAmount: String(l.baseAmount), netResult: String(Math.round((gross - taxes - expenses) * 100) / 100), amount: String(l.amount) }).onConflictDoNothing().returning();
-        await db.update(closings).set({ commissionsTotal: String(l.amount), resultAfterCommissions: String(Math.round((operatingMargin - l.amount) * 100) / 100) }).where(eq(closings.id, c.id));
+        [commission] = await tx.insert(commissions).values({ partyType: "indicador", indicatorId: ind.id, closingId: c.id, ruleId: rule ? rule.id : null, pct: String(l.pct), base: l.base, baseAmount: String(l.baseAmount), netResult: String(Math.round((gross - taxes - expenses) * 100) / 100), amount: String(l.amount) }).onConflictDoNothing().returning();
+        await tx.update(closings).set({ commissionsTotal: String(l.amount), resultAfterCommissions: String(Math.round((operatingMargin - l.amount) * 100) / 100) }).where(eq(closings.id, c.id));
       }
     }
-  }
-  return { closing: c, commission };
+    return { closing: c, commission };
+  });
 }
 
 export async function stageCounts() {

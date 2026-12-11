@@ -68,16 +68,21 @@ export function ManualRequest({ v }: { v: View }) {
 
 /** Botões de etapa da equipe: contratada, liquidada (com outros custos diretos) e cancelada. */
 export function StageButtons({ v, onDone, toast }: { v: View; onDone: () => void; toast: (m: string) => void }) {
-  const op = v.operation; const [other, setOther] = useState("0");
+  const op = v.operation; const [other, setOther] = useState("0"); const [cost, setCost] = useState("");
+  const isMaster = trpc.auth.me.useQuery().data?.role === "master";
   const adv = trpc.hub.advance.useMutation({ onSuccess: (r: any) => { onDone(); toast(r?.warning ? `Etapa registrada. ${r.warning}` : r?.closingId ? "Liquidada. Fechamento gerado no Financeiro." : "Etapa registrada."); }, onError: (e) => toast(errMsg(e)) });
   if (!op) return null;
   return (
     <>
       {op.status === "confirmada_cliente" && <button className="btn sm primary" onClick={() => adv.mutate({ inquiryId: v.inquiry.id, to: "contratada" })}>Marcar contratada</button>}
       {op.status === "contratada" && <span className="row" style={{ gap: 8 }}>
-        <label className="small muted" htmlFor="oc">Outros custos diretos (R$)</label>
-        <input id="oc" className="sel" style={{ width: 110 }} inputMode="decimal" value={other} onChange={(e) => setOther(e.target.value)} />
-        <button className="btn sm primary" disabled={adv.isPending} onClick={() => { const n = other.trim() === "" ? 0 : parseNum(other); if (!(n >= 0)) return toast("Outros custos precisam ser zero ou mais."); adv.mutate({ inquiryId: v.inquiry.id, to: "liquidada", otherDirectCostsBrl: n }); }}>Marcar liquidada e gerar fechamento</button>
+        {isMaster && <>
+          <label className="small muted" htmlFor="oc">Outros custos diretos (R$)</label>
+          <input id="oc" className="sel" style={{ width: 110 }} inputMode="decimal" value={other} onChange={(e) => setOther(e.target.value)} />
+          <label className="small muted" htmlFor="oct">Taxa de custo (só se a proposta não tiver)</label>
+          <input id="oct" className="sel" style={{ width: 90 }} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="5,2000" />
+        </>}
+        <button className="btn sm primary" disabled={adv.isPending} onClick={() => { const n = other.trim() === "" ? 0 : parseNum(other); if (!(n >= 0)) return toast("Outros custos precisam ser zero ou mais."); const c = cost.trim() === "" ? undefined : parseNum(cost); if (c !== undefined && !(c > 0)) return toast("Informe uma taxa de custo maior que zero."); adv.mutate({ inquiryId: v.inquiry.id, to: "liquidada", ...(isMaster ? { otherDirectCostsBrl: n, ...(c ? { costRate: c } : {}) } : {}) }); }}>Marcar liquidada e gerar fechamento</button>
       </span>}
       {!["liquidada", "cancelada"].includes(op.status) && <button className="btn sm" onClick={() => adv.mutate({ inquiryId: v.inquiry.id, to: "cancelada" })}>Cancelar operação</button>}
     </>
@@ -155,6 +160,8 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
   const irVal = f.ir !== "" ? f.ir : tax ? String(tax.irPct) : "";
   const [step, setStep] = useState<"form" | "preview">("form");
   const [err, setErr] = useState("");
+  const [allowLoss, setAllowLoss] = useState(false);
+  const isMaster = trpc.auth.me.useQuery().data?.role === "master";
   const send = trpc.hub.saveProposal.useMutation({ onSuccess: (r) => onSent(r.renewed), onError: (e) => { setErr(errMsg(e)); setStep("form"); } });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => { setF({ ...f, [k]: e.target.value }); setErr(""); };
   const nOr = (s: string) => (s.trim() === "" ? NaN : parseNum(s));
@@ -222,7 +229,8 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
                 </tbody>
               </table>
             ) : <p className="muted small">Sem taxa de custo, a margem não é calculada nesta versão.</p>}
-            {eco && eco.operatingMargin < 0 && <p className="err">Margem negativa: a Propósito perde dinheiro nesta proposta.</p>}
+            {eco && eco.operatingMargin < 0 && <p className="err">Margem negativa: a Propósito perde dinheiro nesta proposta. {isMaster ? "Para enviar, marque a autorização abaixo." : "Só o master pode autorizar o envio."}</p>}
+            {eco && eco.operatingMargin < 0 && isMaster && <label className="check"><input type="checkbox" checked={allowLoss} onChange={(e) => setAllowLoss(e.target.checked)} /><span>Autorizo enviar esta proposta com prejuízo</span></label>}
           </div>
         </div>
       )}
@@ -233,7 +241,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
           <button type="button" className="btn primary sm" disabled={send.isPending} onClick={() => send.mutate({
             inquiryId: v.inquiry.id, offerId, institutionId: Number(f.inst), sourceReference: f.sref || null, costRate: vals.costRate, clientRate: vals.clientRate,
             iofPct: vals.iofPct, irPct: vals.irPct, institutionFeesBrl: vals.institutionFeesBrl, passedFeesBrl: vals.passedFeesBrl, settlementDays: vals.settlementDays,
-            validUntil: validIso, clientNote: f.note || null, internalNote: f.internal || null,
+            validUntil: validIso, clientNote: f.note || null, internalNote: f.internal || null, allowLoss: allowLoss || undefined,
           })}>{send.isPending ? "Enviando…" : last ? "Enviar nova versão" : "Enviar proposta"}</button>
           <button type="button" className="btn sm" disabled={send.isPending} onClick={() => setStep("form")}>Voltar e ajustar</button>
         </>}

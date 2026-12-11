@@ -72,7 +72,7 @@ export default function DemandWizard() {
         <p className="muted" style={{ marginBottom: 6 }}>Seu protocolo</p>
         <p className="display" style={{ fontSize: 44, margin: "0 0 12px" }}>{done.protocol}</p>
         <p>Enviamos o link de acompanhamento para <b>{c.email}</b>. O próximo passo é anexar os {checklist.filter((i) => i.required).length} documentos obrigatórios do seu checklist.</p>
-        <div className="row"><Link href={`/acompanhar?protocolo=${done.protocol}&email=${encodeURIComponent(c.email)}`} className="btn primary">Enviar documentos agora</Link><Link href="/" className="btn">Voltar ao início</Link></div>
+        <div className="row"><Link href={`/acompanhar?protocolo=${done.protocol}`} className="btn primary">Enviar documentos agora</Link><Link href="/" className="btn">Voltar ao início</Link></div>
       </div>
     </div>
   );
