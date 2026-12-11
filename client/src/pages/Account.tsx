@@ -4,6 +4,8 @@ import { trpc, errMsg } from "../lib/trpc";
 import { Field, Button, GoogleG } from "../components/ui";
 import { GOOGLE_ERRORS } from "@shared/oauth";
 import { dateBR } from "@shared/format";
+import { homeOf } from "../lib/areas";
+import { useModules } from "../lib/modules";
 
 const ROLE: Record<string, string> = { master: "Administrador", analista: "Equipe", assessor: "Assessor", indicador: "Indicador", cliente: "Cliente" };
 
@@ -18,6 +20,8 @@ export default function Account() {
   const [un, setUn] = useState("");
   const chEmail = trpc.auth.changeEmail.useMutation();
   const chPw = trpc.auth.changePassword.useMutation();
+  const mods = useModules();
+  const logout = trpc.auth.logout.useMutation({ onSuccess: async () => { await utils.invalidate(); go("/entrar"); } });
   const [em, setEm] = useState({ email: "", password: "" });
   const [cp, setCp] = useState({ current: "", password: "" });
   const [pw, setPwd] = useState("");
@@ -98,7 +102,7 @@ export default function Account() {
           <Button className="primary" style={{ marginTop: 14 }} loading={chEmail.isPending}>Alterar e-mail</Button>
         </form>
       )}
-      <p style={{ marginTop: 24 }}><Link href={["master", "analista"].includes(me.data.role) ? "/admin" : me.data.role === "indicador" ? "/portal" : "/hub"} className="btn">Voltar à minha área</Link></p>
+      <p className="row" style={{ marginTop: 24 }}><Link href={homeOf(me.data, mods.show("site_hub_cliente"))} className="btn">Voltar à minha área</Link><button type="button" className="btn" disabled={logout.isPending} onClick={() => logout.mutate()}>Sair</button></p>
     </div>
   );
 }

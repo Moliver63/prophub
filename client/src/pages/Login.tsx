@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useModules } from "../lib/modules";
 import { trpc, errMsg } from "../lib/trpc";
 import { Field, Logo, Button, GoogleG } from "../components/ui";
+import { homeOf } from "../lib/areas";
 import { GOOGLE_ERRORS } from "@shared/oauth";
 import { ROLE_LABEL } from "@shared/staff";
 
@@ -25,7 +26,7 @@ export default function Login() {
   const gErr = qs.get("google_erro");
   useEffect(() => { if (gErr) setErr(GOOGLE_ERRORS[gErr] ?? GOOGLE_ERRORS.falha); }, [gErr]);
   const pending = g.data?.pending ?? null;
-  const dest = (role: string, approved = true) => (["master", "analista"].includes(role) ? "/admin" : role === "indicador" || (role === "cliente" && !approved) ? "/portal" : "/hub");
+  const dest = (role: string, approved = true) => homeOf({ role, approved }, mods.show("site_hub_cliente"));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
@@ -50,11 +51,22 @@ export default function Login() {
   };
   const cancelGoogle = async () => { setErr(""); await fetch("/api/auth/google/cancelar", { method: "POST" }).catch(() => {}); await utils.auth.google.invalidate(); go("/entrar"); };
   const busy = login.isPending || reg.isPending || confirm.isPending;
+  const me = trpc.auth.me.useQuery();
+  const out = trpc.auth.logout.useMutation({ onSuccess: () => utils.invalidate() });
 
   return (
     <div className="login">
       <div>
         <Link href="/" className="back" aria-label="Voltar à página inicial"><Logo /></Link>
+        {me.data && !pending && (
+          <div className="card">
+            <h1 style={{ fontSize: 22, marginBottom: 4 }}>Você já entrou</h1>
+            <p className="muted small">Conectado como <b>{me.data.email}</b>.</p>
+            <Link href={dest(me.data.role, me.data.approved)} className="btn primary block" style={{ marginTop: 16 }}>Ir para a minha área</Link>
+            <Button className="block" style={{ marginTop: 10 }} type="button" loading={out.isPending} onClick={() => out.mutate()}>Sair e entrar com outra conta</Button>
+          </div>
+        )}
+        {!(me.data && !pending) && <>
 
         {pending?.kind === "link" && (
           <form className="card" onSubmit={submit}>
@@ -116,6 +128,7 @@ export default function Login() {
             {mods.show("site_acompanhar") && !mods.settings.maintenance.on && <p className="small" style={{ textAlign: "center", margin: "4px 0 0" }}><Link href="/acompanhar">Acompanhar demanda com protocolo e e-mail</Link></p>}
           </form>
         )}
+        </>}
       </div>
     </div>
   );

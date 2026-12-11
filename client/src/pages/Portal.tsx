@@ -4,6 +4,7 @@ import { trpc } from "../lib/trpc";
 import { DemandView } from "./Track";
 import { STAGES, SERVICE_BY_KEY } from "@shared/catalog";
 import { brl, dateBR } from "@shared/format";
+import { useModules } from "../lib/modules";
 
 function Indicator() {
   const q = trpc.indicator.mine.useQuery();
@@ -51,6 +52,7 @@ export default function Portal() {
   const waiting = !!me.data && me.data.role === "cliente" && !me.data.approved;
   const list = trpc.portal.myDemands.useQuery(undefined, { enabled: !!me.data && !waiting });
   const [sel, setSel] = useState("");
+  const mods = useModules();
   const one = trpc.portal.demand.useQuery({ protocol: sel }, { enabled: !!sel });
   if (me.isLoading) return null;
   if (!me.data) return <div className="narrow page-head"><h1 className="page-title">Entre para ver suas demandas</h1><p><Link href="/entrar" className="btn primary">Entrar</Link></p></div>;
@@ -60,15 +62,16 @@ export default function Portal() {
       <h1 className="page-title" style={{ marginTop: 8 }}>Aguardando aprovação</h1>
       <p className="muted">Olá, {me.data!.name.split(" ")[0]}. Seu login está confirmado, mas o acesso completo depende do ok da equipe da Propósito. Avisamos por e-mail em {me.data!.email} assim que for liberado.</p>
       <p className="small muted">Enquanto isso, você pode <Link href="/acompanhar">acompanhar uma demanda</Link> com protocolo e e-mail.</p>
-      <p><button className="btn" onClick={() => logout.mutate()}>Sair</button></p>
+      <p className="row"><Link href="/conta" className="btn">Minha conta</Link><button className="btn" onClick={() => logout.mutate()}>Sair</button></p>
     </div>
   );
   return (
     <div className="wrap" style={{ padding: "48px 0 0" }}>
       <div className="row between" style={{ marginBottom: 28 }}>
         <div><span className="eyebrow">Minha área</span><h1 className="page-title" style={{ marginTop: 8 }}>Olá, {me.data.name.split(" ")[0]}.</h1></div>
-        <button className="btn" onClick={() => logout.mutate()}>Sair</button>
+        <div className="row">{["cliente", "assessor"].includes(me.data.role) && mods.show("site_hub_cliente") && <Link href="/hub" className="btn">{me.data.role === "assessor" ? "Área do assessor" : "Hub financeiro"}</Link>}<Link href="/conta" className="btn">Minha conta</Link><button className="btn" onClick={() => logout.mutate()}>Sair</button></div>
       </div>
+      {["master", "analista"].includes(me.data.role) && <p className="banner" role="status">Esta é a área de clientes e indicadores. O seu painel é o da equipe: <Link href="/admin">abrir painel</Link>.</p>}
       {me.data.role === "indicador" && <Indicator />}
       <h2 className="display" style={{ fontSize: 36, marginBottom: 16 }}>Minhas demandas</h2>
       {!sel ? (

@@ -97,3 +97,10 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Abas repetidas do hub (Painel, Demandas, Câmbio, Instituições) ocultas por padrão.
 - Migração 0011 (aditiva). Detalhes em BASE_CRM.md.
 - Pendente: aprovar etapa do Pipeline direto no card do site (hoje é pela demanda); sincronização de indicações de parceiros com Leads.
+
+## Sessão 14 (11/12/2026): auditoria de botões por perfil
+- Varredura com login de master, analista, assessor, cliente e indicador, clicando em todos os botões que não gravam nem apagam. Painel da equipe completo, sem erro de servidor.
+- Corrigido: menu da conta no topo do site para qualquer perfil logado (atalhos da área, Minha conta, Sair), também no menu do celular. Regra única de destino em `client/src/lib/areas.ts` (`homeOf`, `areaLinks`), usada no login, no topo e em Minha conta.
+- Minha conta ganhou Sair. Portal ganhou Minha conta e atalho para o hub; hub ganhou Minhas demandas.
+- Indicador não entra mais no hub (vai para o portal) e o hub só mostra "Área do assessor" e Cadastrar cliente para assessor e equipe.
+- Tela de login com sessão aberta mostra "Você já entrou", com Ir para a minha área e Sair e entrar com outra conta.

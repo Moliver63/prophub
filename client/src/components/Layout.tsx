@@ -8,6 +8,34 @@ import { SERVICES } from "@shared/catalog";
 import { LEGAL_PATHS, COPYRIGHT_YEAR, CREATOR } from "@shared/legal";
 import { PROPOSITO_ENTITIES, PROPOSITO_ADDRESS } from "@shared/contract";
 import { useModules, MaintenanceNotice } from "../lib/modules";
+import { areaLinks, homeOf } from "../lib/areas";
+
+/** Menu da conta no topo: atalhos da área, Minha conta e Sair, para qualquer perfil logado. */
+function AccountMenu({ name, links, onLogout, busy }: { name: string; links: { to: string; label: string }[]; onLogout: () => void; busy: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const [loc] = useLocation();
+  useEffect(() => { setOpen(false); }, [loc]);
+  useEffect(() => {
+    if (!open) return;
+    const k = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const d = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("keydown", k); document.addEventListener("mousedown", d);
+    return () => { document.removeEventListener("keydown", k); document.removeEventListener("mousedown", d); };
+  }, [open]);
+  return (
+    <div className="acct" ref={ref}>
+      <button type="button" className="btn sm ghost-light acct-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="acct-av" aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</span>{name.split(" ")[0]}<span aria-hidden="true" className="acct-chev">▾</span>
+      </button>
+      {open && <div className="acct-menu" role="menu">
+        {links.map((l) => <Link key={l.to} href={l.to} role="menuitem">{l.label}</Link>)}
+        <Link href="/conta" role="menuitem">Minha conta</Link>
+        <button type="button" role="menuitem" className="acct-out" disabled={busy} onClick={onLogout}>Sair</button>
+      </div>}
+    </div>
+  );
+}
 
 /** Faixa de cotações do TradingView no topo, em movimento. Se o serviço não responder, mostra a PTAX do BC (referência oficial, não cotação comercial executável). */
 function Ticker() {
@@ -33,7 +61,11 @@ export function PublicLayout({ children }: { children: ReactNode }) {
   const demandBtn = !down && mods.show("site_demanda");
   const headRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const dest = me.data ? (["master", "analista"].includes(me.data.role) ? "/admin" : (me.data.role === "indicador" ? "/portal" : "/hub")) : "/entrar";
+  const hubOn = mods.show("site_hub_cliente");
+  const dest = me.data ? homeOf(me.data, hubOn) : "/entrar";
+  const links = me.data ? areaLinks(me.data, hubOn) : [];
+  const utils = trpc.useUtils();
+  const logout = trpc.auth.logout.useMutation({ onSuccess: async () => { await utils.invalidate(); go("/entrar"); } });
 
   useEffect(() => { setOpen(false); }, [loc]);
   useEffect(() => {
@@ -61,7 +93,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
           <Link href="/" className="brand" aria-label="Propósito Partners, Hub Financeiro. Página inicial"><Logo /><span className="brand-sub">Hub Financeiro</span></Link>
           <nav className="nav" aria-label="Principal">{navItems.map(nav)}</nav>
           <div className="actions">
-            <Link href={dest} className="btn sm ghost-light">{me.data ? "Minha área" : "Entrar"}</Link>
+            {me.data ? <AccountMenu name={me.data.name} links={links} onLogout={() => logout.mutate()} busy={logout.isPending} /> : <Link href={dest} className="btn sm ghost-light">Entrar</Link>}
             {demandBtn && <Link href="/demanda" className="btn sm primary">Abrir demanda</Link>}
           </div>
           <button ref={toggleRef} className="menu-toggle" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="menu-movel" aria-label={open ? "Fechar menu" : "Abrir menu"}><Icon name={open ? "close" : "menu"} /></button>
@@ -69,8 +101,9 @@ export function PublicLayout({ children }: { children: ReactNode }) {
         <div className="drawer" id="menu-movel" hidden={!open}>
           <nav className="wrap" aria-label="Menu móvel">
             {navItems.map(nav)}
+            {me.data && <div className="drawer-acct"><span className="small">{me.data.name}</span>{links.map((l) => <Link key={l.to} href={l.to}>{l.label}</Link>)}<Link href="/conta">Minha conta</Link><button type="button" className="linkfoot" onClick={() => logout.mutate()}>Sair</button></div>}
             <div className="drawer-actions">
-              <Link href={dest} className="btn ghost-light">{me.data ? "Minha área" : "Entrar"}</Link>
+              {!me.data && <Link href={dest} className="btn ghost-light">Entrar</Link>}
               {demandBtn && <Link href="/demanda" className="btn primary">Abrir demanda</Link>}
             </div>
           </nav>

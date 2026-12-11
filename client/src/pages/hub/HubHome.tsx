@@ -16,12 +16,12 @@ export default function HubHome() {
   if (me.isLoading) return null;
   if (!me.data) return <div className="narrow page-head"><h1 className="page-title">Hub financeiro</h1><p className="muted">Entre para consultar, comparar e acompanhar suas operações.</p><Link href="/entrar" className="btn primary">Entrar</Link></div>;
   const d = ov.data; const unread = (notes.data ?? []).filter((n) => !n.readAt);
-  const isPro = d && d.role !== "cliente";
+  const isPro = !!d && ["assessor", "master", "analista"].includes(d.role);
   return (
     <div className="wrap hub">
       <div className="page-head row between">
         <div><span className="eyebrow">{isPro ? "Área do assessor" : "Seu hub financeiro"}</span><h1 className="page-title">Operações e consultas</h1></div>
-        <div className="row"><Link href="/hub/alertas" className="btn">Alertas e preferências</Link><Link href="/hub/cambio/nova" className="btn primary">Nova consulta de câmbio</Link></div>
+        <div className="row"><Link href="/portal" className="btn">Minhas demandas</Link><Link href="/hub/alertas" className="btn">Alertas e preferências</Link><Link href="/hub/cambio/nova" className="btn primary">Nova consulta de câmbio</Link></div>
       </div>
       {d && (
         <div className="hub-products" aria-label="Produtos">

@@ -638,3 +638,17 @@ fieldset.chk { border: 0; padding: 0; margin: 0; display: flex; flex-direction: 
 .adm-side .nb .nb-badge { margin-left: auto; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: #f2b84b; color: #1b2a44; font-size: 12px; font-weight: 800; text-align: center; }
 .home-alert { margin: 20px 24px 0; padding: 12px 16px; border: 1px solid #e3b95a; border-left-width: 4px; border-radius: 10px; background: #fff7e0; color: #4a3500; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
 .home-alert a { font-weight: 700; color: #1b3f8a; }
+
+/* Menu da conta (site público e áreas do cliente, assessor e indicador) */
+.acct { position: relative; }
+.acct-btn { gap: 8px; }
+.acct-av { width: 22px; height: 22px; border-radius: 50%; background: rgba(255,255,255,.16); display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; }
+.acct-chev { font-size: 10px; opacity: .7; }
+.acct-menu { position: absolute; right: 0; top: calc(100% + 8px); min-width: 220px; background: #fff; color: var(--navy-900); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,15,46,.18); padding: 6px; display: grid; z-index: 40; }
+.acct-menu a, .acct-menu button { display: block; text-align: left; padding: 10px 12px; border-radius: 8px; font-size: 14px; color: inherit; background: none; border: 0; font: inherit; cursor: pointer; text-decoration: none; }
+.acct-menu a:hover, .acct-menu button:hover, .acct-menu a:focus-visible, .acct-menu button:focus-visible { background: var(--line-soft); outline: none; }
+.acct-menu .acct-out { border-top: 1px solid var(--line-soft); border-radius: 0 0 8px 8px; margin-top: 4px; color: #a12a2a; }
+.drawer-acct { display: grid; gap: 4px; margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid rgba(255,255,255,.12); }
+.drawer-acct > span { color: #9fb0cc; margin-bottom: 4px; }
+.drawer-acct .linkfoot { background: none; border: 0; font: inherit; cursor: pointer; text-align: left; color: #ffb4b4; padding: 10px 0; }
+.drawer-acct a { padding: 10px 0; font-size: 16px; color: #fff; text-decoration: none; }

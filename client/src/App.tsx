@@ -21,11 +21,11 @@ import Alerts from "./pages/hub/Alerts";
 import Admin from "./pages/admin/Admin";
 import { trpc } from "./lib/trpc";
 
-/** Cadastro de cliente ainda sem aprovação não usa o hub: vai para a tela de espera em /portal, em vez de ver erros de acesso. */
+/** Cadastro de cliente ainda sem aprovação e indicador não usam o hub: vai para a tela de espera em /portal, em vez de ver erros de acesso. */
 function HubGate({ children }: { children: React.ReactNode }) {
   const me = trpc.auth.me.useQuery();
   const [, go] = useLocation();
-  const waiting = !!me.data && me.data.role === "cliente" && !me.data.approved;
+  const waiting = !!me.data && ((me.data.role === "cliente" && !me.data.approved) || me.data.role === "indicador");
   useEffect(() => { if (waiting) go("/portal"); }, [waiting, go]);
   return waiting ? null : <>{children}</>;
 }
