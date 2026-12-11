@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { trpc, errMsg } from "../../lib/trpc";
 import { Field, useToast } from "../../components/ui";
 import { StatusPill, ago } from "./parts";
-import { num } from "@shared/format";
+import { fx, num } from "@shared/format";
 
 export default function HubHome() {
   const [, go] = useLocation();
@@ -40,7 +40,7 @@ export default function HubHome() {
                 <tr key={i.id} className="clickable" onClick={() => go(`/hub/consulta/${i.id}`)}>
                   <td><Link href={`/hub/consulta/${i.id}`}>{i.protocol}</Link></td>
                   <td>{p.direction === "saida" ? "Envio" : "Recebimento"} · {p.currency}{p.purpose ? <span className="muted small"><br />{p.purpose}</span> : null}</td>
-                  <td className="n">{p.currency} {num(p.amountForeign)}</td><td><StatusPill s={i.status} /></td><td className="muted">{ago(i.createdAt as any)}</td>
+                  <td className="n">{p.currency} {fx(p.amountForeign, p.currency)}</td><td><StatusPill s={i.status} /></td><td className="muted">{ago(i.createdAt as any)}</td>
                 </tr>); })}
             </tbody></table></div>}
           {isPro && <NewClient onDone={() => { utils.hub.overview.invalidate(); toast.show("Cliente cadastrado."); }} />}

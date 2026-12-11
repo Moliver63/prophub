@@ -2,7 +2,7 @@ import { Fragment, useState } from "react";
 import { trpc, errMsg } from "../../lib/trpc";
 import { Field, Button, useToast } from "../../components/ui";
 import { STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, ROLE_LABEL, ROLE_HELP, accountState, type StaffRole, type ApprovalRole } from "@shared/staff";
-import { brl, dateBR, parseNum } from "@shared/format";
+import { brl, dateBR, parseAmount, parseNum } from "@shared/format";
 import { commissionFor } from "@shared/commission";
 
 export function Closings() {
@@ -12,7 +12,7 @@ export function Closings() {
   const [f, setF] = useState({ product: "Câmbio", clientName: "", bank: "", currency: "", quantity: "", closingRate: "", gross: "", taxes: "0", expenses: "0", demandId: "" });
   const [err, setErr] = useState("");
   const t = useToast();
-  const gross = parseNum(f.gross), taxes = parseNum(f.taxes), exp = parseNum(f.expenses);
+  const gross = parseAmount(f.gross), taxes = parseAmount(f.taxes), exp = parseAmount(f.expenses);
   const net = [gross, taxes, exp].every(Number.isFinite) ? gross - taxes - exp : NaN;
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr("");

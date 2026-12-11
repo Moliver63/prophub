@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { trpc, errMsg } from "../../lib/trpc";
 import { Field } from "../../components/ui";
 import { FX_PURPOSES } from "@shared/products";
-import { parseNum } from "@shared/format";
+import { parseAmount, parseNum } from "@shared/format";
 import { MANUAL_REGISTERED } from "@shared/fxmanual";
 
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`);
@@ -25,7 +25,7 @@ export default function FxNew() {
   const clients = ov.data?.clients ?? [];
   const clientId = f.clientId || clients[0]?.id || 0;
   const isPro = ov.data && ov.data.role !== "cliente";
-  const amount = parseNum(f.amount);
+  const amount = parseAmount(f.amount);
   const target = f.target ? parseNum(f.target) : null;
   const check = () => {
     if (!clientId) return "Escolha o cliente.";
@@ -55,7 +55,7 @@ export default function FxNew() {
         </div>
         <div className="grid2">
           <Field label="Moeda"><select value={f.currency} onChange={(e) => edit({ currency: e.target.value })}>{(cur.data ?? ["USD"]).map((c) => <option key={c}>{c}</option>)}</select></Field>
-          <Field label={`Valor em ${f.currency}`}><input inputMode="decimal" placeholder="10.000,00" value={f.amount} onChange={(e) => edit({ amount: e.target.value })} /></Field>
+          <Field label={`Valor em ${f.currency}`}><input inputMode="decimal" placeholder={f.currency === "BRL" ? "10.000,00" : "10,000.00"} value={f.amount} onChange={(e) => edit({ amount: e.target.value })} /></Field>
         </div>
         <Field label="Finalidade"><select value={f.purpose} onChange={(e) => edit({ purpose: e.target.value })}>{FX_PURPOSES.map((p) => <option key={p}>{p}</option>)}</select></Field>
         <Field label="Cotação-alvo (opcional)" hint={`Sua meta em reais por ${f.currency}. É só uma referência: a taxa da proposta vem dos parceiros ou da equipe, e o total depende dela e dos custos. Pode ficar abaixo da PTAX.`}><input inputMode="decimal" placeholder="5,40" value={f.target} onChange={(e) => edit({ target: e.target.value })} /></Field>

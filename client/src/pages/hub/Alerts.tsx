@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { trpc, errMsg } from "../../lib/trpc";
 import { Field, useToast } from "../../components/ui";
 import { ago } from "./parts";
-import { brl, num, parseNum } from "@shared/format";
+import { brl, fx, num, parseAmount, parseNum } from "@shared/format";
 
 export default function Alerts() {
   const ov = trpc.hub.overview.useQuery();
@@ -26,7 +26,7 @@ export default function Alerts() {
   if (!ov.data) return <div className="narrow page-head"><Link href="/entrar" className="btn primary">Entrar</Link></div>;
   const submit = (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
-    const a = parseNum(f.amount), t = parseNum(f.target);
+    const a = parseAmount(f.amount), t = parseNum(f.target);
     if (!(a > 0) || !(t > 0)) return setErr("Preencha valor e custo-alvo com números válidos.");
     const channels = [f.app && "app", f.email && "email", f.whatsapp && "whatsapp"].filter(Boolean) as ("app" | "email" | "whatsapp")[];
     if (!channels.length) return setErr("Escolha ao menos um canal.");
@@ -65,7 +65,7 @@ export default function Alerts() {
           <h3 className="h3">Seus alertas</h3>
           {(list.data ?? []).length === 0 ? <p className="muted">Nenhum alerta criado.</p> : <div className="stack">{list.data!.map((a) => { const p = a.params as any; return (
             <div key={a.id} className="card alert-row">
-              <div><b>{p.direction === "saida" ? "Envio" : "Recebimento"} de {p.currency} {num(p.amountForeign)}</b><br /><span className="muted small">Alvo {brl(p.targetEffectiveRate)} por {p.currency} · {a.channels.join(", ")} · {a.lastTriggeredAt ? `disparou ${ago(a.lastTriggeredAt as any)}` : "ainda não disparou"}</span></div>
+              <div><b>{p.direction === "saida" ? "Envio" : "Recebimento"} de {p.currency} {fx(p.amountForeign, p.currency)}</b><br /><span className="muted small">Alvo {brl(p.targetEffectiveRate)} por {p.currency} · {a.channels.join(", ")} · {a.lastTriggeredAt ? `disparou ${ago(a.lastTriggeredAt as any)}` : "ainda não disparou"}</span></div>
               <div className="row"><button className="btn sm" onClick={() => toggle.mutate({ id: a.id, active: !a.active })}>{a.active ? "Pausar" : "Reativar"}</button><button className="btn sm" onClick={() => del.mutate({ id: a.id })}>Excluir</button></div>
             </div>); })}</div>}
           <form className="card stack" style={{ marginTop: 24 }} onSubmit={(e) => { e.preventDefault(); setPrefs.mutate({ clientId, prefs: { priority: prefs.priority as any, maxSettlementDays: prefs.max === "" ? null : Number(prefs.max), targetEffectiveRate: prefs.target ? parseNum(prefs.target) : null } }); }}>

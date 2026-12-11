@@ -112,11 +112,11 @@ export function summaryText(o: { kind: "simulacao" | "proposta" | "contratada"; 
   const lines = [
     `Propósito Hub · Câmbio · ${label}`,
     `Protocolo ${o.protocol}`,
-    `${o.direction === "saida" ? "Envio" : "Recebimento"} de ${o.currency} ${o.amountForeign.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}${o.purpose ? ` · ${o.purpose}` : ""}`,
+    `${o.direction === "saida" ? "Envio" : "Recebimento"} de ${o.currency} ${o.amountForeign.toLocaleString(o.currency === "BRL" ? "pt-BR" : "en-US", { minimumFractionDigits: 2 })}${o.purpose ? ` · ${o.purpose}` : ""}`,
     `Parceiro: ${o.partnerName}`,
     `Taxa aplicada: ${o.q.rate.toFixed(4)} (referência PTAX ${o.q.referenceRate.toFixed(4)})`,
     `${o.direction === "saida" ? "Custo final" : "Valor líquido a receber"}: ${brl(o.q.finalCost)} (tarifas ${brl(o.q.fees)}, IOF ${brl(o.q.iof)}, IR ${brl(o.q.ir)})`,
-    `Destinatário recebe: ${o.currency} ${o.q.recipientReceives.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`,
+    `Destinatário recebe: ${o.currency} ${o.q.recipientReceives.toLocaleString(o.currency === "BRL" ? "pt-BR" : "en-US", { minimumFractionDigits: 2 })}`,
     `Prazo: D+${o.q.settlementDays}`,
   ];
   if (o.expiresAt && o.kind !== "contratada") lines.push(`Válida até ${new Date(o.expiresAt).toLocaleString("pt-BR")}`);

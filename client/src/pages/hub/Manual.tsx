@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { trpc, errMsg, type Out } from "../../lib/trpc";
 import { Field } from "../../components/ui";
 import { Countdown, StatusPill } from "./parts";
-import { brl, num, parseNum } from "@shared/format";
+import { brl, fx, num, parseNum } from "@shared/format";
 import { proposalEconomics, proposalError, proposalQuote, validityError, vsTarget } from "@shared/fxmanual";
 
 type View = Out["hub"]["inquiry"];
@@ -40,7 +40,7 @@ export function ManualRequest({ v }: { v: View }) {
       <div className="row between"><h2 id="mr-title" className="h3" style={{ margin: 0 }}>{q ? "Proposta da equipe" : "Seu pedido de cotação"}</h2><StatusPill s={v.display} /></div>
       <dl className="mx" style={{ marginTop: 14 }}>
         <div><dt>Operação</dt><dd>{out ? "Pagamento ao exterior" : "Recebimento do exterior"}</dd></div>
-        <div><dt>Valor</dt><dd className="num">{p.currency} {num(p.amountForeign)}</dd></div>
+        <div><dt>Valor</dt><dd className="num">{p.currency} {fx(p.amountForeign, p.currency)}</dd></div>
         <div><dt>Finalidade</dt><dd>{p.purpose || "Não informada"}</dd></div>
         <div><dt>Sua cotação-alvo</dt><dd className="num">{p.targetEffectiveRate ? rate4(p.targetEffectiveRate) : "Não informada"}</dd></div>
       </dl>

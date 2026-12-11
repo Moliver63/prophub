@@ -3,7 +3,7 @@ import { Link } from "wouter";
 import { trpc, errMsg, type Out } from "../../lib/trpc";
 import { Field, useToast } from "../../components/ui";
 import { KindBadge, Countdown, StatusPill, ago, dt, CHANNEL_LABEL, MODE_LABEL } from "./parts";
-import { brl, num, parseNum } from "@shared/format";
+import { brl, fx, num, parseNum } from "@shared/format";
 import { kindOfStatus, OPERATION_STATUS_LABEL, type OperationStatus } from "@shared/products";
 import { ManualRequest, ManualStaff, ProposalEditor, StageButtons, VersionHistory } from "./Manual";
 
@@ -32,7 +32,7 @@ export default function Inquiry({ id }: { id: number }) {
         <div className="row between" style={{ marginTop: 8 }}>
           <div>
             <span className="eyebrow">Câmbio · {v.inquiry.protocol}</span>
-            <h1 className="page-title">{p.direction === "saida" ? "Envio" : "Recebimento"} de {p.currency} {num(p.amountForeign)}</h1>
+            <h1 className="page-title">{p.direction === "saida" ? "Envio" : "Recebimento"} de {p.currency} {fx(p.amountForeign, p.currency)}</h1>
             <p className="muted" style={{ margin: 0 }}>{v.client.name}{p.purpose ? ` · ${p.purpose}` : ""}{ref ? <> · referência {ref.symbol} {num(ref.sell, 4)} <span className="tag">{ref.source}</span></> : null}</p>
           </div>
           <div className="row"><StatusPill s={v.display} /></div>
@@ -109,7 +109,7 @@ function OfferCard({ o, v, as, best, onShare, onDone, toast }: { o: OfferV; v: V
         <div><dt>Tarifas</dt><dd className="num">{brl(q.fees)}</dd></div>
         <div><dt>IOF</dt><dd className="num">{brl(q.iof)}</dd></div>
         <div><dt>IR</dt><dd className="num">{brl(q.ir)}</dd></div>
-        <div><dt>Destinatário recebe</dt><dd className="num">{p.currency} {num(q.recipientReceives)}</dd></div>
+        <div><dt>Destinatário recebe</dt><dd className="num">{p.currency} {fx(q.recipientReceives, p.currency)}</dd></div>
         <div><dt>Prazo</dt><dd>D+{q.settlementDays}</dd></div>
         <div><dt>Validade</dt><dd><Countdown to={o.expiresAt} /></dd></div>
       </dl>
@@ -201,7 +201,7 @@ function Scenario({ currency, amount, direction }: { currency: string; amount: n
             {pr?.ok && pr.band ? (<><b className="num">{num(pr.band.p10, 3)} a {num(pr.band.p90, 3)}</b><Band lo={pr.band.p10} mid={pr.band.p50} hi={pr.band.p90} /><span className="muted small">80% dos cenários simulados em {h} dias. Incerteza {pr.uncertainty}. {pr.basis}</span></>) : (<><b>Sem projeção agora</b><span className="muted small">{pr?.reason}</span></>)}
           </div>
           <div className="scen-block"><span className="tagk imp">Impacto no seu valor</span>
-            {d.impacto ? (<><b className="num">{brl(d.impacto.p10)} a {brl(d.impacto.p90)}</b><span className="muted small">Variação sobre {currency} {num(amount)} nos extremos da faixa. {d.impacto.note}</span></>) : <span className="muted small">Depende da projeção.</span>}
+            {d.impacto ? (<><b className="num">{brl(d.impacto.p10)} a {brl(d.impacto.p90)}</b><span className="muted small">Variação sobre {currency} {fx(amount, currency)} nos extremos da faixa. {d.impacto.note}</span></>) : <span className="muted small">Depende da projeção.</span>}
           </div>
         </div>
       )}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Field } from "../../components/ui";
 import { trpc, errMsg } from "../../lib/trpc";
-import { brl, num, parseNum } from "@shared/format";
+import { brl, fx, num, parseAmount, parseNum } from "@shared/format";
 import type { BoletaResult } from "@shared/boleta";
 import { SYMBOLS_UI } from "./symbols";
 
@@ -24,7 +24,7 @@ export default function Boletador() {
   const n = (s: string) => (s.trim() ? parseNum(s) : undefined);
   const run = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(""); setRes(null);
-    const amount = parseNum(f.amount);
+    const amount = parseAmount(f.amount);
     if (!Number.isFinite(amount)) return setErr("Informe o valor fixo em reais.");
     if (!f.bank) return setErr("Escolha a instituição.");
     if (!f.fixedIof.trim() || !f.quoteIof.trim()) return setErr("Informe o IOF ou escolha a finalidade para usar a alíquota cadastrada.");
@@ -54,7 +54,7 @@ export default function Boletador() {
       <div className="result" aria-live="polite">{!res ? <p style={{ margin: 0, color: "#b8c4da" }}>Preencha os campos e calcule.</p> : <dl>
         {res.entry != null && <><div><dt>Taxa de entrada</dt><dd>{num(res.entry, 4)}</dd></div><div><dt>Taxa de saída</dt><dd>{num(res.exit!, 4)}</dd></div></>}
         <div><dt>Taxa aplicada (BRL por {f.currency})</dt><dd>{num(res.conversion, 4)}</dd></div>
-        <div><dt>Valor em moeda estrangeira</dt><dd>{f.currency} {num(res.foreign, 2)}</dd></div>
+        <div><dt>Valor em moeda estrangeira</dt><dd>{f.currency} {fx(res.foreign, f.currency)}</dd></div>
         <div><dt>Valor bruto em reais</dt><dd>{brl(res.gross)}</dd></div><div><dt>IOF na cotação</dt><dd>{brl(res.iof)}</dd></div><div><dt>IR na cotação</dt><dd>{brl(res.ir)}</dd></div><div><dt>Tarifa</dt><dd>{brl(res.fee)}</dd></div>
         {Math.abs(res.difference) >= 0.005 && <div><dt>Diferença para o BRL FIXED</dt><dd>{brl(res.difference)}</dd></div>}
         <div className="total"><dt>{res.incoming ? "Total crédito estimado" : "Total débito estimado"}</dt><dd>{brl(res.total)}</dd></div></dl>}</div>
