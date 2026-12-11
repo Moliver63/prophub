@@ -1,8 +1,9 @@
 /**
  * Precificação e comparação de ofertas de câmbio. Funções puras.
- * Os percentuais de IOF e IR aqui são PARÂMETROS configuráveis por parceiro, não afirmações tributárias.
+ * A conta é feita pelo motor único (fxengine.ts). IOF e IR vêm da tabela de alíquotas por finalidade.
  */
-export type Direction = "saida" | "entrada"; // saída: cliente paga em BRL e envia moeda; entrada: cliente recebe moeda e converte em BRL
+import { fxCalc, rateWithSpread, type Direction, type FxQuote, type TaxRate } from "./fxengine";
+export type { Direction } from "./fxengine"; // saída: cliente paga em BRL e envia moeda; entrada: cliente recebe moeda e converte em BRL
 
 export interface PartnerPricing {
   /** spread sobre a PTAX, em % */
@@ -10,9 +11,9 @@ export interface PartnerPricing {
   feeBrl: number;
   /** tarifa em moeda estrangeira (ex.: swift), convertida pela taxa aplicada */
   feeForeign: number;
-  iofPct: number;
-  /** IR em %: 0, 15 ou 25, como no boletador */
-  irPct: 0 | 15 | 25;
+  /** legado: ignorado. IOF e IR vêm da tabela de alíquotas por finalidade. */
+  iofPct?: number;
+  irPct?: 0 | 15 | 25;
   /** D+N */
   settlementDays: number;
   /** horário-limite para liquidar no prazo, formato HH:MM */
@@ -27,45 +28,23 @@ export interface PartnerPricing {
 }
 
 export interface FxRequest { direction: Direction; currency: string; amountForeign: number }
-export interface FxQuote {
-  referenceRate: number;
-  rate: number;
-  spreadPct: number;
-  gross: number;
-  iof: number;
-  ir: number;
-  fees: number;
-  finalCost: number; // saída: total pago em BRL; entrada: BRL líquido recebido
-  effectiveRate: number; // BRL por unidade de moeda, já com tributos e tarifas
-  vsReferencePct: number;
-  recipientReceives: number; // em moeda estrangeira
-  settlementDays: number;
-}
+export type { FxQuote, TaxRate } from "./fxengine";
 
-const IR_FACTOR: Record<number, number> = { 0: 0, 15: 0.15 * 1.17647, 25: 0.25 * 1.33333 };
-
-export function priceFx(req: FxRequest, ref: { buy: number; sell: number }, p: PartnerPricing): FxQuote {
+/**
+ * Simulação pelas condições cadastradas do parceiro (spread, tarifas, prazo, limites).
+ * IOF e IR vêm da tabela de alíquotas por finalidade (tax), nunca do cadastro do parceiro.
+ */
+export function priceFx(req: FxRequest, ref: { buy: number; sell: number }, p: PartnerPricing, tax: TaxRate): FxQuote {
   if (!(req.amountForeign > 0)) throw new Error("Informe um valor maior que zero.");
   if (p.minAmount && req.amountForeign < p.minAmount) throw new Error("Valor abaixo do mínimo do parceiro.");
   if (p.maxAmount && req.amountForeign > p.maxAmount) throw new Error("Valor acima do máximo do parceiro.");
   if (p.currencies?.length && !p.currencies.includes(req.currency)) throw new Error("Moeda não atendida pelo parceiro.");
-  const sp = p.spreadPct / 100;
-  const out = req.direction === "saida";
-  const referenceRate = out ? ref.sell : ref.buy;
-  const rate = out ? referenceRate * (1 + sp) : referenceRate * (1 - sp);
-  const gross = req.amountForeign * rate;
-  const iof = gross * (p.iofPct / 100);
-  const ir = gross * (IR_FACTOR[p.irPct] ?? 0);
-  const fees = p.feeBrl + p.feeForeign * rate;
-  const finalCost = out ? gross + iof + ir + fees : gross - iof - ir - fees;
-  const effectiveRate = finalCost / req.amountForeign;
-  const interm = p.chargeMode === "SHA" ? p.intermediaryFeeForeign ?? 0 : 0;
-  return {
-    referenceRate, rate, spreadPct: p.spreadPct, gross, iof, ir, fees, finalCost, effectiveRate,
-    vsReferencePct: ((effectiveRate - referenceRate) / referenceRate) * 100,
-    recipientReceives: out ? req.amountForeign - interm : req.amountForeign,
-    settlementDays: p.settlementDays,
-  };
+  const referenceRate = req.direction === "saida" ? ref.sell : ref.buy;
+  return fxCalc({
+    direction: req.direction, amountForeign: req.amountForeign, rate: rateWithSpread(req.direction, referenceRate, p.spreadPct),
+    iofPct: tax.iofPct, irPct: tax.irPct, feesBrl: p.feeBrl, feesForeign: p.feeForeign, referenceRate, settlementDays: p.settlementDays,
+    intermediaryFeeForeign: p.chargeMode === "SHA" ? p.intermediaryFeeForeign ?? 0 : 0,
+  });
 }
 
 export interface RankInput { id: number; kind: "simulacao" | "proposta"; partnerName: string; finalCost: number; effectiveRate: number; settlementDays: number; expiresAt: number | null; partnerId: number }

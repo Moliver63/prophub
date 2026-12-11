@@ -5,7 +5,7 @@ import { Field, useToast } from "../../components/ui";
 import { KindBadge, Countdown, StatusPill, ago, dt, CHANNEL_LABEL, MODE_LABEL } from "./parts";
 import { brl, num, parseNum } from "@shared/format";
 import { kindOfStatus, OPERATION_STATUS_LABEL, type OperationStatus } from "@shared/products";
-import { ManualRequest, ManualStaff } from "./Manual";
+import { ManualRequest, ManualStaff, ProposalEditor, StageButtons, VersionHistory } from "./Manual";
 
 type View = Out["hub"]["inquiry"];
 type OfferV = View["offers"][number];
@@ -72,7 +72,7 @@ export default function Inquiry({ id }: { id: number }) {
         <aside>
           <h2 className="h3">Histórico</h2>
           <ol className="log">
-            {v.events.map((e) => <li key={e.id} className={e.status === "pendente" ? "pending" : ""}><span className="dot" /><div><b>{e.label}</b><span className="muted small">{e.status === "pendente" ? "Pendente" : dt(e.at as any)} · {e.owner}{e.mode === "manual" ? " · etapa manual" : ""}</span></div></li>)}
+            {v.events.map((e) => <li key={e.id} className={e.status === "pendente" ? "pending" : ""}><span className="dot" /><div><b>{e.label}</b><span className="muted small">{e.status === "pendente" ? "Pendente" : dt(e.at as any)} · {e.owner}{e.mode === "manual" ? " · etapa manual" : ""}{e.actor && e.actor !== "hub" ? ` · ${e.actor}` : ""}</span></div></li>)}
           </ol>
           {v.shares.length > 0 && <><h3 className="h3" style={{ marginTop: 24 }}>Compartilhamentos</h3><ul className="plain small">{v.shares.map((s) => <li key={s.id}>{CHANNEL_LABEL[s.channel]} · {s.status.replace("_", " ")} · {ago(s.at as any)}</li>)}</ul></>}
         </aside>
@@ -114,7 +114,7 @@ function OfferCard({ o, v, as, best, onShare, onDone, toast }: { o: OfferV; v: V
         <div><dt>Validade</dt><dd><Countdown to={o.expiresAt} /></dd></div>
       </dl>
       {o.pendencies.length > 0 && <ul className="pend">{o.pendencies.map((t) => <li key={t}>{t}</li>)}</ul>}
-      <p className="src muted small">Origem: {o.source}{o.reference ? ` · ref. ${o.reference}` : ""} · atualizado {ago(o.updatedAt)}</p>
+      <p className="src muted small">Origem: {o.source}{as === "equipe" && o.reference ? ` · ref. ${o.reference}` : ""} · atualizado {ago(o.updatedAt)}</p>
       <footer className="row">
         {!op && (as === "cliente" || as === "assessor") && <button className="btn primary sm" disabled={req.isPending || o.expired} onClick={() => req.mutate({ inquiryId: v.inquiry.id, offerId: o.id })}>{o.kind === "proposta" ? "Seguir com esta proposta" : "Pedir proposta formal"}</button>}
         {mine && <span className="pill dark" style={{ background: "var(--navy-900)", color: "#fff" }}>Oferta escolhida</span>}
@@ -128,55 +128,42 @@ function ConfirmPanel({ v, as, onDone }: { v: View; as: string; onDone: () => vo
   const [ok, setOk] = useState(false); const [err, setErr] = useState("");
   const m = trpc.hub.confirm.useMutation({ onSuccess: onDone, onError: (e) => setErr(errMsg(e)) });
   const o = v.offers.find((x) => x.id === v.operation!.offerId)!;
-  if (as !== "cliente") return <div className="banner warn"><b>Aguardando a confirmação do cliente.</b> Só o próprio cliente confirma. A proposta de {o.partnerName} vale até {o.expiresAt ? dt(o.expiresAt) : "—"}.</div>;
+  const pr = v.proposal;
+  const who = v.manual ? "a equipe" : o.partnerName;
+  if (!pr) return <div className="banner warn"><b>Proposta sem versão registrada.</b> A equipe precisa reenviar a proposta antes da confirmação.</div>;
+  const expired = new Date(pr.validUntil).getTime() <= Date.now();
+  if (as !== "cliente") return <div className="banner warn"><b>Aguardando a confirmação do cliente.</b> Só o próprio cliente confirma. A proposta nº {pr.version} vale até {dt(pr.validUntil)}.</div>;
   return (
     <section className="card confirm">
-      <h3>Confirme para seguir com {o.partnerName}</h3>
-      <p>Proposta formal com {o.quote ? `custo final de ${brl(o.quote.finalCost)}` : "as condições acima"}, válida por <b><Countdown to={o.expiresAt} /></b>. A contratação depende desta confirmação e das condições do parceiro.</p>
-      <label className={`check ${ok ? "on" : ""}`}><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /><span>Li as condições e confirmo que quero contratar esta proposta. Entendo que o parceiro ainda precisa efetivar a operação.</span></label>
+      <h3>Confirme para seguir com {who}</h3>
+      <p>Proposta nº {pr.version} com custo final de <b>{brl(pr.quote.finalCost)}</b>, válida por <b><Countdown to={pr.validUntil} /></b>. A contratação depende desta confirmação.</p>
+      <label className={`check ${ok ? "on" : ""}`}><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /><span>Li as condições da proposta nº {pr.version} e confirmo que quero contratar. Entendo que a operação ainda precisa ser efetivada.</span></label>
       {err && <p className="err" role="alert">{err}</p>}
-      <button className="btn primary" style={{ marginTop: 14 }} disabled={!ok || m.isPending || o.expired} onClick={() => m.mutate({ inquiryId: v.inquiry.id, accept: true })}>Confirmar contratação</button>
+      <button className="btn primary" style={{ marginTop: 14 }} disabled={!ok || m.isPending || expired} onClick={() => m.mutate({ inquiryId: v.inquiry.id, versionId: pr.id, accept: true })}>Confirmar contratação</button>
     </section>
   );
 }
 
 function StaffBar({ v, onDone, toast }: { v: View; onDone: () => void; toast: (m: string) => void }) {
+  const op = v.operation;
+  const priced = v.offers.filter((o) => o.status !== "recusada");
   const [open, setOpen] = useState(false);
-  const adv = trpc.hub.advance.useMutation({ onSuccess: () => { onDone(); toast("Etapa registrada."); }, onError: (e) => toast(errMsg(e)) });
-  const op = v.operation; const target = v.offers.find((o) => o.id === op?.offerId);
+  const [offerId, setOfferId] = useState<number>(op?.offerId ?? priced[0]?.id ?? 0);
+  const canPropose = !op || ["proposta_solicitada", "aguardando_confirmacao"].includes(op.status);
   return (
     <section className="card staff">
       <div className="row between"><h3 style={{ margin: 0 }}>Equipe</h3><span className="pill brass">Visível só para a equipe</span></div>
-      {!op && <p className="muted small">Ainda não há pedido de proposta formal. Você pode lançar a proposta de um parceiro abaixo, em qualquer oferta.</p>}
+      {!op && <p className="muted small">Ainda não há pedido de proposta formal. Você pode registrar a proposta de um parceiro em qualquer oferta.</p>}
       <div className="row" style={{ marginTop: 12 }}>
-        <button className="btn sm" onClick={() => setOpen(!open)}>Lançar proposta recebida do parceiro</button>
-        {op?.status === "confirmada_cliente" && <button className="btn sm primary" onClick={() => adv.mutate({ inquiryId: v.inquiry.id, to: "contratada" })}>Parceiro efetivou: marcar contratada</button>}
-        {op?.status === "contratada" && <button className="btn sm primary" onClick={() => adv.mutate({ inquiryId: v.inquiry.id, to: "liquidada" })}>Marcar liquidada</button>}
-        {op && !["liquidada", "cancelada"].includes(op.status) && <button className="btn sm" onClick={() => adv.mutate({ inquiryId: v.inquiry.id, to: "cancelada" })}>Cancelar operação</button>}
+        {canPropose && <button className="btn sm" onClick={() => setOpen(!open)}>Registrar proposta do parceiro</button>}
+        <StageButtons v={v} onDone={onDone} toast={toast} />
       </div>
-      {open && <ProposalForm v={v} defaultOffer={target?.id} onDone={() => { setOpen(false); onDone(); toast("Proposta lançada."); }} />}
+      {canPropose && open && <>
+        {!op && <Field label="Oferta" style={{ marginTop: 12, maxWidth: 320 }}><select value={offerId} onChange={(e) => setOfferId(Number(e.target.value))}>{priced.map((o) => <option key={o.id} value={o.id}>{o.partnerName}</option>)}</select></Field>}
+        <ProposalEditor key={offerId} v={v} offerId={op?.offerId ?? offerId} onSent={(renewed) => { setOpen(false); onDone(); toast(renewed ? "Nova versão registrada." : "Proposta registrada."); }} />
+      </>}
+      <VersionHistory v={v} />
     </section>
-  );
-}
-
-function ProposalForm({ v, defaultOffer, onDone }: { v: View; defaultOffer?: number; onDone: () => void }) {
-  const [f, setF] = useState({ offer: defaultOffer ?? v.offers[0]?.id ?? 0, rate: "", fees: "0", iof: "0", ir: "0", days: "1", minutes: "60", ref: "", recv: "" });
-  const [err, setErr] = useState("");
-  const m = trpc.hub.registerProposal.useMutation({ onSuccess: onDone, onError: (e) => setErr(errMsg(e)) });
-  const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.value });
-  return (
-    <form className="grid3 staffform" onSubmit={(e) => { e.preventDefault(); setErr(""); const rate = parseNum(f.rate); if (!(rate > 0)) return setErr("Informe a taxa."); m.mutate({ offerId: Number(f.offer), rate, fees: parseNum(f.fees) || 0, iof: parseNum(f.iof) || 0, ir: parseNum(f.ir) || 0, settlementDays: Number(f.days), validMinutes: Number(f.minutes), reference: f.ref || undefined, recipientReceives: f.recv ? parseNum(f.recv) : undefined, pendencies: [] }); }}>
-      <Field label="Parceiro"><select value={f.offer} onChange={set("offer")}>{v.offers.map((o) => <option key={o.id} value={o.id}>{o.partnerName}</option>)}</select></Field>
-      <Field label="Taxa aplicada"><input inputMode="decimal" value={f.rate} onChange={set("rate")} placeholder="5,4300" /></Field>
-      <Field label="Tarifas (R$)"><input inputMode="decimal" value={f.fees} onChange={set("fees")} /></Field>
-      <Field label="IOF (R$)"><input inputMode="decimal" value={f.iof} onChange={set("iof")} /></Field>
-      <Field label="IR (R$)"><input inputMode="decimal" value={f.ir} onChange={set("ir")} /></Field>
-      <Field label="Prazo (D+)"><input inputMode="numeric" value={f.days} onChange={set("days")} /></Field>
-      <Field label="Validade (minutos)"><input inputMode="numeric" value={f.minutes} onChange={set("minutes")} /></Field>
-      <Field label="Referência do parceiro"><input value={f.ref} onChange={set("ref")} /></Field>
-      <Field label="Destinatário recebe (opcional)"><input inputMode="decimal" value={f.recv} onChange={set("recv")} /></Field>
-      <div className="full">{err && <p className="err" role="alert">{err}</p>}<button className="btn primary sm" disabled={m.isPending}>Registrar proposta formal</button></div>
-    </form>
   );
 }
 

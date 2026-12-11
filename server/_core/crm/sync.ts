@@ -101,6 +101,9 @@ export const syncInquiry = (id: number) => safe(`consulta ${id}`, async () => {
   const op = o ? { status: o.op.status, updatedAt: o.op.updatedAt, partnerName: o.partner, quote: (o.offer.metrics as any)?.quote ?? null } : null;
   await upsertByRef("pipe", refInquiry(id), inquiryToPipe(inq, op));
   await upsertPerson("contact", { company: inq.clientName, contact: inq.clientName, email: inq.clientEmail?.toLowerCase(), phone: inq.clientPhone, origin: "Hub de câmbio" }, `site:lead:${inq.clientEmail?.toLowerCase()}`);
+  // liquidada com fechamento gerado: a linha em Câmbios Fechados vem do fechamento (com a instituição de origem), sem duplicar
+  const [closed] = await db.select({ id: closings.id }).from(closings).where(eq(closings.inquiryId, id)).limit(1);
+  if (closed) { await syncClosing(closed.id); return; }
   const deal = op ? inquiryDealToCambio(inq, op) : null;
   if (deal) {
     await upsertByRef("cambio", refInquiryDeal(id), deal);

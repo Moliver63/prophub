@@ -5,14 +5,20 @@ import { brl, num, parseNum } from "@shared/format";
 import type { BoletaResult } from "@shared/boleta";
 import { SYMBOLS_UI } from "./symbols";
 
-const BANKS = ["TRAVELEX", "BS2", "OUROMINAS", "OUTRO"];
-const blank = { type: "Saída", currency: "USD", amount: "", priceMode: "spread", rate: "", spread: "", clientRate: "", bank: "TRAVELEX", fixedIof: "0,38", quoteIof: "0,38", ir: "0", tariffMode: "Isenta", tariff: "", ptax: "" };
+const blank = { type: "Saída", currency: "USD", amount: "", priceMode: "spread", rate: "", spread: "", clientRate: "", bank: "", purpose: "", fixedIof: "", quoteIof: "", ir: "0", tariffMode: "Isenta", tariff: "", ptax: "" };
 
 export default function Boletador() {
   const [f, setF] = useState(blank);
   const [res, setRes] = useState<BoletaResult | null>(null);
   const [err, setErr] = useState("");
   const calc = trpc.tools.boleta.useMutation();
+  const banks = trpc.tools.boletaBanks.useQuery();
+  const taxes = trpc.hub.taxRates.useQuery();
+  const dir = f.type === "Entrada" ? "entrada" : "saida";
+  const purposes = (taxes.data ?? []).filter((t) => t.active && t.direction === dir);
+  const bank = banks.data?.find((b) => b.name === f.bank);
+  // finalidade escolhida preenche IOF e IR com a alíquota cadastrada pela equipe
+  const pickPurpose = (e: React.ChangeEvent<HTMLSelectElement>) => { const t = purposes.find((x) => x.purpose === e.target.value); setF({ ...f, purpose: e.target.value, ...(t ? { fixedIof: num(t.iofPct, 2), quoteIof: num(t.iofPct, 2), ir: String(t.irPct) } : {}) }); };
   const ptax = trpc.tools.quote.useQuery({ symbol: f.currency as any }, { enabled: SYMBOLS_UI.includes(f.currency) });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const n = (s: string) => (s.trim() ? parseNum(s) : undefined);
@@ -20,6 +26,8 @@ export default function Boletador() {
     e.preventDefault(); setErr(""); setRes(null);
     const amount = parseNum(f.amount);
     if (!Number.isFinite(amount)) return setErr("Informe o valor fixo em reais.");
+    if (!f.bank) return setErr("Escolha a instituição.");
+    if (!f.fixedIof.trim() || !f.quoteIof.trim()) return setErr("Informe o IOF ou escolha a finalidade para usar a alíquota cadastrada.");
     try {
       setRes(await calc.mutateAsync({ type: f.type as any, currency: f.currency, amount, priceMode: f.priceMode as any, rate: n(f.rate), spread: n(f.spread), clientRate: n(f.clientRate), bank: f.bank, fixedIof: parseNum(f.fixedIof), quoteIof: parseNum(f.quoteIof), ir: f.ir as any, tariffMode: f.tariffMode as any, tariff: n(f.tariff), ptax: n(f.ptax) }) as BoletaResult);
     } catch (x) { setErr(errMsg(x)); }
@@ -32,15 +40,16 @@ export default function Boletador() {
         <Field label="Moeda"><input value={f.currency} onChange={set("currency")} maxLength={6} /></Field>
         <Field label="Valor fixo em reais (BRL)" className="full"><input value={f.amount} onChange={set("amount")} inputMode="decimal" placeholder="100.000,00" /></Field>
         <Field label="Forma de cotação"><select value={f.priceMode} onChange={set("priceMode")}><option value="spread">Spread (%)</option><option value="client">Taxa do cliente</option></select></Field>
-        <Field label="Banco"><select value={f.bank} onChange={set("bank")}>{BANKS.map((b) => <option key={b}>{b}</option>)}</select></Field>
+        <Field label="Instituição" hint={bank && (bank.fee.feeBrl || bank.fee.feeForeign) ? `Tarifa cadastrada: ${bank.fee.feeBrl ? `R$ ${num(bank.fee.feeBrl, 2)}` : ""}${bank.fee.feeBrl && bank.fee.feeForeign ? " + " : ""}${bank.fee.feeForeign ? `${num(bank.fee.feeForeign, 2)} na moeda` : ""}` : undefined}><select value={f.bank} onChange={set("bank")}><option value="">Escolha…</option>{(banks.data ?? []).filter((b) => b.active || b.name === f.bank).map((b) => <option key={b.id} value={b.name}>{b.name}{b.active ? "" : " (inativa)"}</option>)}</select></Field>
+        <Field label="Finalidade" hint={purposes.length ? undefined : "Nenhuma alíquota cadastrada para este tipo. Informe o IOF à mão."}><select value={f.purpose} onChange={pickPurpose}><option value="">Informar à mão</option>{purposes.map((t) => <option key={t.id} value={t.purpose}>{t.purpose}</option>)}</select></Field>
         {f.priceMode === "spread" ? <><Field label="Taxa de cobertura / banco"><input value={f.rate} onChange={set("rate")} inputMode="decimal" />{p?.sell != null && <button type="button" className="linkbtn small" style={{ textAlign: "left" }} onClick={() => setF({ ...f, rate: String(p.sell).replace(".", ",") })}>Usar PTAX {f.currency} {num(p.sell, 4)}</button>}</Field>
           <Field label="Spread (%)"><input value={f.spread} onChange={set("spread")} inputMode="decimal" /></Field></> : <Field label="Taxa do cliente" className="full"><input value={f.clientRate} onChange={set("clientRate")} inputMode="decimal" /></Field>}
         <Field label="IOF do BRL FIXED (%)"><input value={f.fixedIof} onChange={set("fixedIof")} inputMode="decimal" /></Field>
         <Field label="IOF da cotação (%)"><input value={f.quoteIof} onChange={set("quoteIof")} inputMode="decimal" /></Field>
         <Field label="IR da cotação (%)"><select value={f.ir} onChange={set("ir")}><option>0</option><option>15</option><option>25</option></select></Field>
-        <Field label="Tarifa"><select value={f.tariffMode} onChange={set("tariffMode")}><option>Isenta</option><option>Manual em BRL</option><option>Regra da planilha</option></select></Field>
+        <Field label="Tarifa"><select value={f.tariffMode} onChange={set("tariffMode")}><option>Isenta</option><option>Manual em BRL</option><option>Tarifa cadastrada</option></select></Field>
         {f.tariffMode === "Manual em BRL" && <Field label="Tarifa manual (BRL)"><input value={f.tariff} onChange={set("tariff")} inputMode="decimal" /></Field>}
-        {f.tariffMode === "Regra da planilha" && f.currency !== "USD" && <Field label="PTAX USD D-1 (BRL)"><input value={f.ptax} onChange={set("ptax")} inputMode="decimal" /></Field>}
+        {f.tariffMode === "Tarifa cadastrada" && f.currency !== "USD" && !!bank?.fee.feeForeign && <Field label="PTAX USD D-1 (BRL)"><input value={f.ptax} onChange={set("ptax")} inputMode="decimal" /></Field>}
       </div>{err && <p className="err" role="alert">{err}</p>}<div style={{ marginTop: 16 }}><button className="btn primary" disabled={calc.isPending}>Calcular</button></div></form>
       <div className="result" aria-live="polite">{!res ? <p style={{ margin: 0, color: "#b8c4da" }}>Preencha os campos e calcule.</p> : <dl>
         {res.entry != null && <><div><dt>Taxa de entrada</dt><dd>{num(res.entry, 4)}</dd></div><div><dt>Taxa de saída</dt><dd>{num(res.exit!, 4)}</dd></div></>}

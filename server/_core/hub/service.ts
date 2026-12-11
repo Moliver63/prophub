@@ -9,6 +9,7 @@ import { priceFx, rankOffers, summaryText, type FxQuote, type FxRequest, type Pr
 import { env } from "../../env";
 import crypto from "node:crypto";
 import { MANUAL_UNAVAILABLE } from "../../../shared/fxmanual";
+import { taxFor } from "./taxes";
 
 /** A consulta automática não trouxe nenhuma oferta. Nada foi gravado; o cliente pode pedir cotação à equipe. */
 export class NoOffersError extends Error {
@@ -76,9 +77,10 @@ export async function createFxInquiry(inp: CreateInquiryInput) {
   // Consulta os parceiros antes de gravar: sem nenhuma oferta, nada fica registrado e o cliente pode pedir cotação à equipe.
   const protocol = protocolOf();
   const request: FxRequest = { direction: inp.params.direction, currency: inp.params.currency, amountForeign: inp.params.amountForeign };
+  const tax = await taxFor(inp.params.purpose, inp.params.direction);
   const results: { p: (typeof eligible)[number]; res: Awaited<ReturnType<typeof runConnector>> }[] = [];
   for (const p of eligible) {
-    const res = await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: ref.source.startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol, purpose: inp.params.purpose }).catch((e: any) => ({ type: "skip" as const, reason: String(e?.message ?? e) }));
+    const res = await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: ref.source.startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol, purpose: inp.params.purpose, tax }).catch((e: any) => ({ type: "skip" as const, reason: String(e?.message ?? e) }));
     results.push({ p, res });
   }
   if (!results.some((r) => r.res.type === "offer")) throw new NoOffersError("Nenhum parceiro devolveu oferta.");

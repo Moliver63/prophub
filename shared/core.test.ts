@@ -35,23 +35,25 @@ test("comissão", () => {
 
 import { priceFx, rankOffers, explainDifference, type PartnerPricing } from "./fx";
 import { forecastFx, impactBrl } from "./forecast";
-const P: PartnerPricing = { spreadPct: 1, feeBrl: 50, feeForeign: 10, iofPct: 0.38, irPct: 0, settlementDays: 1, validityMinutes: 15 };
+const P: PartnerPricing = { spreadPct: 1, feeBrl: 50, feeForeign: 10, settlementDays: 1, validityMinutes: 15 };
+/** alíquota de teste, não é alíquota legal */
+const TAX = { iofPct: 0.38, irPct: 0 as const };
 const REF = { buy: 5, sell: 5.1 };
 test("saída: custo final soma tributos e tarifas", () => {
-  const q = priceFx({ direction: "saida", currency: "USD", amountForeign: 10000 }, REF, P);
+  const q = priceFx({ direction: "saida", currency: "USD", amountForeign: 10000 }, REF, P, TAX);
   assert.ok(Math.abs(q.rate - 5.151) < 1e-9);
   const gross = 10000 * 5.151;
-  assert.ok(Math.abs(q.finalCost - (gross + gross * 0.0038 + 50 + 10 * 5.151)) < 1e-6);
+  assert.ok(Math.abs(q.finalCost - (gross + gross * 0.0038 + 50 + 10 * 5.151)) < 0.011); // motor arredonda cada parcela ao centavo
   assert.ok(q.vsReferencePct > 1);
 });
 test("entrada: líquido é menor que o bruto", () => {
-  const q = priceFx({ direction: "entrada", currency: "USD", amountForeign: 10000 }, REF, P);
+  const q = priceFx({ direction: "entrada", currency: "USD", amountForeign: 10000 }, REF, P, TAX);
   assert.ok(q.finalCost < 10000 * 5);
   assert.ok(q.effectiveRate < 5);
 });
 test("limites do parceiro", () => {
-  assert.throws(() => priceFx({ direction: "saida", currency: "JPY", amountForeign: 1000 }, REF, { ...P, currencies: ["USD"] }));
-  assert.throws(() => priceFx({ direction: "saida", currency: "USD", amountForeign: 10 }, REF, { ...P, minAmount: 100 }));
+  assert.throws(() => priceFx({ direction: "saida", currency: "JPY", amountForeign: 1000 }, REF, { ...P, currencies: ["USD"] }, TAX));
+  assert.throws(() => priceFx({ direction: "saida", currency: "USD", amountForeign: 10 }, REF, { ...P, minAmount: 100 }, TAX));
 });
 test("ranking respeita preferências e explica", () => {
   const offers = [
@@ -65,8 +67,8 @@ test("ranking respeita preferências e explica", () => {
   assert.equal(rankOffers(offers, "saida", {}, "prazo")[0].id, 2);
 });
 test("explicação da diferença cita spread e prazo", () => {
-  const a = { partnerName: "A", q: priceFx({ direction: "saida", currency: "USD", amountForeign: 1000 }, REF, P) };
-  const b = { partnerName: "B", q: priceFx({ direction: "saida", currency: "USD", amountForeign: 1000 }, REF, { ...P, spreadPct: 2, settlementDays: 0 }) };
+  const a = { partnerName: "A", q: priceFx({ direction: "saida", currency: "USD", amountForeign: 1000 }, REF, P, TAX) };
+  const b = { partnerName: "B", q: priceFx({ direction: "saida", currency: "USD", amountForeign: 1000 }, REF, { ...P, spreadPct: 2, settlementDays: 0 }, TAX) };
   const t = explainDifference(a, b, "saida").join(" ");
   assert.ok(t.includes("spread") && t.includes("Prazo"));
 });

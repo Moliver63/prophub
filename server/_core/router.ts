@@ -16,6 +16,8 @@ import { sendMail, mailLayout, emitEvent, whatsappNotify, verifyTurnstile } from
 import { triage } from "./integrations/ai";
 import { STAGES, SERVICES, DOC_STATUS, buildChecklist, type Profile, type ServiceKey } from "../../shared/catalog";
 import { calcBoleta } from "../../shared/boleta";
+import { institutionFeeByName, syncIndicatorRule } from "./hub/commissionRules";
+import { partners as hubPartners } from "../schema";
 import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
 import { commissionFor } from "../../shared/commission";
 import { crmRouter } from "./crm/router";
@@ -406,7 +408,7 @@ const adminRouter = router({
     gross: z.number(), taxes: z.number().default(0), expenses: z.number().default(0),
   })).mutation(async ({ input, ctx }) => {
     const v = (n?: number) => (n == null ? undefined : String(n));
-    const res = await registerClosing({ demandId: input.demandId, product: input.product, bank: input.bank, originator: input.originator, clientName: input.clientName, currency: input.currency, quantity: v(input.quantity), closingRate: v(input.closingRate), coverRate: v(input.coverRate), totalBrl: v(input.totalBrl), gross: String(input.gross), taxes: String(input.taxes), expenses: String(input.expenses) });
+    const res = await registerClosing({ demandId: input.demandId, product: input.product, bank: input.bank, originator: input.originator, clientName: input.clientName, currency: input.currency, quantity: v(input.quantity), closingRate: v(input.closingRate), coverRate: v(input.coverRate), totalBrl: v(input.totalBrl), gross: String(input.gross), taxes: String(input.taxes), expenses: String(input.expenses) }, ctx.user.email);
     await audit(ctx.user.email, "closing.add", "closing", res.closing.id);
     emitEvent("closing.created", { id: res.closing.id, product: input.product, commission: res.commission?.amount ?? null });
     void syncClosing(res.closing.id);
@@ -422,6 +424,7 @@ const adminRouter = router({
       const [row] = await db.select({ email: users.email, name: users.name, code: indicators.code }).from(indicators).innerJoin(users, eq(users.id, indicators.userId)).where(eq(indicators.id, input.id));
       if (row) sendMail(row.email, "Seu cadastro de indicador foi aprovado", mailLayout("Cadastro aprovado", `<p>Olá, ${row.name}. Seu link de indicação já está ativo: <a href="${env.appUrl}/demanda?ref=${row.code}">${env.appUrl}/demanda?ref=${row.code}</a></p>`));
     }
+    await syncIndicatorRule(input.id, input.pct, ctx.user.email);
     await audit(ctx.user.email, "indicator.approve", "indicator", input.id, { pct: input.pct, status: input.status });
     return { ok: true };
   }),
@@ -593,8 +596,10 @@ const toolsRouter = router({
     type: z.enum(["Entrada", "Saída"]), currency: str(6), amount: z.number(), priceMode: z.enum(["spread", "client"]),
     rate: z.number().optional(), spread: z.number().optional(), clientRate: z.number().optional(), bank: str(40),
     fixedIof: z.number(), quoteIof: z.number(), ir: z.enum(["0", "15", "25"]),
-    tariffMode: z.enum(["Isenta", "Manual em BRL", "Regra da planilha"]).optional(), tariff: z.number().optional(), ptax: z.number().optional(),
-  })).mutation(({ input }) => { try { return calcBoleta(input); } catch (e: any) { throw new TRPCError({ code: "BAD_REQUEST", message: e.message }); } }),
+    tariffMode: z.enum(["Isenta", "Manual em BRL", "Tarifa cadastrada", "Regra da planilha"]).optional(), tariff: z.number().optional(), ptax: z.number().optional(),
+  })).mutation(async ({ input }) => { try { return calcBoleta(input, await institutionFeeByName(input.bank)); } catch (e: any) { throw new TRPCError({ code: "BAD_REQUEST", message: e.message }); } }),
+  /** Instituições para o Boletador, do cadastro único, com a tarifa cadastrada. */
+  boletaBanks: staffProcedure.query(async () => (await db.select().from(hubPartners).orderBy(hubPartners.name)).filter((p) => p.config?.house !== true && (p.roles ?? []).includes("instituicao")).map((p) => ({ id: p.id, name: p.name, active: p.active, fee: { feeBrl: Number((p.config as any)?.cambio?.feeBrl ?? 0), feeForeign: Number((p.config as any)?.cambio?.feeForeign ?? 0) } }))),
   commission: staffProcedure.input(z.object({ gross: z.number(), taxes: z.number(), expenses: z.number(), pct: z.number() })).query(({ input }) => commissionFor(input, input.pct)),
 });
 

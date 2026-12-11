@@ -6,6 +6,7 @@ import { apiKeys, demands } from "../schema";
 import { demandReadiness } from "./services";
 import { getQuote, SYMBOLS } from "./integrations/ptax";
 import { calcBoleta } from "../../shared/boleta";
+import { institutionFeeByName } from "./hub/commissionRules";
 import { STAGES } from "../../shared/catalog";
 import { emitEvent } from "./integrations/notify";
 
@@ -27,7 +28,7 @@ const TOOLS: Tool[] = [
     run: async (a) => getQuote(a.symbol) },
   { name: "simulate_boleta", description: "Simula uma operação de câmbio (boletador): taxa, IOF, IR, tarifa e total.", scope: "read",
     schema: { type: "object", required: ["type", "currency", "amount", "priceMode", "bank", "fixedIof", "quoteIof", "ir"], properties: { type: { type: "string", enum: ["Entrada", "Saída"] }, currency: { type: "string" }, amount: { type: "number" }, priceMode: { type: "string", enum: ["spread", "client"] }, rate: { type: "number" }, spread: { type: "number" }, clientRate: { type: "number" }, bank: { type: "string" }, fixedIof: { type: "number" }, quoteIof: { type: "number" }, ir: { type: "string", enum: ["0", "15", "25"] }, tariffMode: { type: "string" }, tariff: { type: "number" }, ptax: { type: "number" } } },
-    run: async (a) => calcBoleta(a) },
+    run: async (a) => calcBoleta(a, await institutionFeeByName(a.bank)) },
   { name: "move_demand_stage", description: "Move uma demanda de etapa no pipeline.", scope: "write",
     schema: { type: "object", required: ["protocol", "stage"], properties: { protocol: { type: "string" }, stage: { type: "string", enum: STAGES.map((s) => s.key) } } },
     run: async (a) => { if (!STAGES.some((s) => s.key === a.stage)) throw new Error("Etapa inválida."); const [d] = await db.update(demands).set({ stage: a.stage, updatedAt: new Date() }).where(eq(demands.protocol, String(a.protocol).toUpperCase())).returning(); if (!d) throw new Error("Demanda não encontrada."); emitEvent("demand.stage_changed", { protocol: d.protocol, stage: a.stage }); return { protocol: d.protocol, stage: d.stage }; } },

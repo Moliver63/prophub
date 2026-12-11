@@ -160,6 +160,10 @@ async function bootstrap() {
   // rotinas de fundo: fila de webhooks e alertas
   setInterval(() => { void import("./_core/integrations/notify").then((m) => m.processOutbox()); }, 30_000).unref();
   setInterval(() => { void import("./_core/hub/alerts").then((m) => m.evaluateAlerts()); }, 5 * 60_000).unref();
+  // propostas vencidas: registra no histórico e atualiza o card do Pipeline sem esperar alguém abrir a consulta
+  const expireTick = () => import("./_core/hub/proposals").then(async (m) => { const ids = await m.logExpiredProposals(); if (ids.length) { const s = await import("./_core/crm/sync"); for (const id of ids) await s.syncInquiry(id); } }).catch((e) => console.error("[propostas] expiração:", e?.message ?? e));
+  setTimeout(expireTick, 20_000).unref();
+  setInterval(expireTick, 60_000).unref();
   app.listen(env.port, () => console.log(`[hub] http://localhost:${env.port} | banco: ${dbDriver}`));
 }
 bootstrap().catch((e) => { console.error(e); process.exit(1); });

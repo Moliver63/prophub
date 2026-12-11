@@ -11,6 +11,7 @@ import { Closings, Indicators, Users } from "./Tables";
 import Boletador from "./Boletador";
 import Integrations from "./Integrations";
 import { CambioDesk, PartnersAdmin, Ecosystem } from "./HubAdmin";
+import RatesAdmin from "./Rates";
 import Crm from "./Crm";
 import Mercado from "./Mercado";
 import Inicio from "./Inicio";
@@ -43,7 +44,8 @@ const HUB: Item[] = [
   { mod: "hub_demandas", to: "/admin/pipeline", label: "Demandas", icon: "nav_pipe", match: (l) => l === "/admin/pipeline" || l.startsWith("/admin/demanda/") },
   { mod: "hub_fechamentos", to: "/admin/fechamentos", label: "Fechamentos", icon: "nav_fech" },
   { mod: "hub_cambio", to: "/admin/cambio", label: "Câmbio (hub)", icon: "cambio" },
-  { mod: "hub_instituicoes", to: "/admin/parceiros", label: "Instituições", icon: "nav_inst" },
+  { mod: "hub_instituicoes", to: "/admin/parceiros", label: "Instituições e parceiros", icon: "nav_inst" },
+  { mod: "hub_aliquotas", to: "/admin/aliquotas", label: "Alíquotas e comissões", icon: "nav_fech" },
   { mod: "hub_ecossistema", to: "/admin/ecossistema", label: "Ecossistema", icon: "nav_eco" },
   { mod: "hub_indicadores", to: "/admin/indicadores", label: "Indicadores", icon: "link" },
   { mod: "integracoes", to: "/admin/integracoes", label: "Integrações", icon: "nav_plug", master: true },
@@ -84,6 +86,7 @@ export default function Admin() {
     case "/admin/fechamentos": page = <Closings />; break;
     case "/admin/cambio": page = <CambioDesk />; break;
     case "/admin/parceiros": page = <PartnersAdmin />; break;
+    case "/admin/aliquotas": page = <RatesAdmin isMaster={isMaster} />; break;
     case "/admin/ecossistema": page = <Ecosystem />; break;
     case "/admin/boletador": page = <Boletador />; break;
     case "/admin/indicadores": page = <Indicators master={isMaster} />; break;

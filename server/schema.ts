@@ -113,11 +113,32 @@ export const closings = pgTable("closings", {
   gross: numeric("gross", { precision: 16, scale: 2 }).notNull().default("0"),
   taxes: numeric("taxes", { precision: 16, scale: 2 }).notNull().default("0"),
   expenses: numeric("expenses", { precision: 16, scale: 2 }).notNull().default("0"),
-});
+  /** instituição (fonte única: partners) */
+  partnerId: integer("partner_id").references(() => partners.id),
+  /** fechamento gerado pela liquidação de uma consulta do hub: no máximo um por consulta */
+  inquiryId: integer("inquiry_id").references(() => inquiries.id),
+  versionId: integer("version_id").references(() => proposalVersions.id),
+  revenue: numeric("revenue", { precision: 16, scale: 2 }),
+  grossMargin: numeric("gross_margin", { precision: 16, scale: 2 }),
+  directCosts: numeric("direct_costs", { precision: 16, scale: 2 }),
+  operatingMargin: numeric("operating_margin", { precision: 16, scale: 2 }),
+  commissionsTotal: numeric("commissions_total", { precision: 16, scale: 2 }),
+  resultAfterCommissions: numeric("result_after_commissions", { precision: 16, scale: 2 }),
+  /** cálculo completo (motor de câmbio) guardado como foi feito */
+  economics: jsonb("economics").$type<Record<string, any>>(),
+  createdBy: text("created_by"),
+}, (t) => ({ inqUq: uniqueIndex("closings_inquiry_uq").on(t.inquiryId) }));
 
 export const commissions = pgTable("commissions", {
   id: serial("id").primaryKey(),
-  indicatorId: integer("indicator_id").notNull().references(() => indicators.id),
+  /** indicador | parceiro */
+  partyType: text("party_type").notNull().default("indicador"),
+  indicatorId: integer("indicator_id").references(() => indicators.id),
+  partnerId: integer("partner_id").references(() => partners.id),
+  ruleId: integer("rule_id").references(() => commissionRules.id),
+  /** margem_operacional | resultado_liquido (regra dos contratos anteriores) */
+  base: text("base"),
+  baseAmount: numeric("base_amount", { precision: 16, scale: 2 }),
   closingId: integer("closing_id").notNull().references(() => closings.id),
   pct: numeric("pct", { precision: 5, scale: 2 }).notNull(),
   netResult: numeric("net_result", { precision: 16, scale: 2 }).notNull(),
@@ -125,7 +146,28 @@ export const commissions = pgTable("commissions", {
   status: text("status").notNull().default("a_pagar"), // a_pagar | pago | cancelado
   paidAt: timestamp("paid_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-}, (t) => ({ uq: uniqueIndex("commissions_closing_uq").on(t.closingId, t.indicatorId) }));
+}, (t) => ({ uq: uniqueIndex("commissions_closing_uq").on(t.closingId, t.indicatorId), puq: uniqueIndex("commissions_closing_partner_uq").on(t.closingId, t.partnerId) }));
+
+/**
+ * Regras de comissão por parceiro (ou indicador) e por produto. product "*" vale para todos.
+ * base: margem_operacional (padrão dos contratos novos: margem operacional antes das comissões)
+ *       resultado_liquido (contratos anteriores: bruto − impostos − despesas do fechamento)
+ */
+export const commissionRules = pgTable("commission_rules", {
+  id: serial("id").primaryKey(),
+  partyType: text("party_type").notNull(),
+  indicatorId: integer("indicator_id").references(() => indicators.id),
+  partnerId: integer("partner_id").references(() => partners.id),
+  product: text("product").notNull().default("*"),
+  pct: numeric("pct", { precision: 6, scale: 3 }).notNull(),
+  base: text("base").notNull().default("margem_operacional"),
+  contractRef: text("contract_ref"),
+  active: boolean("active").notNull().default(true),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at"),
+}, (t) => ({ partyIdx: index("commission_rules_party_idx").on(t.partyType, t.indicatorId, t.partnerId) }));
 
 export const apiKeys = pgTable("api_keys", {
   id: serial("id").primaryKey(),
@@ -182,13 +224,16 @@ export const hubClients = pgTable("hub_clients", {
   phone: text("phone"),
   /** preferências usadas para ordenar propostas em todos os produtos */
   preferences: jsonb("preferences").$type<Record<string, unknown>>().notNull().default({}),
+  /** quem trouxe o cliente: base das comissões das operações do hub */
+  indicatorId: integer("indicator_id").references(() => indicators.id),
+  referralPartnerId: integer("referral_partner_id").references(() => partners.id),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ emailIdx: index("hub_clients_email_idx").on(t.email), advisorIdx: index("hub_clients_advisor_idx").on(t.advisorId) }));
 
 export const partners = pgTable("partners", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
-  kind: text("kind").notNull(), // corretora_cambio | banco | seguradora | credito
+  kind: text("kind").notNull(), // corretora_cambio | banco | seguradora | credito | parceiro_b2b | outro
   products: jsonb("products").$type<string[]>().notNull(),
   active: boolean("active").notNull().default(true),
   /** parametrizado | manual | http */
@@ -196,6 +241,11 @@ export const partners = pgTable("partners", {
   /** parametrização por produto. Câmbio: PartnerPricing. http: { url, secret } */
   config: jsonb("config").$type<Record<string, any>>().notNull().default({}),
   demo: boolean("demo").notNull().default(false),
+  /** papéis no cadastro único: instituicao (origem de cotação) e/ou parceiro_b2b (recebe comissão) */
+  roles: jsonb("roles").$type<string[]>().notNull().default(["instituicao"]),
+  document: text("document"),
+  email: text("email"),
+  phone: text("phone"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -243,9 +293,58 @@ export const operations = pgTable("operations", {
   confirmedAt: timestamp("confirmed_at"),
   confirmedBy: text("confirmed_by"),
   confirmationIp: text("confirmation_ip"),
+  /** versão exata da proposta que o cliente confirmou */
+  confirmedVersionId: integer("confirmed_version_id"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-}, (t) => ({ inqIdx: uniqueIndex("operations_offer_idx").on(t.offerId) }));
+}, (t) => ({ inqIdx: uniqueIndex("operations_offer_idx").on(t.offerId), oneOpIdx: uniqueIndex("operations_inquiry_uq").on(t.inquiryId) }));
+
+/**
+ * Versões de proposta. Cada envio (ou reenvio) é uma linha nova; nada é sobrescrito.
+ * Campos internos (custo, tarifas da instituição, referência, responsável) nunca vão ao cliente.
+ */
+export const proposalVersions = pgTable("proposal_versions", {
+  id: serial("id").primaryKey(),
+  inquiryId: integer("inquiry_id").notNull().references(() => inquiries.id, { onDelete: "cascade" }),
+  offerId: integer("offer_id").notNull().references(() => offers.id),
+  version: integer("version").notNull(),
+  /** instituição de origem da cotação (fonte única: partners) */
+  partnerId: integer("partner_id").references(() => partners.id),
+  sourceReference: text("source_reference"),
+  costRate: numeric("cost_rate", { precision: 14, scale: 6 }),
+  clientRate: numeric("client_rate", { precision: 14, scale: 6 }).notNull(),
+  iofPct: numeric("iof_pct", { precision: 6, scale: 3 }).notNull(),
+  irPct: integer("ir_pct").notNull().default(0),
+  institutionFeesBrl: numeric("institution_fees_brl", { precision: 14, scale: 2 }).notNull().default("0"),
+  passedFeesBrl: numeric("passed_fees_brl", { precision: 14, scale: 2 }).notNull().default("0"),
+  settlementDays: integer("settlement_days").notNull(),
+  validUntil: timestamp("valid_until").notNull(),
+  /** cotação vista pelo cliente, calculada pelo motor */
+  quote: jsonb("quote").$type<Record<string, any>>().notNull(),
+  /** resultado previsto da Propósito (interno) */
+  economics: jsonb("economics").$type<Record<string, any>>(),
+  clientNote: text("client_note"),
+  internalNote: text("internal_note"),
+  createdById: integer("created_by_id").references(() => users.id),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  supersededAt: timestamp("superseded_at"),
+  /** quando o sistema registrou o vencimento (histórico e Pipeline) */
+  expiryLoggedAt: timestamp("expiry_logged_at"),
+}, (t) => ({ verUq: uniqueIndex("proposal_versions_inquiry_version_uq").on(t.inquiryId, t.version), inqIdx: index("proposal_versions_inquiry_idx").on(t.inquiryId) }));
+
+/** Alíquotas de IOF e IR por finalidade e sentido, editadas pela equipe. O código não traz alíquota nenhuma. */
+export const fxTaxRates = pgTable("fx_tax_rates", {
+  id: serial("id").primaryKey(),
+  purpose: text("purpose").notNull(),
+  direction: text("direction").notNull(), // saida | entrada
+  iofPct: numeric("iof_pct", { precision: 6, scale: 3 }).notNull(),
+  irPct: integer("ir_pct").notNull().default(0),
+  note: text("note"),
+  active: boolean("active").notNull().default(true),
+  updatedBy: text("updated_by").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => ({ uq: uniqueIndex("fx_tax_rates_purpose_dir_uq").on(t.purpose, t.direction) }));
 
 export const caseEvents = pgTable("case_events", {
   id: serial("id").primaryKey(),
@@ -393,6 +492,8 @@ export const crmRecords = pgTable("crm_records", {
   /** Campos digitados no sistema (site ou equipe). A reimportação da planilha só preenche esses campos se estiverem vazios. */
   manualKeys: jsonb("manual_keys").$type<string[]>().notNull().default([]),
   updatedBy: text("updated_by"),
+  /** vínculo com o cadastro único de instituições e parceiros (instituições e parceiros B2B da Base CRM) */
+  partnerId: integer("partner_id").references(() => partners.id),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (t) => ({ refIdx: uniqueIndex("crm_records_kind_ref_idx").on(t.kind, t.ref), nameIdx: index("crm_records_kind_name_idx").on(t.kind, t.name) }));

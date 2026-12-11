@@ -1,3 +1,5 @@
+import { computeCommissions, type RuleLike } from "../../shared/commission";
+import { indicatorRule } from "./hub/commissionRules";
 import crypto from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "../db";
@@ -34,15 +36,28 @@ export async function demandReadiness(demandId: number) {
 }
 
 /** Registra um fechamento e gera a comissão do indicador vinculado, uma vez por fechamento. */
-export async function registerClosing(input: typeof closings.$inferInsert) {
-  const [c] = await db.insert(closings).values(input).returning();
+/**
+ * Fechamento lançado à mão. A comissão do indicador segue a regra cadastrada para ele e o produto;
+ * sem regra, usa o percentual do cadastro do indicador sobre o resultado líquido, como nos contratos antigos.
+ * Margem operacional antes das comissões, num lançamento manual: bruto − tributos − despesas.
+ */
+export async function registerClosing(input: typeof closings.$inferInsert, actor = "sistema") {
+  const gross = Number(input.gross), taxes = Number(input.taxes ?? 0), expenses = Number(input.expenses ?? 0);
+  const operatingMargin = Math.round((gross - taxes - expenses) * 100) / 100;
+  const [c] = await db.insert(closings).values({ ...input, revenue: String(gross), directCosts: String(expenses), operatingMargin: String(operatingMargin), createdBy: actor }).returning();
   let commission = null;
   const indicatorId = c.indicatorId ?? (c.demandId ? (await db.select().from(demands).where(eq(demands.id, c.demandId)).limit(1))[0]?.indicatorId : null);
   if (indicatorId) {
     const [ind] = await db.select().from(indicators).where(eq(indicators.id, indicatorId)).limit(1);
     if (ind && ind.status === "ativo") {
-      const calc = commissionFor({ gross: Number(c.gross), taxes: Number(c.taxes), expenses: Number(c.expenses) }, Number(ind.commissionPct));
-      [commission] = await db.insert(commissions).values({ indicatorId: ind.id, closingId: c.id, pct: ind.commissionPct, netResult: String(calc.net), amount: String(calc.amount) }).onConflictDoNothing().returning();
+      const rule = await indicatorRule(ind.id, c.product);
+      const rules: RuleLike[] = rule ? [rule] : [{ id: 0, partyType: "indicador", indicatorId: ind.id, partnerId: null, product: "*", pct: Number(ind.commissionPct), base: "resultado_liquido", active: true }];
+      const r = computeCommissions([{ partyType: "indicador", partyId: ind.id }], rules, c.product, { gross, taxes, expenses, operatingMargin });
+      const l = r.lines[0];
+      if (l) {
+        [commission] = await db.insert(commissions).values({ partyType: "indicador", indicatorId: ind.id, closingId: c.id, ruleId: rule ? rule.id : null, pct: String(l.pct), base: l.base, baseAmount: String(l.baseAmount), netResult: String(Math.round((gross - taxes - expenses) * 100) / 100), amount: String(l.amount) }).onConflictDoNothing().returning();
+        await db.update(closings).set({ commissionsTotal: String(l.amount), resultAfterCommissions: String(Math.round((operatingMargin - l.amount) * 100) / 100) }).where(eq(closings.id, c.id));
+      }
     }
   }
   return { closing: c, commission };

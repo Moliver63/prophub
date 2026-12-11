@@ -1,47 +1,61 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { manualBreakdown, manualQuote, manualStatus, proposalError, validityError, vsTarget, MANUAL_STATUS_LABEL } from "./fxmanual";
+import { manualStatus, proposalEconomics, proposalError, proposalQuote, validityError, vsTarget, MANUAL_STATUS_LABEL } from "./fxmanual";
 
-const base = { direction: "saida" as const, amountForeign: 5000, rate: 5.5, iofPct: 3.5, feesBrl: 120, settlementDays: 1 };
+// valores de teste; IOF aqui não é alíquota legal
+const base = { direction: "saida" as const, amountForeign: 5000, clientRate: 5.5, costRate: 5.4, iofPct: 3.5, irPct: 0 as const, institutionFeesBrl: 40, passedFeesBrl: 120, settlementDays: 1 };
 
-test("pagamento ao exterior: convertido + IOF + tarifas = total a pagar", () => {
-  const b = manualBreakdown(base);
-  assert.equal(b.converted, 27500);
-  assert.equal(b.iof, 962.5);
-  assert.equal(b.fees, 120);
-  assert.equal(b.total, 28582.5);
+test("pagamento ao exterior: convertido + IOF + tarifas repassadas = total a pagar", () => {
+  const q = proposalQuote(base);
+  assert.equal(q.gross, 27500);
+  assert.equal(q.iof, 962.5);
+  assert.equal(q.fees, 120);
+  assert.equal(q.finalCost, 28582.5);
+  assert.equal(q.iofPct, 3.5);
+});
+
+test("tarifa da instituição não entra no preço do cliente", () => {
+  assert.equal(proposalQuote({ ...base, institutionFeesBrl: 9999 }).finalCost, 28582.5);
 });
 
 test("recebimento: líquido = convertido − IOF − tarifas", () => {
-  const b = manualBreakdown({ ...base, direction: "entrada", iofPct: 0.38 });
-  assert.equal(b.total, 27500 - 104.5 - 120);
+  const q = proposalQuote({ ...base, direction: "entrada", iofPct: 0.38 });
+  assert.equal(q.finalCost, 27500 - 104.5 - 120);
 });
 
-test("cotação no mesmo formato das ofertas automáticas", () => {
-  const q = manualQuote({ ...base, referenceRate: 5.3 });
-  assert.equal(q.finalCost, 28582.5);
-  assert.equal(q.gross, 27500);
-  assert.equal(q.ir, 0);
+test("cotação com PTAX calcula spread sobre a referência", () => {
+  const q = proposalQuote({ ...base, referenceRate: 5.3 });
   assert.ok(Math.abs(q.effectiveRate - 5.7165) < 1e-9);
   assert.ok(q.spreadPct > 0);
-  // sem PTAX disponível, usa a própria taxa como referência
-  assert.equal(manualQuote(base).spreadPct, 0);
+  assert.equal(proposalQuote(base).spreadPct, 0);
 });
 
-test("meta do cliente é só referência: aceita meta abaixo da PTAX e não bloqueia a proposta", () => {
+test("margem da proposta: spread + repasse − tarifas da instituição", () => {
+  const e = proposalEconomics(base)!;
+  assert.equal(e.spreadRevenue, 500);       // (5,50 − 5,40) × 5.000
+  assert.equal(e.revenue, 620);             // + 120 repassados
+  assert.equal(e.grossMargin, 580);         // − 40 da instituição
+  assert.equal(e.operatingMargin, 580);
+  assert.equal(proposalEconomics({ ...base, costRate: null }), null);
+});
+
+test("meta do cliente é só referência", () => {
   assert.equal(proposalError(base), null);
-  const d = vsTarget(manualQuote(base).effectiveRate, 5.4, "saida");
+  const d = vsTarget(proposalQuote(base).effectiveRate, 5.4, "saida");
   assert.ok(d != null && d > 0);
   assert.equal(vsTarget(5.7, null, "saida"), null);
 });
 
 test("validações da proposta", () => {
-  assert.match(proposalError({ ...base, rate: 0 })!, /taxa/);
+  assert.match(proposalError({ ...base, clientRate: 0 })!, /taxa/);
   assert.match(proposalError({ ...base, iofPct: -1 })!, /IOF/);
   assert.match(proposalError({ ...base, iofPct: NaN })!, /IOF/);
-  assert.match(proposalError({ ...base, feesBrl: -5 })!, /tarifas/);
-  assert.match(proposalError({ ...base, settlementDays: 1.5 })!, /prazo/);
-  assert.equal(proposalError({ ...base, iofPct: 0, feesBrl: 0, settlementDays: 0 }), null);
+  assert.match(proposalError({ ...base, irPct: 10 as any })!, /IR/);
+  assert.match(proposalError({ ...base, passedFeesBrl: -5 })!, /tarifa/i);
+  assert.match(proposalError({ ...base, institutionFeesBrl: -1 })!, /instituição/);
+  assert.match(proposalError({ ...base, costRate: 0 })!, /custo/);
+  assert.match(proposalError({ ...base, settlementDays: 1.5 })!, /prazo|D\+/i);
+  assert.equal(proposalError({ ...base, iofPct: 0, passedFeesBrl: 0, settlementDays: 0 }), null);
 });
 
 test("validade: futura, no mínimo 5 min e no máximo 30 dias", () => {

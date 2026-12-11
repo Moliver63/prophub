@@ -1,5 +1,5 @@
 /** Cotação manual de câmbio: pedido do cliente à equipe quando a consulta automática não traz ofertas, e a proposta que a equipe envia. */
-import type { FxQuote } from "./fx";
+import { calcError, fxCalc, fxEconomics, type Direction, type Economics, type FxQuote } from "./fxengine";
 
 export const MANUAL_UNAVAILABLE = "A cotação online está indisponível no momento. Envie sua solicitação para receber uma proposta da nossa equipe.";
 /** Nome real da área onde o cliente acompanha as consultas (seção do Hub financeiro). */
@@ -13,35 +13,33 @@ export const MANUAL_STATUS_LABEL: Record<ManualStatus, string> = {
   proposta_expirada: "Proposta expirada",
 };
 
-/** Limites da proposta da equipe. Validade máxima de 30 dias; IOF em % sobre o valor convertido. */
-export const PROPOSAL_LIMITS = { maxIofPct: 25, maxSettlementDays: 10, maxValidityDays: 30, minValidityMinutes: 5 } as const;
+/** Limites da proposta da equipe. Validade máxima de 30 dias. */
+export const PROPOSAL_LIMITS = { maxSettlementDays: 10, maxValidityDays: 30, minValidityMinutes: 5 } as const;
 
-export interface ManualProposalInput {
-  direction: "saida" | "entrada";
+/** O que a equipe preenche numa versão de proposta. */
+export interface ProposalInput {
+  direction: Direction;
   amountForeign: number;
-  rate: number;          // taxa de câmbio oferecida, em R$ por unidade
-  iofPct: number;        // IOF aplicável, em %
-  feesBrl: number;       // tarifas em R$
+  /** taxa ao cliente */
+  clientRate: number;
+  /** taxa de custo da instituição de origem; opcional quando a proposta é do próprio parceiro */
+  costRate?: number | null;
+  iofPct: number;
+  irPct: number;
+  /** tarifas que a instituição cobra da Propósito (internas) */
+  institutionFeesBrl: number;
+  /** tarifas cobradas do cliente */
+  passedFeesBrl: number;
   settlementDays: number;
-  referenceRate?: number | null; // PTAX do momento do pedido, quando houver
+  referenceRate?: number | null;
 }
 
-export interface ManualBreakdown {
-  converted: number;   // valor convertido em reais (quantia × taxa)
-  iof: number;         // IOF em R$
-  fees: number;        // tarifas em R$
-  total: number;       // saída: total que o cliente paga; entrada: líquido que o cliente recebe
-}
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
-/** Erro de validação legível, ou null. Não compara com a PTAX: a taxa vem da equipe e a meta do cliente é só referência. */
-export function proposalError(p: Partial<ManualProposalInput>): string | null {
-  if (!(Number(p.amountForeign) > 0)) return "O pedido não tem valor válido.";
-  if (!(Number(p.rate) > 0)) return "Informe a taxa de câmbio oferecida.";
-  if (p.iofPct == null || !Number.isFinite(p.iofPct) || p.iofPct < 0 || p.iofPct > PROPOSAL_LIMITS.maxIofPct) return `Informe o IOF aplicável entre 0% e ${PROPOSAL_LIMITS.maxIofPct}%.`;
-  if (p.feesBrl == null || !Number.isFinite(p.feesBrl) || p.feesBrl < 0) return "Informe as tarifas em reais (0 se não houver).";
-  if (p.settlementDays == null || !Number.isInteger(p.settlementDays) || p.settlementDays < 0 || p.settlementDays > PROPOSAL_LIMITS.maxSettlementDays) return `Informe o prazo de liquidação entre D+0 e D+${PROPOSAL_LIMITS.maxSettlementDays}.`;
+/** Erro de validação legível, ou null. Não compara com a PTAX nem com a meta do cliente. */
+export function proposalError(p: Partial<ProposalInput>): string | null {
+  const e = calcError({ amountForeign: p.amountForeign, rate: p.clientRate, iofPct: p.iofPct, irPct: p.irPct, feesBrl: p.passedFeesBrl, settlementDays: p.settlementDays });
+  if (e) return e === "Informe a taxa de câmbio." ? "Informe a taxa ao cliente." : e;
+  if (p.costRate != null && !(p.costRate > 0)) return "A taxa de custo precisa ser maior que zero.";
+  if (p.institutionFeesBrl == null || !Number.isFinite(p.institutionFeesBrl) || p.institutionFeesBrl < 0) return "Informe as tarifas da instituição em reais (0 se não houver).";
   return null;
 }
 
@@ -53,28 +51,15 @@ export function validityError(until: Date | string | null | undefined, now = Dat
   return null;
 }
 
-/** Valores discriminados da proposta. Para pagamento ao exterior: convertido + IOF + tarifas = total a pagar. */
-export function manualBreakdown(p: ManualProposalInput): ManualBreakdown {
-  const converted = round2(p.amountForeign * p.rate);
-  const iof = round2(converted * (p.iofPct / 100));
-  const fees = round2(p.feesBrl);
-  const total = round2(p.direction === "saida" ? converted + iof + fees : converted - iof - fees);
-  return { converted, iof, fees, total };
+/** Cotação vista pelo cliente, pelo motor único. */
+export function proposalQuote(p: ProposalInput): FxQuote {
+  return fxCalc({ direction: p.direction, amountForeign: p.amountForeign, rate: p.clientRate, iofPct: p.iofPct, irPct: p.irPct, feesBrl: p.passedFeesBrl, referenceRate: p.referenceRate, settlementDays: p.settlementDays });
 }
 
-/** Mesma forma de cotação usada nas ofertas automáticas, para reaproveitar telas, resumo e confirmação. */
-export function manualQuote(p: ManualProposalInput): FxQuote {
-  const b = manualBreakdown(p);
-  const out = p.direction === "saida";
-  const ref = p.referenceRate && p.referenceRate > 0 ? p.referenceRate : p.rate;
-  const effectiveRate = b.total / p.amountForeign;
-  return {
-    referenceRate: ref, rate: p.rate,
-    spreadPct: ((p.rate - ref) / ref) * 100 * (out ? 1 : -1),
-    gross: b.converted, iof: b.iof, ir: 0, fees: b.fees, finalCost: b.total, effectiveRate,
-    vsReferencePct: ((effectiveRate - ref) / ref) * 100 * (out ? 1 : -1),
-    recipientReceives: p.amountForeign, settlementDays: p.settlementDays,
-  };
+/** Resultado previsto da Propósito (interno). Sem taxa de custo, não há margem a calcular. */
+export function proposalEconomics(p: ProposalInput, otherDirectCostsBrl = 0): Economics | null {
+  if (p.costRate == null) return null;
+  return fxEconomics({ direction: p.direction, amountForeign: p.amountForeign, clientRate: p.clientRate, costRate: p.costRate, institutionFeesBrl: p.institutionFeesBrl, passedFeesBrl: p.passedFeesBrl, otherDirectCostsBrl });
 }
 
 /** Situação de um pedido manual: sem proposta, proposta válida ou vencida. */

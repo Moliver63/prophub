@@ -30,6 +30,7 @@ export async function saveModuleSettings(value: ModuleSettings, by: string) {
 
 /** Tabelas que podem ser contadas (lista fechada: o nome nunca vem de fora). */
 const TABLES: Record<string, { name: string; date: string }> = {
+  commission_rules: { name: "commission_rules", date: "created_at" },
   demands: { name: "demands", date: "created_at" },
   indicators: { name: "indicators", date: "created_at" },
   inquiries: { name: "inquiries", date: "created_at" },

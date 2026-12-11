@@ -127,3 +127,16 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Situação exibida: Aguardando cotação, Proposta enviada e Proposta expirada (após a validade, com a confirmação recusada). A equipe pode enviar uma nova proposta enquanto o cliente não confirmar; depois da confirmação, os valores ficam travados.
 - Cálculo em `shared/fxmanual.ts`, com testes. Pagamento ao exterior: convertido = valor × taxa; IOF = convertido × %; total = convertido + IOF + tarifas. Recebimento: líquido = convertido − IOF − tarifas.
 - Migração 0012 (aditiva): `request_mode`, `request_key` e índice único. Para testar localmente com ofertas: `FX_REF_OVERRIDE=USD=5.30`.
+
+## Sessão 18 (11/12/2026): câmbio com versões, margem e comissões (ramo cambio-margem-comissoes)
+- Motor único em `shared/fxengine.ts`. Consulta automática (`fx.ts`), proposta da equipe (`fxmanual.ts`), resposta da API do parceiro e Boletador (`boleta.ts`) calculam por ele. IOF sempre em %, valores arredondados ao centavo, IR por gross-up 0/15/25. Nenhuma alíquota no código.
+- Alíquotas por finalidade na tabela `fx_tax_rates` (aba Alíquotas e comissões). Sem alíquota cadastrada, o conector parametrizado pula a simulação e o pedido cai para cotação manual.
+- `proposal_versions`: cada envio é uma versão (instituição de origem, custo, taxa ao cliente, IOF, IR, tarifas da instituição e repassadas, validade, responsável). Nunca sobrescreve. Serviço em `server/_core/hub/proposals.ts`, com transação e trava na consulta (`SELECT … FOR UPDATE`).
+- Confirmação recebe `versionId` e é recusada se a versão foi substituída ou venceu. Uma operação por consulta: transação + índice único `operations_inquiry_uq`.
+- Resposta ao cliente montada em `viewFor` (router do hub): sem referência interna, e-mails da equipe, custo, margem, instituição de origem ou ids internos. Equipe recebe `versions`.
+- Liquidação (`advance` → `settle`) gera o fechamento da versão confirmada: receita = spread + tarifas repassadas; margem bruta = receita − tarifas da instituição; custos diretos = tarifas da instituição + outros custos; margem operacional = receita − custos diretos. IOF e IR são repasse, não receita.
+- Comissões por `commission_rules` (parte = indicador ou parceiro comercial; produto ou `*`). Contrato novo: base margem operacional antes de comissões, sem cascata. Contratos antigos de indicadores migrados com base resultado líquido.
+- Cadastro único em `partners` com `roles` (instituicao, parceiro). Migração 0013 traz instituições e parceiros da Base CRM (inativos, por nome), liga `crm_records.partner_id` e `closings.partner_id`, cria versão 1 das propostas abertas e registra tudo na auditoria com actor `migracao:0013`.
+- Pipeline: tarefa a cada minuto registra proposta expirada no histórico e ressincroniza o card. Câmbios Fechados vem do fechamento quando ele existe (sem duplicar).
+- Testes de banco em `server/tests/` (PGlite + migrações): `npm run test:db`. Atenção: dentro de `db.transaction`, nunca chamar o `db` global (trava a conexão única do PGlite).
+- Nada publicado no Render. 5356a63 também segue sem deploy.

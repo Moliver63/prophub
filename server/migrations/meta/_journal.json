@@ -92,6 +92,13 @@
       "when": 1796998386532,
       "tag": "0012_amused_lady_vermin",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796999593728,
+      "tag": "0013_fearless_human_torch",
+      "breakpoints": true
     }
   ]
 }

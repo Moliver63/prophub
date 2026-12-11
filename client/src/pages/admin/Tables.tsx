@@ -26,7 +26,7 @@ export function Closings() {
   };
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const rows = q.data ?? [];
-  return (<><h1>Fechamentos</h1><p className="sub">Operações concluídas. Se houver indicador ativo vinculado, a comissão é calculada sobre o resultado líquido.</p>
+  return (<><h1>Fechamentos</h1><p className="sub">Operações concluídas. A comissão segue a regra cadastrada para o indicador e o produto. Fechamentos do hub de câmbio são gerados na liquidação, a partir da versão confirmada.</p>
     <form className="card" onSubmit={submit}><h3>Registrar fechamento</h3><div className="grid4">
       <Field label="Produto"><select value={f.product} onChange={set("product")}>{["Câmbio", "Corban", "Seguro", "Family Office", "M&A", "Outro"].map((p) => <option key={p}>{p}</option>)}</select></Field>
       <Field label="Cliente"><input value={f.clientName} onChange={set("clientName")} required /></Field>
@@ -41,9 +41,9 @@ export function Closings() {
       <Field label="Resultado líquido"><input readOnly value={Number.isFinite(net) ? brl(net) : "—"} /></Field>
       <div className="field" style={{ justifyContent: "flex-end" }}><button className="btn primary" disabled={add.isPending}>Salvar fechamento</button></div></div>
       {err && <p className="err">{err}</p>}</form>
-    <div className="tablewrap" style={{ marginTop: 16 }}><table><thead><tr><th>Data</th><th>Produto</th><th>Cliente</th><th>Banco</th><th className="n">Bruto</th><th className="n">Líquido</th></tr></thead><tbody>
+    <div className="tablewrap" style={{ marginTop: 16 }}><table><thead><tr><th>Data</th><th>Produto</th><th>Cliente</th><th>Banco</th><th className="n">Receita</th><th className="n">Margem operacional</th><th className="n">Comissões</th><th className="n">Resultado após comissões</th></tr></thead><tbody>
       {rows.length === 0 && <tr><td colSpan={6} className="empty">Sem fechamentos.</td></tr>}
-      {rows.map((c) => <tr key={c.id}><td>{dateBR(c.closedAt)}</td><td><span className="pill">{c.product}</span></td><td>{c.clientName}</td><td>{c.bank ?? "—"}</td><td className="n">{brl(Number(c.gross))}</td><td className="n">{brl(Number(c.gross) - Number(c.taxes) - Number(c.expenses))}</td></tr>)}</tbody></table></div>{t.node}</>);
+      {rows.map((c) => <tr key={c.id}><td>{dateBR(c.closedAt)}</td><td><span className="pill">{c.product}</span></td><td>{c.clientName}</td><td>{c.bank ?? "—"}</td><td className="n">{brl(Number(c.revenue ?? c.gross))}</td><td className="n">{c.operatingMargin != null ? brl(Number(c.operatingMargin)) : brl(Number(c.gross) - Number(c.taxes) - Number(c.expenses))}</td><td className="n">{c.commissionsTotal != null ? brl(Number(c.commissionsTotal)) : "—"}</td><td className="n">{c.resultAfterCommissions != null ? brl(Number(c.resultAfterCommissions)) : "—"}{c.inquiryId ? <span className="muted small"><br />gerado na liquidação</span> : null}</td></tr>)}</tbody></table></div>{t.node}</>);
 }
 
 export function Indicators({ master }: { master: boolean }) {
