@@ -33,7 +33,7 @@ export default function Inquiry({ id }: { id: number }) {
           <div>
             <span className="eyebrow">Câmbio · {v.inquiry.protocol}</span>
             <h1 className="page-title">{p.direction === "saida" ? "Envio" : "Recebimento"} de {p.currency} {fx(p.amountForeign, p.currency)}</h1>
-            <p className="muted" style={{ margin: 0 }}>{v.client.name}{p.purpose ? ` · ${p.purpose}` : ""}{ref ? <> · referência {ref.symbol} {num(ref.sell, 4)} <span className="tag">{ref.source}</span></> : null}</p>
+            <p className="muted" style={{ margin: 0 }}>{v.client.name}{p.purpose ? ` · ${p.purpose}` : ""}{ref ? <> · referência {ref.symbol} {num(ref.sell, 4)} <span className="tag">{ref.source}{ref.refAt ? ` · ${ref.refAt.slice(8, 10)}/${ref.refAt.slice(5, 7)} ${ref.refAt.slice(11, 16)}` : ref.refDate ? ` · ${String(ref.refDate).split("-").reverse().join("/")}` : ""}</span></> : null}</p>
           </div>
           <div className="row"><StatusPill s={v.display} /></div>
         </div>

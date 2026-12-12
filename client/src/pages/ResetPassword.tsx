@@ -73,3 +73,33 @@ export default function ResetPassword({ token }: { token: string }) {
     </div></div>
   );
 }
+
+/** /confirmar-email/:token: confirma o e-mail do cadastro próprio e já entra na conta. */
+export function ConfirmEmail({ token }: { token: string }) {
+  const [, go] = useLocation();
+  const utils = trpc.useUtils();
+  const verify = trpc.auth.verifyEmail.useMutation();
+  const [state, setState] = useState<"idle" | "ok" | "err">("idle");
+  const [msg, setMsg] = useState("");
+  const run = async () => {
+    try { const r = await verify.mutateAsync({ token }); await utils.auth.me.invalidate(); setState("ok"); setTimeout(() => go(r.home), 1200); }
+    catch (x) { setState("err"); setMsg(errMsg(x)); }
+  };
+  return (
+    <div className="login"><div>
+      <Link href="/" className="back" aria-label="Página inicial"><Logo /></Link>
+      <div className="card">
+        <h1 style={{ fontSize: 22, marginBottom: 4 }}>Confirmar e-mail</h1>
+        {state === "idle" && <>
+          <p className="muted small">Confirme que este e-mail é seu para ativar a conta no Propósito Hub.</p>
+          <Button className="primary block" style={{ marginTop: 16 }} loading={verify.isPending} onClick={run} type="button">Confirmar meu e-mail</Button>
+        </>}
+        {state === "ok" && <p className="okmsg" role="status">E-mail confirmado. Abrindo a sua área…</p>}
+        {state === "err" && <>
+          <p className="err" role="alert">{msg}</p>
+          <Link href="/entrar" className="btn block" style={{ marginTop: 16 }}>Ir para o login</Link>
+        </>}
+      </div>
+    </div></div>
+  );
+}

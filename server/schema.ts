@@ -20,6 +20,10 @@ export const users = pgTable("users", {
   canImport: boolean("can_import").notNull().default(false),
   /** Senha provisória definida pelo Master: a pessoa precisa trocar no primeiro acesso antes de usar o sistema. */
   mustChangePassword: boolean("must_change_password").notNull().default(false),
+  /** Sobe a cada troca de senha, redefinição, desativação ou mudança de papel: sessões com versão antiga deixam de valer. */
+  sessionVersion: integer("session_version").notNull().default(0),
+  /** E-mail confirmado (link, convite, Google ou redefinição de senha). Sem isso a conta não assume cliente pelo e-mail. */
+  emailVerifiedAt: timestamp("email_verified_at"),
   /** Recusa do cadastro: quando e o motivo (opcional). Conta recusada fica inativa; o Master pode reconsiderar. */
   rejectedAt: timestamp("rejected_at"),
   rejectReason: text("reject_reason"),
@@ -133,6 +137,10 @@ export const closings = pgTable("closings", {
   /** cálculo completo (motor de câmbio) guardado como foi feito */
   economics: jsonb("economics").$type<Record<string, any>>(),
   createdBy: text("created_by"),
+  /** Estorno: o fechamento fica registrado, sai do faturamento e as comissões são canceladas. */
+  reversedAt: timestamp("reversed_at"),
+  reversedBy: text("reversed_by"),
+  reverseReason: text("reverse_reason"),
 }, (t) => ({ inqUq: uniqueIndex("closings_inquiry_uq").on(t.inquiryId) }));
 
 export const commissions = pgTable("commissions", {
@@ -213,6 +221,8 @@ export const quotesCache = pgTable("quotes_cache", {
   buy: numeric("buy", { precision: 12, scale: 6 }),
   sell: numeric("sell", { precision: 12, scale: 6 }),
   refDate: text("ref_date"),
+  /** data e hora do boletim do Banco Central */
+  refAt: text("ref_at"),
   source: text("source").notNull(),
   fetchedAt: timestamp("fetched_at").notNull().defaultNow(),
 }, (t) => ({ symIdx: uniqueIndex("quotes_symbol_idx").on(t.symbol) }));
@@ -380,6 +390,11 @@ export const alertRules = pgTable("alert_rules", {
   active: boolean("active").notNull().default(true),
   cooldownMinutes: integer("cooldown_minutes").notNull().default(720),
   lastTriggeredAt: timestamp("last_triggered_at"),
+  /** Última verificação (simulação sem gravar consulta): melhor taxa, situação e texto para o cliente. */
+  lastCheckedAt: timestamp("last_checked_at"),
+  lastBestRate: numeric("last_best_rate", { precision: 12, scale: 6 }),
+  lastStatus: text("last_status"), // atingido | distante | sem_cotacao
+  lastNote: text("last_note"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -470,6 +485,16 @@ export const passwordResets = pgTable("password_resets", {
   requestedBy: integer("requested_by").references(() => users.id),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ tokenIdx: uniqueIndex("password_resets_token_idx").on(t.tokenHash), userIdx: index("password_resets_user_idx").on(t.userId) }));
+
+/** Link de confirmação de e-mail do cadastro próprio. Guarda só o hash do token. */
+export const emailVerifications = pgTable("email_verifications", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  tokenHash: text("token_hash").notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ tokenIdx: uniqueIndex("email_verifications_token_idx").on(t.tokenHash), userIdx: index("email_verifications_user_idx").on(t.userId) }));
 
 /** Configurações do sistema em chave e valor (ex.: "modules", o painel de manutenção). */
 export const appSettings = pgTable("app_settings", {

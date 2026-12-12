@@ -92,7 +92,7 @@ export default function Admin() {
     case "/admin/mercado": page = <Mercado />; break;
     case "/admin/painel": page = <Dashboard />; break;
     case "/admin/pipeline": page = <Pipeline />; break;
-    case "/admin/fechamentos": page = <Closings />; break;
+    case "/admin/fechamentos": page = <Closings master={isMaster} />; break;
     case "/admin/cambio": page = <CambioDesk />; break;
     case "/admin/parceiros": page = <PartnersAdmin />; break;
     case "/admin/aliquotas": page = <RatesAdmin isMaster={isMaster} />; break;

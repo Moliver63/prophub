@@ -13,7 +13,7 @@ delete process.env.RESEND_API_KEY;
 
 let M: any;
 const req = { ip: "127.0.0.1", headers: {} } as any;
-const caller = (user: any) => M.appRouter.createCaller({ req, res: {} as any, user });
+const caller = (user: any) => M.appRouter.createCaller({ req, res: { cookie() {}, clearCookie() {} } as any, user });
 const fresh = async (email: string) => (await M.db.select().from(M.s.users).where(M.eq(M.s.users.email, email)))[0];
 
 before(async () => {

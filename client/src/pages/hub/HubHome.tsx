@@ -5,6 +5,7 @@ import { Field, useToast } from "../../components/ui";
 import { StatusPill, ago } from "./parts";
 import { fx, num } from "@shared/format";
 import { MyDemandsCard } from "./MyDemands";
+import { VerifyBanner } from "../../components/VerifyBanner";
 
 export default function HubHome() {
   const [, go] = useLocation();
@@ -24,6 +25,8 @@ export default function HubHome() {
         <div><span className="eyebrow">{isPro ? "Área do assessor" : "Seu hub financeiro"}</span><h1 className="page-title">Operações e consultas</h1></div>
         <div className="row"><Link href="/portal" className="btn">Minhas demandas</Link><Link href="/hub/alertas" className="btn">Alertas e preferências</Link><Link href="/hub/cambio/nova" className="btn primary">Nova consulta de câmbio</Link></div>
       </div>
+      <VerifyBanner />
+      {d && !isPro && d.clients.length === 0 && <p className="banner" role="status">Assim que você confirmar o e-mail, o seu cadastro com a equipe Propósito aparece aqui.</p>}
       {d && (
         <div className="hub-products" aria-label="Produtos">
           {d.products.map((p) => p.active

@@ -25,7 +25,8 @@ export async function clientAccess(u: User, clientId: number) {
   if (!c) return null;
   if (isStaff(u)) return { client: c, as: "equipe" as const };
   if (u.role === "assessor" && c.advisorId === u.id) return { client: c, as: "assessor" as const };
-  if (c.userId === u.id || (c.userId == null && c.email.toLowerCase() === u.email.toLowerCase())) {
+  // vínculo pelo e-mail só com e-mail confirmado: quem se cadastra com e-mail alheio não assume o cliente
+  if (c.userId === u.id || (c.userId == null && !!u.emailVerifiedAt && c.email.toLowerCase() === u.email.toLowerCase())) {
     if (c.userId == null) await db.update(hubClients).set({ userId: u.id }).where(eq(hubClients.id, c.id));
     return { client: { ...c, userId: u.id }, as: "cliente" as const };
   }
@@ -35,8 +36,15 @@ export async function clientAccess(u: User, clientId: number) {
 export async function myClients(u: User) {
   if (isStaff(u)) return db.select().from(hubClients).orderBy(desc(hubClients.createdAt)).limit(300);
   if (u.role === "assessor") return db.select().from(hubClients).where(eq(hubClients.advisorId, u.id)).orderBy(desc(hubClients.createdAt));
-  let rows = await db.select().from(hubClients).where(sql`${hubClients.userId} = ${u.id} or (${hubClients.userId} is null and lower(${hubClients.email}) = ${u.email.toLowerCase()})`);
-  if (rows.length === 0) { const [c] = await db.insert(hubClients).values({ userId: u.id, type: "PF", name: u.name, email: u.email, phone: u.phone }).returning(); rows = [c]; }
+  let rows = u.emailVerifiedAt
+    ? await db.select().from(hubClients).where(sql`${hubClients.userId} = ${u.id} or (${hubClients.userId} is null and lower(${hubClients.email}) = ${u.email.toLowerCase()})`)
+    : await db.select().from(hubClients).where(eq(hubClients.userId, u.id));
+  if (rows.length === 0) {
+    // e-mail ainda não confirmado e já existe cadastro da equipe com ele: não cria um segundo cadastro; espera a confirmação para vincular
+    const pendingSame = !u.emailVerifiedAt && (await db.select({ id: hubClients.id }).from(hubClients).where(sql`${hubClients.userId} is null and lower(${hubClients.email}) = ${u.email.toLowerCase()}`).limit(1)).length > 0;
+    if (pendingSame) return [];
+    const [c] = await db.insert(hubClients).values({ userId: u.id, type: "PF", name: u.name, email: u.email, phone: u.phone }).returning(); rows = [c];
+  }
   else for (const r of rows) if (!r.userId) await db.update(hubClients).set({ userId: u.id }).where(eq(hubClients.id, r.id));
   return rows;
 }
@@ -66,6 +74,27 @@ export interface CreateInquiryInput {
 }
 
 /** Consulta de câmbio: valida consentimento, consulta parceiros compatíveis, registra ofertas, circulação de dados e linha do tempo. */
+/**
+ * Simulação sem gravar nada: PTAX e parceiros com condições cadastradas (cálculo interno, nenhum dado do cliente sai).
+ * Usada pelo alerta de custo-alvo para não abrir consulta a cada verificação.
+ */
+export async function simulateFx(params: { direction: "saida" | "entrada"; currency: string; amountForeign: number; purpose?: string | null }) {
+  const ref = await getQuote(params.currency).catch(() => ({ buy: null, sell: null, source: "indisponível" } as any));
+  if (ref.buy == null || ref.sell == null) return { ok: false as const, reason: "Cotação de referência indisponível no momento." };
+  const eligible = (await db.select().from(partners).where(eq(partners.active, true))).filter((p) => p.products.includes("cambio") && p.connectorMode === "parametrizado");
+  if (eligible.length === 0) return { ok: false as const, reason: "Nenhuma instituição com condições cadastradas para cotação automática." };
+  const tax = await taxFor(params.purpose, params.direction);
+  const request: FxRequest = { direction: params.direction, currency: params.currency as any, amountForeign: params.amountForeign };
+  const quotes: { partnerId: number; partnerName: string; effectiveRate: number }[] = [];
+  for (const p of eligible) {
+    const res = await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: String(ref.source).startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol: "SIMULACAO", purpose: params.purpose ?? undefined, tax }).catch(() => null);
+    if (res && res.type === "offer" && res.quote) quotes.push({ partnerId: p.id, partnerName: p.name, effectiveRate: res.quote.effectiveRate });
+  }
+  if (!quotes.length) return { ok: false as const, reason: "As instituições não devolveram cotação para esta finalidade." };
+  const best = params.direction === "saida" ? quotes.reduce((a, b) => (b.effectiveRate < a.effectiveRate ? b : a)) : quotes.reduce((a, b) => (b.effectiveRate > a.effectiveRate ? b : a));
+  return { ok: true as const, best, ref: { buy: Number(ref.buy), sell: Number(ref.sell), refDate: ref.refDate ?? null } };
+}
+
 export async function createFxInquiry(inp: CreateInquiryInput) {
   const [client] = await db.select().from(hubClients).where(eq(hubClients.id, inp.clientId)).limit(1);
   if (!client) throw new Error("Cliente não encontrado.");
@@ -87,7 +116,7 @@ export async function createFxInquiry(inp: CreateInquiryInput) {
   const [inq] = await db.insert(inquiries).values({
     protocol, product: "cambio", clientId: client.id, createdBy: inp.createdBy,
     params: inp.params, prefsSnapshot: { ...prefs, targetEffectiveRate: inp.params.targetEffectiveRate ?? prefs.targetEffectiveRate ?? null },
-    sharedWithClient: inp.sharedWithClient, referenceRate: { symbol: ref.symbol, buy: ref.buy, sell: ref.sell, refDate: ref.refDate, source: ref.source },
+    sharedWithClient: inp.sharedWithClient, referenceRate: { symbol: ref.symbol, buy: ref.buy, sell: ref.sell, refDate: ref.refDate, refAt: ref.refAt ?? null, source: ref.source },
   }).returning();
   await db.insert(consents).values({ clientId: client.id, inquiryId: inq.id, scope: "consulta_cambio", partnerIds: eligible.map((p) => p.id), fields: ["produto", "direção", "moeda", "valor", "finalidade"], grantedBy: inp.consentBy });
   await logEvent({ inquiryId: inq.id, label: inp.autoReason ?? "Consulta criada e consentimento registrado", owner: inp.autoReason ? "hub" : "cliente", actor: inp.actor });

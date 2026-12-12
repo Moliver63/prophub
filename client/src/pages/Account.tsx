@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { VerifyBanner } from "../components/VerifyBanner";
 import { Link, useLocation } from "wouter";
 import { trpc, errMsg } from "../lib/trpc";
 import { Field, Button, GoogleG } from "../components/ui";
@@ -46,6 +47,7 @@ export default function Account() {
     <div className="narrow page-head">
       <span className="eyebrow">Minha conta</span>
       <h1 className="page-title" style={{ margin: "10px 0 24px" }}>{me.data.name}</h1>
+      <VerifyBanner />
       {me.data.mustChangePassword && <div className="card" role="alert" style={{ marginBottom: 16 }}><b>Troque a senha provisória.</b> Sua conta foi criada com uma senha definida pela equipe. Escolha uma nova em Alterar senha, abaixo, para liberar o acesso.</div>}
       <div className="card">
         <h3>Acesso</h3>

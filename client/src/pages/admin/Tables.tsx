@@ -5,9 +5,20 @@ import { STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, ROLE_LABEL, ROLE_HELP, 
 import { brl, dateBR, parseAmount, parseNum } from "@shared/format";
 import { commissionFor } from "@shared/commission";
 
-export function Closings() {
+export function Closings({ master = false }: { master?: boolean }) {
   const q = trpc.admin.closings.useQuery();
   const utils = trpc.useUtils();
+  const rev = trpc.admin.reverseClosing.useMutation();
+  const [revId, setRevId] = useState<number | null>(null);
+  const [revWhy, setRevWhy] = useState("");
+  const doReverse = async (id: number) => {
+    try {
+      const r = await rev.mutateAsync({ id, reason: revWhy.trim() });
+      setRevId(null); setRevWhy("");
+      await Promise.all([utils.admin.closings.invalidate(), utils.admin.commissions.invalidate(), utils.admin.dashboard.invalidate()]);
+      t.show(r.paidNote ?? (r.cancelled === 0 ? "Fechamento estornado." : r.cancelled === 1 ? "Fechamento estornado e 1 comissão cancelada." : `Fechamento estornado e ${r.cancelled} comissões canceladas.`));
+    } catch (e) { t.show(errMsg(e)); }
+  };
   const add = trpc.admin.addClosing.useMutation({ onSuccess: () => { utils.admin.closings.invalidate(); utils.admin.commissions.invalidate(); } });
   const [f, setF] = useState({ product: "Câmbio", clientName: "", bank: "", currency: "", quantity: "", closingRate: "", gross: "", taxes: "0", expenses: "0", demandId: "" });
   const [err, setErr] = useState("");
@@ -41,9 +52,15 @@ export function Closings() {
       <Field label="Resultado líquido"><input readOnly value={Number.isFinite(net) ? brl(net) : "—"} /></Field>
       <div className="field" style={{ justifyContent: "flex-end" }}><button className="btn primary" disabled={add.isPending}>Salvar fechamento</button></div></div>
       {err && <p className="err">{err}</p>}</form>
-    <div className="tablewrap" style={{ marginTop: 16 }}><table><thead><tr><th>Data</th><th>Produto</th><th>Cliente</th><th>Banco</th><th className="n">Receita</th><th className="n">Margem operacional</th><th className="n">Comissões</th><th className="n">Resultado após comissões</th></tr></thead><tbody>
-      {rows.length === 0 && <tr><td colSpan={6} className="empty">Sem fechamentos.</td></tr>}
-      {rows.map((c) => <tr key={c.id}><td>{dateBR(c.closedAt)}</td><td><span className="pill">{c.product}</span></td><td>{c.clientName}</td><td>{c.bank ?? "—"}</td><td className="n">{brl(Number(c.revenue ?? c.gross))}</td><td className="n">{c.operatingMargin != null ? brl(Number(c.operatingMargin)) : brl(Number(c.gross) - Number(c.taxes) - Number(c.expenses))}</td><td className="n">{c.commissionsTotal != null ? brl(Number(c.commissionsTotal)) : "—"}</td><td className="n">{c.resultAfterCommissions != null ? brl(Number(c.resultAfterCommissions)) : "—"}{c.inquiryId ? <span className="muted small"><br />gerado na liquidação</span> : null}</td></tr>)}</tbody></table></div>{t.node}</>);
+    <div className="tablewrap" style={{ marginTop: 16 }}><table><thead><tr><th>Data</th><th>Produto</th><th>Cliente</th><th>Banco</th><th className="n">Receita</th><th className="n">Margem operacional</th><th className="n">Comissões</th><th className="n">Resultado após comissões</th><th>Situação</th></tr></thead><tbody>
+      {rows.length === 0 && <tr><td colSpan={9} className="empty">Sem fechamentos.</td></tr>}
+      {rows.map((c) => <Fragment key={c.id}><tr className={c.reversedAt ? "reversed" : undefined}><td>{dateBR(c.closedAt)}</td><td><span className="pill">{c.product}</span></td><td>{c.clientName}</td><td>{c.bank ?? "—"}</td><td className="n">{brl(Number(c.revenue ?? c.gross))}</td><td className="n">{c.operatingMargin != null ? brl(Number(c.operatingMargin)) : brl(Number(c.gross) - Number(c.taxes) - Number(c.expenses))}</td><td className="n">{c.commissionsTotal != null ? brl(Number(c.commissionsTotal)) : "—"}</td><td className="n">{c.resultAfterCommissions != null ? brl(Number(c.resultAfterCommissions)) : "—"}{c.inquiryId ? <span className="muted small"><br />gerado na liquidação</span> : null}</td>
+        <td>{c.reversedAt ? <span className="pill bad" title={`Estornado em ${dateBR(c.reversedAt)}`}>Estornado</span> : master ? <button className="btn sm" onClick={() => { setRevId(revId === c.id ? null : c.id); setRevWhy(""); }}>Estornar</button> : <span className="pill ok">Ativo</span>}</td></tr>
+        {revId === c.id && !c.reversedAt && <tr><td colSpan={9}><div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
+          <Field label="Motivo do estorno" hint="O fechamento continua registrado, sai do faturamento e as comissões não pagas são canceladas."><input value={revWhy} onChange={(e) => setRevWhy(e.target.value)} maxLength={300} autoFocus /></Field>
+          <Button className="danger" loading={rev.isPending} disabled={revWhy.trim().length < 5} onClick={() => doReverse(c.id)} type="button">Confirmar estorno</Button>
+          <button className="btn" type="button" onClick={() => setRevId(null)}>Cancelar</button></div></td></tr>}
+        {c.reversedAt && c.reverseReason && <tr className="reversed-note"><td colSpan={9} className="small muted">Estornado em {dateBR(c.reversedAt)} por {c.reversedBy}. Motivo: {c.reverseReason}</td></tr>}</Fragment>)}</tbody></table></div>{t.node}</>);
 }
 
 export function Indicators({ master }: { master: boolean }) {
@@ -126,7 +143,7 @@ export function Users() {
     {waiting.length > 0 && <div className="card" role="region" aria-label="Cadastros aguardando aprovação"><h3>Aguardando aprovação <span className="pill warn">{waiting.length}</span></h3>
       <p className="muted small">Essas pessoas já entraram, mas só veem a tela de espera até você decidir. Escolha o perfil que ela recebe ao ser aprovada: <b>Cliente</b> enxerga só os próprios dados; <b>Assessor</b> atende a própria carteira; <b>Analista</b> opera o painel.</p>
       <div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Cadastro</th><th>Liberar como</th><th /></tr></thead><tbody>
-        {waiting.map((u) => { const c = pick[u.id] ?? { role: "cliente" as ApprovalRole, canImport: false }; return <Fragment key={u.id}><tr><td>{u.name}</td><td>{u.email}</td><td>{dateBR(u.createdAt)}</td>
+        {waiting.map((u) => { const c = pick[u.id] ?? { role: "cliente" as ApprovalRole, canImport: false }; return <Fragment key={u.id}><tr><td>{u.name}</td><td>{u.email}{u.emailVerifiedAt ? <> <span className="pill ok">e-mail confirmado</span></> : <> <span className="pill warn" title="A pessoa ainda não abriu o link de confirmação. Aprovar antes não libera os dados vinculados ao e-mail.">e-mail não confirmado</span></>}</td><td>{dateBR(u.createdAt)}</td>
           <td><select className="sel" aria-label={`Perfil de ${u.name} ao aprovar`} value={c.role} onChange={(e) => setPick({ ...pick, [u.id]: { ...c, role: e.target.value as ApprovalRole } })}>{APPROVAL_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
             {c.role === "analista" && <label className="inline" style={{ marginTop: 6 }}><input type="checkbox" checked={c.canImport} onChange={(e) => setPick({ ...pick, [u.id]: { ...c, canImport: e.target.checked } })} /><span className="small">pode importar a Base CRM</span></label>}</td>
           <td className="n"><button className="btn sm primary" onClick={act(() => approve.mutateAsync({ id: u.id, role: c.role, canImport: c.canImport }))}>Aprovar</button> <button className="btn sm danger" onClick={() => { setRefusing(refusing === u.id ? null : u.id); setWhy(""); }}>Recusar</button></td></tr>

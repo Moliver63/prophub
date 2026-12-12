@@ -19,7 +19,7 @@ export default function PtaxTicker({ variant = "public" }: { variant?: "public" 
   const setRef = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => { const w = setRef.current?.scrollWidth; if (w) setDur(Math.max(12, w / SPEED)); }, [items.length]);
   const open = (symbol: string) => window.dispatchEvent(new CustomEvent("ptax:open", { detail: { symbol } }));
-  const ref = items[0]?.refDate ? items[0].refDate.split("-").reverse().join("/") : "";
+  const ref = items[0]?.refDate ? items[0].refDate.split("-").reverse().join("/") + (items[0].refTime ? ` ${items[0].refTime}` : "") : "";
 
   const row = (copy: number) => items.map((x) => {
     const dir: Dir = x.day?.dir ?? "flat";

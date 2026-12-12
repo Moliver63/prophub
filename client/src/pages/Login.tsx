@@ -21,6 +21,7 @@ export default function Login() {
   const canSignup = mods.show("site_cadastro") && !mods.settings.maintenance.on;
   const [f, setF] = useState({ name: "", email: "", password: "", phone: "" });
   const [err, setErr] = useState("");
+  const [sent, setSent] = useState("");
   const [gphone, setGphone] = useState("");
   const qs = new URLSearchParams(location.search);
   const gErr = qs.get("google_erro");
@@ -35,9 +36,10 @@ export default function Login() {
         const r = await confirm.mutateAsync({ password: f.password });
         await utils.auth.me.invalidate(); return go(r.home);
       }
-      const r = mode === "in" ? await login.mutateAsync({ identifier: f.email, password: f.password }) : await reg.mutateAsync(f);
+      if (mode === "up") { const r = await reg.mutateAsync(f); setSent(r.message); return; }
+      const r = await login.mutateAsync({ identifier: f.email, password: f.password });
       await utils.auth.me.invalidate();
-      go(dest(r.role, (r as { approved?: boolean }).approved));
+      go(dest(r.role, r.approved));
     } catch (e) { setErr(errMsg(e)); }
   };
   const finishSignup = async () => {
@@ -107,7 +109,15 @@ export default function Login() {
           </div>
         )}
 
-        {!pending && (
+        {!pending && sent && (
+          <div className="card" role="status">
+            <h1 style={{ fontSize: 22, marginBottom: 4 }}>Confira seu e-mail</h1>
+            <p className="muted small">{sent}</p>
+            <p className="muted small">Enviamos para <b>{f.email}</b>. Se não chegar em alguns minutos, olhe a caixa de spam.</p>
+            <Button className="block" style={{ marginTop: 16 }} type="button" onClick={() => { setSent(""); setMode("in"); setF({ ...f, password: "" }); }}>Voltar para entrar</Button>
+          </div>
+        )}
+        {!pending && !sent && (
           <form className="card" onSubmit={submit}>
             <h1 style={{ fontSize: 22, marginBottom: 4 }}>{mode === "in" ? "Entrar" : "Criar conta"}</h1>
             <p className="muted small">{mode === "in" ? "Clientes, parceiros, indicadores e equipe usam a mesma entrada." : "Para acompanhar suas demandas em um só lugar."}</p>

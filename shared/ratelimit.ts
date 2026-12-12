@@ -36,7 +36,7 @@ const MIN = 60_000, H = 60 * MIN;
 
 /** Regras da aplicação. Procedimentos em lote (a,b) contam em cada regra que casar. */
 export const APP_RULES: Rule[] = [
-  { name: "login", match: (p) => has(p, "auth.login", "auth.register", "auth.acceptInvite", "auth.acceptInviteGoogle", "auth.requestPasswordReset", "auth.resetPassword"), max: 10, windowMs: 15 * MIN },
+  { name: "login", match: (p) => has(p, "auth.login", "auth.register", "auth.acceptInvite", "auth.acceptInviteGoogle", "auth.requestPasswordReset", "auth.resetPassword", "auth.verifyEmail", "auth.resendVerification"), max: 10, windowMs: 15 * MIN },
   { name: "demanda", match: (p) => has(p, "public.createDemand", "indicator.submitApplication"), max: 10, windowMs: H },
   { name: "acompanhar", match: (p) => has(p, "public.track"), max: 30, windowMs: 10 * MIN },
   { name: "upload", match: (p) => p === "/api/upload", max: 30, windowMs: 10 * MIN },

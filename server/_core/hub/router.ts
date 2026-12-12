@@ -13,7 +13,7 @@ import { COMMISSION_BASE_LABEL } from "../../../shared/commission";
 import { indicators } from "../../schema";
 import { IR_OPTIONS } from "../../../shared/fxengine";
 import { MANUAL_STATUS_LABEL } from "../../../shared/fxmanual";
-import { evaluateAlerts } from "./alerts";
+import { evaluateAlerts, checkRule } from "./alerts";
 import { DEFAULT_PRICING } from "./connectors";
 import { getHistory, getQuote } from "../integrations/ptax";
 import { sendMail, mailLayout, emitEvent, processOutbox } from "../integrations/notify";
@@ -285,11 +285,22 @@ export const hubRouter = router({
     if (!(await clientAccess(ctx.user, input.clientId))) return fail("FORBIDDEN", "Sem acesso.");
     return db.select().from(alertRules).where(eq(alertRules.clientId, input.clientId)).orderBy(desc(alertRules.id));
   }),
-  createAlert: authed.input(z.object({ clientId: z.number(), currency: z.enum(FX_CURRENCIES), direction: z.enum(["saida", "entrada"]), amountForeign: z.number().positive(), targetEffectiveRate: z.number().positive(), channels: z.array(z.enum(["app", "email", "whatsapp"])).min(1), notifyClient: z.boolean().default(true), notifyAdvisor: z.boolean().default(true) })).mutation(async ({ input, ctx }) => {
+  createAlert: authed.input(z.object({ clientId: z.number(), currency: z.enum(FX_CURRENCIES), direction: z.enum(["saida", "entrada"]), amountForeign: z.number().positive(), targetEffectiveRate: z.number().positive().max(1e4), purpose: str(120).min(2, { error: "Escolha a finalidade: ela define IOF e IR." }), channels: z.array(z.enum(["app", "email", "whatsapp"])).min(1), notifyClient: z.boolean().default(true), notifyAdvisor: z.boolean().default(true) })).mutation(async ({ input, ctx }) => {
     if (!(await clientAccess(ctx.user, input.clientId))) return fail("FORBIDDEN", "Sem acesso.");
     const { clientId, channels, notifyClient, notifyAdvisor, ...params } = input;
     const [r] = await db.insert(alertRules).values({ clientId, createdBy: ctx.user.id, kind: "fx_target_cost", params, channels, notifyClient, notifyAdvisor }).returning();
-    return r;
+    await checkRule(r); // primeira verificação na hora: o cliente já vê a distância até a meta
+    const [fresh] = await db.select().from(alertRules).where(eq(alertRules.id, r.id)).limit(1);
+    return fresh ?? r;
+  }),
+  /** Ajusta finalidade e meta de um alerta (alertas antigos não tinham finalidade e por isso nunca cotavam). */
+  updateAlert: authed.input(z.object({ id: z.number(), purpose: str(120).min(2), targetEffectiveRate: z.number().positive().max(1e4) })).mutation(async ({ input, ctx }) => {
+    const [r] = await db.select().from(alertRules).where(eq(alertRules.id, input.id)).limit(1); if (!r || !(await clientAccess(ctx.user, r.clientId))) return fail("FORBIDDEN", "Sem acesso.");
+    const params = { ...(r.params as Record<string, any>), purpose: input.purpose, targetEffectiveRate: input.targetEffectiveRate };
+    const [u] = await db.update(alertRules).set({ params }).where(eq(alertRules.id, input.id)).returning();
+    await checkRule(u);
+    const [fresh] = await db.select().from(alertRules).where(eq(alertRules.id, input.id)).limit(1);
+    return fresh;
   }),
   toggleAlert: authed.input(z.object({ id: z.number(), active: z.boolean() })).mutation(async ({ input, ctx }) => {
     const [r] = await db.select().from(alertRules).where(eq(alertRules.id, input.id)).limit(1); if (!r || !(await clientAccess(ctx.user, r.clientId))) return fail("FORBIDDEN", "Sem acesso.");

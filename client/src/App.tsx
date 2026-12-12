@@ -24,6 +24,7 @@ const MyDemand = lazy(() => import("./pages/hub/MyDemands"));
 const Admin = lazy(() => import("./pages/admin/Admin"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const ForgotPassword = lazy(() => import("./pages/ResetPassword").then((m) => ({ default: m.ForgotPassword })));
+const ConfirmEmail = lazy(() => import("./pages/ResetPassword").then((m) => ({ default: m.ConfirmEmail })));
 const Loading = () => <div className="page-loading" role="status" aria-live="polite"><span className="sr-only">Carregando…</span></div>;
 
 /** Cadastro de cliente ainda sem aprovação e indicador não usam o hub: vai para a tela de espera em /portal, em vez de ver erros de acesso. */
@@ -72,6 +73,7 @@ export default function App() {
         <Route path="/convite/:token">{(p) => <Invite token={p.token} />}</Route>
         <Route path="/esqueci-senha" component={ForgotPassword} />
         <Route path="/redefinir-senha/:token">{(p) => <ResetPassword token={p.token} />}</Route>
+        <Route path="/confirmar-email/:token">{(p) => <ConfirmEmail token={p.token} />}</Route>
         <Route path="/admin/*?" component={Admin} />
         <Route path="/admin" component={Admin} />
         <Route>

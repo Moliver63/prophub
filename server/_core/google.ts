@@ -121,7 +121,7 @@ export function registerGoogleRoutes(app: Express) {
         case "erro": await audit(profile.email, "google.recusado", "user", undefined, { code: out.code }); return fail(out.code);
         case "entrar": {
           await db.update(authIdentities).set({ lastLoginAt: new Date() }).where(eq(authIdentities.id, idRow.id));
-          setSession(res, signSession(identityOwner.id, identityOwner.role));
+          setSession(res, signSession(identityOwner.id, identityOwner.role, identityOwner.sessionVersion));
           await audit(identityOwner.email, "google.login", "user", identityOwner.id);
           return res.redirect(homeFor(identityOwner.role));
         }

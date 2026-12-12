@@ -99,6 +99,7 @@ export type ClosingLike = {
   id: number; product: string; bank?: string | null; closedAt: Date | string; originator?: string | null; clientName: string;
   currency?: string | null; quantity?: string | number | null; closingRate?: string | number | null; coverRate?: string | number | null;
   totalBrl?: string | number | null; gross?: string | number | null; taxes?: string | number | null; expenses?: string | number | null;
+  reversedAt?: Date | string | null;
 };
 export const isFx = (product: string) => /c[aâ]mbio|fx/i.test(product);
 /** Câmbio vira linha em Câmbios Fechados; o resto, em Demais operações. */

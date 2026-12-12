@@ -83,6 +83,15 @@ export const syncClosing = (id: number) => safe(`fechamento ${id}`, async () => 
   const d = c.demandId ? await demandRow(c.demandId) : null;
   const rec = closingToRecord(c);
   await upsertByRef(rec.kind, refClosing(c.id), rec.data);
+  if (c.reversedAt) {
+    // estorno vale sobre qualquer edição: a linha fica na Base, marcada e zerada
+    const [cur] = await db.select().from(crmRecords).where(and(eq(crmRecords.kind, rec.kind), eq(crmRecords.ref, refClosing(c.id)))).limit(1);
+    if (cur) {
+      const data = { ...(cur.data as Record<string, any>), status: "Estornado", gross: 0, net: 0, reverseReason: c.reverseReason ?? "" };
+      await db.update(crmRecords).set({ data, updatedAt: new Date(), updatedBy: "site" }).where(eq(crmRecords.id, cur.id));
+    }
+    return;
+  }
   const client = closingToClient(c, d as DemandLike | null);
   await upsertPerson("client", client, `site:client:${client.email ?? client.doc ?? client.name}`.toLowerCase());
   if (client.email) await upsertPerson("contact", { company: client.name, email: client.email, status: "Cliente" }, `site:lead:${client.email}`, ["status"]);

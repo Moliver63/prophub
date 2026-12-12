@@ -63,7 +63,7 @@ export async function createManualRequest(inp: ManualRequestInput) {
     if (!op) return { inquiry: open, duplicate: true };
   }
   const ref = await getQuote(p.currency).catch(() => null);
-  const referenceRate = ref && ref.buy != null && ref.sell != null ? { symbol: ref.symbol, buy: ref.buy, sell: ref.sell, refDate: ref.refDate, source: ref.source } : null;
+  const referenceRate = ref && ref.buy != null && ref.sell != null ? { symbol: ref.symbol, buy: ref.buy, sell: ref.sell, refDate: ref.refDate, refAt: ref.refAt ?? null, source: ref.source } : null;
   let inq: typeof inquiries.$inferSelect;
   try {
     [inq] = await db.insert(inquiries).values({

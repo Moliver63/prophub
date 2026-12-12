@@ -7,7 +7,8 @@ import { quotesCache } from "../../schema";
  * Cache em banco com TTL de 15 min e fallback para o último valor conhecido se o BCB cair.
  */
 export const SYMBOLS = ["USD", "EUR", "GBP", "CHF", "JPY", "CAD", "AUD"] as const;
-export interface Quote { symbol: string; buy: number | null; sell: number | null; refDate: string | null; source: string; stale: boolean }
+/** refAt: data e hora do boletim do BCB ("2026-12-11 13:09"), quando o BCB informa. */
+export interface Quote { symbol: string; buy: number | null; sell: number | null; refDate: string | null; refAt?: string | null; source: string; stale: boolean }
 
 const mmddyyyy = (d: Date) => `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}-${d.getFullYear()}`;
 const BASE = "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata";
@@ -24,7 +25,7 @@ async function fetchFromBcb(symbol: string): Promise<Quote> {
     if (!r.ok) continue;
     const j = (await r.json()) as { value?: { cotacaoCompra: number; cotacaoVenda: number; dataHoraCotacao: string }[] };
     const row = j.value?.[j.value.length - 1];
-    if (row) return { symbol, buy: row.cotacaoCompra, sell: row.cotacaoVenda, refDate: row.dataHoraCotacao?.slice(0, 10) ?? date, source: "BCB PTAX", stale: false };
+    if (row) return { symbol, buy: row.cotacaoCompra, sell: row.cotacaoVenda, refDate: row.dataHoraCotacao?.slice(0, 10) ?? date, refAt: row.dataHoraCotacao ? row.dataHoraCotacao.slice(0, 16) : null, source: "BCB PTAX", stale: false };
   }
   throw new Error("PTAX indisponível");
 }
@@ -41,11 +42,11 @@ export async function getQuote(symbol: string): Promise<Quote> {
   const over = devOverride(symbol); if (over) return over;
   const [cached] = await db.select().from(quotesCache).where(eq(quotesCache.symbol, symbol)).limit(1);
   const fresh = cached && Date.now() - new Date(cached.fetchedAt).getTime() < 15 * 60 * 1000;
-  const asQuote = (c: typeof cached, stale: boolean): Quote => ({ symbol, buy: c.buy ? Number(c.buy) : null, sell: c.sell ? Number(c.sell) : null, refDate: c.refDate, source: c.source, stale });
+  const asQuote = (c: typeof cached, stale: boolean): Quote => ({ symbol, buy: c.buy ? Number(c.buy) : null, sell: c.sell ? Number(c.sell) : null, refDate: c.refDate, refAt: c.refAt ?? null, source: c.source, stale });
   if (fresh) return asQuote(cached, false);
   try {
     const q = await fetchFromBcb(symbol);
-    const row = { symbol, buy: String(q.buy), sell: String(q.sell), refDate: q.refDate, source: q.source, fetchedAt: new Date() };
+    const row = { symbol, buy: String(q.buy), sell: String(q.sell), refDate: q.refDate, refAt: q.refAt ?? null, source: q.source, fetchedAt: new Date() };
     if (cached) await db.update(quotesCache).set(row).where(eq(quotesCache.symbol, symbol));
     else await db.insert(quotesCache).values(row);
     return q;
@@ -177,5 +178,5 @@ export async function getOnDate(symbol: string, date: string) {
 /** Faixa de cotações: último fechamento e variação contra o dia anterior, de todas as moedas. */
 export async function getTicker() {
   const all = await Promise.all(SYMBOLS.map((sym) => getPanel(sym, 7)));
-  return all.flatMap((x) => (x.available ? [{ symbol: x.symbol, sell: x.last.sell, buy: x.last.buy, refDate: x.last.date, day: x.day, source: x.source }] : []));
+  return all.flatMap((x) => (x.available ? [{ symbol: x.symbol, sell: x.last.sell, buy: x.last.buy, refDate: x.last.date, refTime: x.last.bulletins?.at(-1)?.time ?? null, day: x.day, source: x.source }] : []));
 }

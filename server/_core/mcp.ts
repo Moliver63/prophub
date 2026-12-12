@@ -3,7 +3,7 @@ import type { Request, Response } from "express";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "../db";
 import { apiKeys, demands } from "../schema";
-import { demandReadiness } from "./services";
+import { demandReadiness, moveDemandStage } from "./services";
 import { getQuote, SYMBOLS } from "./integrations/ptax";
 import { calcBoleta } from "../../shared/boleta";
 import { institutionFeeByName } from "./hub/commissionRules";
@@ -31,7 +31,11 @@ const TOOLS: Tool[] = [
     run: async (a) => calcBoleta(a, await institutionFeeByName(a.bank)) },
   { name: "move_demand_stage", description: "Move uma demanda de etapa no pipeline.", scope: "write",
     schema: { type: "object", required: ["protocol", "stage"], properties: { protocol: { type: "string" }, stage: { type: "string", enum: STAGES.map((s) => s.key) } } },
-    run: async (a) => { if (!STAGES.some((s) => s.key === a.stage)) throw new Error("Etapa inválida."); const [d] = await db.update(demands).set({ stage: a.stage, updatedAt: new Date() }).where(eq(demands.protocol, String(a.protocol).toUpperCase())).returning(); if (!d) throw new Error("Demanda não encontrada."); emitEvent("demand.stage_changed", { protocol: d.protocol, stage: a.stage }); return { protocol: d.protocol, stage: d.stage }; } },
+    run: async (a) => {
+      if (!STAGES.some((s) => s.key === a.stage)) throw new Error("Etapa inválida.");
+      const r = await moveDemandStage({ protocol: String(a.protocol) }, a.stage, "mcp"); if (!r) throw new Error("Demanda não encontrada.");
+      return { protocol: r.demand.protocol, stage: r.demand.stage, ...(r.needsClosing ? { aviso: "Etapa Fechado sem fechamento lançado: o faturamento só conta depois que a equipe registrar o fechamento." } : {}) };
+    } },
 ];
 
 async function authKey(req: Request) {

@@ -7,7 +7,7 @@ import { num } from "@shared/format";
 
 export function CambioDesk() {
   const q = trpc.hub.adminInquiries.useQuery(undefined, { refetchInterval: 15000 });
-  const run = trpc.hub.runAlerts.useMutation({ onSuccess: (r) => toast.show(`${r.checked} regras avaliadas, ${r.fired} disparadas.`) });
+  const run = trpc.hub.runAlerts.useMutation({ onSuccess: (r) => toast.show(`${r.checked} regras avaliadas, ${r.fired} disparadas, ${r.noQuote} sem cotação automática.`) });
   const toast = useToast();
   const rows = q.data ?? [];
   const pend = rows.filter((r) => r.pendencias.length);
