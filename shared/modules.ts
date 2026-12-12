@@ -56,7 +56,7 @@ export const MODULES: ModuleDef[] = [
   { key: "crm_cambio", area: "painel", label: "Câmbios Fechados", help: "Câmbios registrados na Base CRM.", path: "/admin/crm/cambio", overlaps: ["hub_cambio"], usage: { crmKinds: ["cambio"] } },
   { key: "crm_outras", area: "painel", label: "Demais operações", help: "Crédito, seguros e demais produtos da Base CRM.", path: "/admin/crm/outras", usage: { crmKinds: ["other"] } },
   { key: "crm_mfo", area: "painel", label: "MFO Clientes", help: "Carteiras e posições de clientes.", path: "/admin/crm/mfo", usage: { crmKinds: ["position", "position_asset"] } },
-  { key: "crm_financeiro", area: "painel", label: "Financeiro", help: "Receitas calculadas de câmbios e demais operações.", path: "/admin/crm/financeiro", usage: { crmKinds: ["cambio", "other"] } },
+  { key: "crm_financeiro", area: "painel", label: "Financeiro", help: "Fechamentos do site por mês e o financeiro importado das empresas do grupo.", path: "/admin/crm/financeiro", usage: { crmKinds: ["cambio", "other"] } },
   { key: "crm_parceiros", area: "painel", label: "Parceiros", help: "Parceiros, instituições e acessos da Base CRM.", path: "/admin/crm/parceiros", overlaps: ["hub_instituicoes"], usage: { crmKinds: ["partner", "institution", "partner_access"] } },
   { key: "crm_leads", area: "painel", label: "Leads", help: "Contatos e indicações da Base CRM.", path: "/admin/crm/leads", overlaps: ["hub_indicadores"], usage: { crmKinds: ["contact", "referral"] } },
   { key: "crm_importar", area: "painel", label: "Base e revisão", help: "Importação da planilha e revisão de duplicados.", path: "/admin/crm/importar" },

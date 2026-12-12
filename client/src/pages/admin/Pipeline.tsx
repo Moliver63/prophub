@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "wouter";
+import { useToast } from "../../components/ui";
 import { trpc } from "../../lib/trpc";
 import { STAGES, SERVICE_BY_KEY } from "@shared/catalog";
 import { brl } from "@shared/format";
@@ -7,7 +8,8 @@ import { brl } from "@shared/format";
 export default function Pipeline() {
   const q = trpc.admin.pipeline.useQuery();
   const utils = trpc.useUtils();
-  const move = trpc.admin.moveStage.useMutation({ onSuccess: () => utils.admin.pipeline.invalidate() });
+  const t = useToast();
+  const move = trpc.admin.moveStage.useMutation({ onSuccess: (r) => { utils.admin.pipeline.invalidate(); if (r.needsClosing) t.show("Etapa atualizada. Esta demanda ainda não tem fechamento lançado, então não entra no faturamento. Lance em Fechamentos."); } });
   const [over, setOver] = useState("");
   const [drag, setDrag] = useState<number | null>(null);
   const [filter, setFilter] = useState("");

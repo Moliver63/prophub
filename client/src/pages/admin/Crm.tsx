@@ -202,15 +202,23 @@ function Financeiro() {
   const months = useMemo(() => [...new Set(entities.flatMap((e) => Object.keys(fin[e].records)))].sort().reverse(), [d.data]);
   const [month, setMonth] = useState(""); const [ent, setEnt] = useState("");
   const m = month || (entities.length ? (fin[entities[0]].ref ?? "").slice(0, 7) : "") || months[0] || "";
-  if (!entities.length) return <Empty t="Sem dados financeiros importados." />;
+  const site = <SiteRevenue />;
+  if (!entities.length) return (<section className="card"><h2>Financeiro</h2>{site}<Empty t="Sem dados financeiros importados da planilha." /></section>);
   const list = ent ? [ent] : entities;
   const rows: [string, (number | null)[]][] = list.map((e) => [e, fin[e].records[m] ?? []]);
   const history = Array.from({ length: 36 }, (_, i) => { const [y, mo] = m.split("-").map(Number); const p = new Date(Date.UTC(y, mo - 36 + i, 1)).toISOString().slice(0, 7); return { p, v: FINANCE_METRICS.map((_, k) => financeAggregate(list.map((e) => [e, fin[e].records[p] ?? []] as [string, (number | null)[]]), k)) }; });
   return (<section className="card crm-sticky"><h2>Financeiro</h2><p className="muted">Faturamento, fluxo de caixa, saldo em conta e aplicações por empresa do grupo. O faturamento consolidado não soma a Holding.</p>
-    <div className="tools"><label>Empresa<select value={ent} onChange={(e) => setEnt(e.target.value)}><option value="">Todas</option>{entities.map((e) => <option key={e}>{e}</option>)}</select></label><label>Competência<select value={m} onChange={(e) => setMonth(e.target.value)}>{months.map((x) => <option key={x} value={x}>{monthLabel(x)}</option>)}</select></label></div>
+    {site}<div className="tools"><label>Empresa<select value={ent} onChange={(e) => setEnt(e.target.value)}><option value="">Todas</option>{entities.map((e) => <option key={e}>{e}</option>)}</select></label><label>Competência<select value={m} onChange={(e) => setMonth(e.target.value)}>{months.map((x) => <option key={x} value={x}>{monthLabel(x)}</option>)}</select></label></div>
     <div className="kpis">{FINANCE_METRICS.map((k, i) => <Metric key={k} label={k} v={money(financeAggregate(rows, i))} />)}</div>
     <div className="tablewrap"><table><thead><tr><th>Empresa</th>{FINANCE_METRICS.map((k) => <th key={k} className="n">{k}</th>)}</tr></thead><tbody>{rows.map(([e, r]) => <tr key={e}><th scope="row">{e}</th>{FINANCE_METRICS.map((_, i) => <td key={i} className={`n ${(r[i] ?? 0) < 0 ? "gap" : ""}`}>{typeof r[i] === "number" ? money(r[i]) : "—"}</td>)}</tr>)}</tbody></table></div>
     <h3>Evolução em 36 meses</h3><div className="finance-charts">{FINANCE_METRICS.map((k, i) => <Chart key={k} title={k} pts={history.map((h) => ({ p: h.p, v: h.v[i] }))} />)}</div></section>);
+}
+/** Fechamentos lançados no site e liquidações do hub, por mês. Vem direto dos fechamentos, sem depender da planilha. */
+function SiteRevenue() {
+  const q = trpc.admin.revenueMonthly.useQuery();
+  const rows = q.data ?? [];
+  return (<><h3>Fechamentos do site, por mês</h3><p className="muted">Receita, margem e comissões dos fechamentos lançados em Fechamentos e gerados na liquidação do hub de câmbio.</p>
+    {rows.length === 0 ? <p className="empty">Nenhum fechamento lançado ainda.</p> : <div className="tablewrap"><table><thead><tr><th>Mês</th><th className="n">Fechamentos</th><th className="n">Receita</th><th className="n">Margem</th><th className="n">Comissões</th><th className="n">Resultado após comissões</th></tr></thead><tbody>{rows.map((r) => <tr key={r.month}><th scope="row">{monthLabel(r.month)}</th><td className="n">{r.n}</td><td className="n">{brl(r.revenue)}</td><td className="n">{brl(r.margin)}</td><td className="n">{brl(r.commissions)}</td><td className="n">{brl(r.result)}</td></tr>)}</tbody></table></div>}</>);
 }
 function Chart({ title, pts }: { title: string; pts: { p: string; v: number | null }[] }) {
   const valid = pts.map((x) => x.v).filter((v): v is number => typeof v === "number");

@@ -20,7 +20,7 @@ export function Closings() {
     try {
       const n = (s: string) => (s.trim() ? parseNum(s) : undefined);
       const r = await add.mutateAsync({ product: f.product, clientName: f.clientName, bank: f.bank || undefined, currency: f.currency || undefined, quantity: n(f.quantity), closingRate: n(f.closingRate), gross, taxes: Number.isFinite(taxes) ? taxes : 0, expenses: Number.isFinite(exp) ? exp : 0, demandId: f.demandId ? Number(f.demandId) : undefined });
-      t.show(r.commission ? `Fechamento salvo. Comissão de ${brl(Number(r.commission.amount))} gerada.` : "Fechamento salvo.");
+      t.show(r.commission ? `Fechamento salvo. Comissão de ${brl(Number(r.commission.amount))} gerada.` : r.commissionNote ? `Fechamento salvo. ${r.commissionNote}` : "Fechamento salvo.");
       setF({ ...f, clientName: "", quantity: "", closingRate: "", gross: "", taxes: "0", expenses: "0", demandId: "" });
     } catch (e) { setErr(errMsg(e)); }
   };
@@ -64,9 +64,9 @@ export function Indicators({ master }: { master: boolean }) {
           <select style={{ width: 120 }} value={i.status} onChange={(e) => { const p = parseNum(pct[i.id] ?? String(Number(i.commission_pct))); if (!Number.isFinite(p) || p < 0 || p > 100) return alert("Percentual inválido."); approve.mutate({ id: i.id, pct: p, status: e.target.value as any }); }}>
             <option value="pendente">Pendente</option><option value="ativo">Ativo</option><option value="suspenso">Suspenso</option></select></div> : <span className="pill">{i.status}</span>}</td></tr>)}</tbody></table></div>
     <h2 style={{ fontSize: 20, margin: "28px 0 10px" }}>Comissões</h2>
-    <div className="tablewrap"><table><thead><tr><th>Indicador</th><th>Fechamento</th><th className="n">Líquido</th><th className="n">%</th><th className="n">Comissão</th><th>Status</th></tr></thead><tbody>
+    <div className="tablewrap"><table><thead><tr><th>Indicador ou parceiro</th><th>Fechamento</th><th className="n">Base</th><th className="n">%</th><th className="n">Comissão</th><th>Status</th></tr></thead><tbody>
       {comms.length === 0 && <tr><td colSpan={6} className="empty">Sem comissões.</td></tr>}
-      {comms.map((c) => <tr key={c.id}><td>{c.legal_name}<br /><span className="small muted">PIX: {c.pix_key}</span></td><td>{c.product} · {c.client_name}</td><td className="n">{brl(Number(c.net_result))}</td><td className="n">{Number(c.pct)}</td><td className="n">{brl(Number(c.amount))}</td>
+      {comms.map((c) => <tr key={c.id}><td>{c.legal_name}<br /><span className="small muted">{c.pix_key ? `PIX: ${c.pix_key}` : "Parceiro (pagamento pelo cadastro do parceiro)"}</span></td><td>{c.product} · {c.client_name}</td><td className="n">{brl(Number(c.net_result))}</td><td className="n">{Number(c.pct)}</td><td className="n">{brl(Number(c.amount))}</td>
         <td>{master ? <select value={c.status} style={{ width: 120 }} onChange={(e) => pay.mutate({ id: c.id, status: e.target.value as any })}><option value="a_pagar">A pagar</option><option value="pago">Pago</option><option value="cancelado">Cancelado</option></select> : c.status}</td></tr>)}</tbody></table></div>
     <p className="small muted" style={{ marginTop: 10 }}>Exemplo do cálculo: bruto R$ 10.000, impostos R$ 1.000, despesas R$ 500 e 30% resultam em {brl(commissionFor({ gross: 10000, taxes: 1000, expenses: 500 }, 30).amount)}. O pagamento por PIX é manual: marque como pago depois de transferir.</p></>);
 }

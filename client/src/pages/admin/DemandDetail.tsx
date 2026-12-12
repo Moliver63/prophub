@@ -10,7 +10,7 @@ export default function DemandDetail({ id }: { id: number }) {
   const utils = trpc.useUtils();
   const refresh = () => utils.admin.demand.invalidate({ id });
   const setDoc = trpc.admin.setDoc.useMutation({ onSuccess: refresh });
-  const move = trpc.admin.moveStage.useMutation({ onSuccess: refresh });
+  const move = trpc.admin.moveStage.useMutation({ onSuccess: (r) => { refresh(); if (r.needsClosing) t.show("Etapa atualizada. Esta demanda ainda não tem fechamento lançado, então não entra no faturamento. Lance em Fechamentos."); } });
   const saveNotes = trpc.admin.saveNotes.useMutation();
   const me = trpc.auth.me.useQuery();
   const isMaster = me.data?.role === "master";

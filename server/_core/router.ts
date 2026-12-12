@@ -365,7 +365,9 @@ const adminRouter = router({
     const [ind] = await db.select({ n: sql<number>`count(*) filter (where status='pendente')::int`, a: sql<number>`count(*) filter (where status='ativo')::int` }).from(indicators);
     const byService = await db.execute(sql`select s as service, count(*)::int as n from demands, jsonb_array_elements_text(services) s group by s order by n desc`);
     const monthly = await db.execute(sql`select to_char(date_trunc('month', closed_at),'YYYY-MM') as month, sum(gross-taxes-expenses)::float as net from closings group by 1 order by 1 desc limit 12`);
-    return { counts, demands: tot.n, pipelineAmount: Number(tot.amount), closings: cl.n, gross: Number(cl.gross), net: Number(cl.net), commissionsDue: { n: pend.n, value: Number(pend.v) }, indicators: ind, byService: (byService as any).rows ?? byService, monthly: ((monthly as any).rows ?? monthly).reverse() };
+    const [cm] = await db.select({ v: sql<string>`coalesce(sum(${commissions.amount}),0)` }).from(commissions).where(sql`${commissions.status} <> 'cancelado'`);
+    const resultAfterCommissions = Math.round((Number(cl.net) - Number(cm.v)) * 100) / 100;
+    return { counts, demands: tot.n, pipelineAmount: Number(tot.amount), closings: cl.n, gross: Number(cl.gross), net: Number(cl.net), resultAfterCommissions, commissionsDue: { n: pend.n, value: Number(pend.v) }, indicators: ind, byService: (byService as any).rows ?? byService, monthly: ((monthly as any).rows ?? monthly).reverse() };
   }),
   pipeline: staffProcedure.query(async () => db.select({ id: demands.id, protocol: demands.protocol, stage: demands.stage, services: demands.services, profile: demands.profile, name: demands.companyOrPerson, contact: demands.contactName, amount: demands.amount, assignee: demands.assignee, createdAt: demands.createdAt, indicatorId: demands.indicatorId, assessorId: demands.assessorId, assessorName: users.name }).from(demands).leftJoin(users, eq(users.id, demands.assessorId)).orderBy(desc(demands.updatedAt)).limit(500)),
   /** Pessoas que podem receber demandas. */
@@ -407,7 +409,13 @@ const adminRouter = router({
     await audit(ctx.user.email, "demand.stage", "demand", d.id, { stage: input.stage });
     emitEvent("demand.stage_changed", { protocol: d.protocol, stage: input.stage });
     void syncDemand(d.id);
-    return { ok: true };
+    // etapa "Fechado" só vira faturamento quando há fechamento lançado para a demanda
+    let needsClosing = false;
+    if (input.stage === "fechado") {
+      const [c] = await db.select({ n: sql<number>`count(*)::int` }).from(closings).where(eq(closings.demandId, d.id));
+      needsClosing = (c?.n ?? 0) === 0;
+    }
+    return { ok: true, needsClosing };
   }),
   demand: staffProcedure.input(z.object({ id: z.number() })).query(async ({ input }) => {
     const r = await demandReadiness(input.id);
@@ -437,6 +445,15 @@ const adminRouter = router({
     await db.update(demands).set({ aiSummary: out.text }).where(eq(demands.id, d.id));
     return out;
   }),
+  /** Faturamento dos fechamentos do site por mês: receita, margem, comissões e resultado. Alimenta a aba Financeiro. */
+  revenueMonthly: staffProcedure.query(async () => {
+    const r: any = await db.execute(sql`select to_char(date_trunc('month', c.closed_at),'YYYY-MM') as month, count(*)::int as n,
+      coalesce(sum(coalesce(c.revenue, c.gross)),0)::float as revenue,
+      coalesce(sum(c.gross - c.taxes - c.expenses),0)::float as margin,
+      coalesce(sum((select coalesce(sum(m.amount),0) from commissions m where m.closing_id = c.id and m.status <> 'cancelado')),0)::float as commissions
+      from closings c group by 1 order by 1 desc limit 36`);
+    return ((r.rows ?? r) as any[]).map((x) => ({ ...x, result: Math.round((x.margin - x.commissions) * 100) / 100 }));
+  }),
   closings: staffProcedure.query(async () => db.select().from(closings).orderBy(desc(closings.closedAt)).limit(500)),
   addClosing: staffProcedure.input(z.object({
     demandId: z.number().optional(), product: str(40).min(2), bank: str(60).optional(), originator: str(80).optional(), clientName: str(160).min(2),
@@ -447,9 +464,26 @@ const adminRouter = router({
     const res = await registerClosing({ demandId: input.demandId, product: input.product, bank: input.bank, originator: input.originator, clientName: input.clientName, currency: input.currency, quantity: v(input.quantity), closingRate: v(input.closingRate), coverRate: v(input.coverRate), totalBrl: v(input.totalBrl), gross: String(input.gross), taxes: String(input.taxes), expenses: String(input.expenses) }, ctx.user.email, { allowDuplicate: input.allowDuplicate }).catch((e) => { if (e instanceof DuplicateClosingError) throw new TRPCError({ code: "CONFLICT", message: e.message }); throw e; });
     await audit(ctx.user.email, "closing.add", "closing", res.closing.id, { gross: input.gross, taxes: input.taxes, expenses: input.expenses, commission: res.commission?.amount ?? null, allowDuplicate: !!input.allowDuplicate });
     emitEvent("closing.created", { id: res.closing.id, product: input.product, commission: res.commission?.amount ?? null });
-    void syncClosing(res.closing.id);
-    if (input.demandId) void syncDemand(input.demandId);
-    return res;
+    if (input.demandId) {
+      // o fechamento lançado leva a demanda para "Fechado", para o funil e o Pipeline da Base CRM acompanharem o faturamento
+      const [cur] = await db.select({ stage: demands.stage }).from(demands).where(eq(demands.id, input.demandId)).limit(1);
+      if (cur && cur.stage !== "fechado") {
+        await db.update(demands).set({ stage: "fechado", updatedAt: new Date() }).where(eq(demands.id, input.demandId));
+        await audit(ctx.user.email, "demand.stage", "demand", input.demandId, { stage: "fechado", motivo: "fechamento lançado", closingId: res.closing.id });
+        emitEvent("demand.stage_changed", { id: input.demandId, stage: "fechado" });
+      }
+    }
+    await syncClosing(res.closing.id);
+    if (input.demandId) await syncDemand(input.demandId);
+    let commissionNote: string | null = null;
+    if (!res.commission && input.demandId) {
+      const [dm] = await db.select({ indicatorId: demands.indicatorId }).from(demands).where(eq(demands.id, input.demandId)).limit(1);
+      if (dm?.indicatorId) {
+        const [ind] = await db.select({ status: indicators.status, name: indicators.legalName }).from(indicators).where(eq(indicators.id, dm.indicatorId)).limit(1);
+        if (ind && ind.status !== "ativo") commissionNote = `O indicador ${ind.name} está ${ind.status}: nenhuma comissão foi gerada. Aprove o indicador e lance a comissão com ele ativo.`;
+      }
+    }
+    return { ...res, commissionNote };
   }),
   indicators: staffProcedure.query(async () => db.execute(sql`select i.*, u.email, u.name as user_name, (select count(*)::int from demands d where d.indicator_id=i.id) as referrals, (select coalesce(sum(amount),0)::float from commissions c where c.indicator_id=i.id and c.status='a_pagar') as due, (select accepted_at from contract_acceptances a where a.indicator_id=i.id order by id desc limit 1) as accepted_at, (select countersigned_at from contract_acceptances a where a.indicator_id=i.id order by id desc limit 1) as countersigned_at from indicators i join users u on u.id=i.user_id order by i.created_at desc`).then((r: any) => r.rows ?? r)),
   approveIndicator: masterProcedure.input(z.object({ id: z.number(), pct: z.number().min(0).max(100), status: z.enum(["ativo", "suspenso", "pendente"]) })).mutation(async ({ input, ctx }) => {
@@ -464,7 +498,7 @@ const adminRouter = router({
     await audit(ctx.user.email, "indicator.approve", "indicator", input.id, { pct: input.pct, status: input.status });
     return { ok: true };
   }),
-  commissions: staffProcedure.query(async () => db.execute(sql`select c.*, i.legal_name, i.pix_key, cl.client_name, cl.product from commissions c join indicators i on i.id=c.indicator_id join closings cl on cl.id=c.closing_id order by c.created_at desc limit 300`).then((r: any) => r.rows ?? r)),
+  commissions: staffProcedure.query(async () => db.execute(sql`select c.*, coalesce(i.legal_name, p.name) as legal_name, i.pix_key, cl.client_name, cl.product from commissions c left join indicators i on i.id=c.indicator_id left join partners p on p.id=c.partner_id join closings cl on cl.id=c.closing_id order by c.created_at desc limit 300`).then((r: any) => r.rows ?? r)),
   payCommission: masterProcedure.input(z.object({ id: z.number(), status: z.enum(["pago", "a_pagar", "cancelado"]) })).mutation(async ({ input, ctx }) => {
     await db.update(commissions).set({ status: input.status, paidAt: input.status === "pago" ? new Date() : null }).where(eq(commissions.id, input.id));
     await audit(ctx.user.email, "commission.status", "commission", input.id, { status: input.status });

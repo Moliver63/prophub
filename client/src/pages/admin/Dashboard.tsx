@@ -15,7 +15,8 @@ export default function Dashboard() {
       <div className="kpis">
         <div className="kpi"><span className="v">{d.demands}</span><span className="l">Demandas no total</span></div>
         <div className="kpi"><span className="v">{brl(d.pipelineAmount)}</span><span className="l">Volume pedido nas demandas</span></div>
-        <div className="kpi"><span className="v">{brl(d.net)}</span><span className="l">Resultado líquido ({d.closings} fechamentos)</span></div>
+        <div className="kpi"><span className="v">{brl(d.net)}</span><span className="l">Margem antes das comissões ({d.closings} fechamentos)</span></div>
+        <div className="kpi"><span className="v">{brl(d.resultAfterCommissions)}</span><span className="l">Resultado após comissões</span></div>
         <div className="kpi"><span className="v">{brl(d.commissionsDue.value)}</span><span className="l">Comissões a pagar ({d.commissionsDue.n})</span></div>
       </div>
       <div className="grid2" style={{ alignItems: "start" }}>
@@ -26,8 +27,8 @@ export default function Dashboard() {
           {d.byService.length === 0 && <p className="muted">Sem dados.</p>}
           {d.byService.map((s: any) => <div className="hbar" key={s.service}><span>{SERVICE_BY_KEY[s.service as keyof typeof SERVICE_BY_KEY]?.label ?? s.service}</span><i style={{ width: `${(s.n / smax) * 100}%`, background: "var(--navy-800)" }} /><b className="num right">{s.n}</b></div>)}</div>
       </div>
-      <div className="card" style={{ marginTop: 16 }}><h3>Resultado líquido por mês</h3>
-        {d.monthly.length === 0 ? <p className="muted">Sem fechamentos registrados.</p> : <div className="bars" role="img" aria-label="Resultado líquido mensal">{d.monthly.map((m: any) => <div className="b" key={m.month}><span className="num">{brl(m.net).replace(/\s/g, " ")}</span><i style={{ height: `${(m.net / max) * 100}px` }} /><span>{m.month.slice(5)}/{m.month.slice(2, 4)}</span></div>)}</div>}</div>
+      <div className="card" style={{ marginTop: 16 }}><h3>Margem por mês (antes das comissões)</h3>
+        {d.monthly.length === 0 ? <p className="muted">Sem fechamentos registrados.</p> : <div className="bars" role="img" aria-label="Margem mensal antes das comissões">{d.monthly.map((m: any) => <div className="b" key={m.month}><span className="num">{brl(m.net).replace(/\s/g, " ")}</span><i style={{ height: `${(m.net / max) * 100}px` }} /><span>{m.month.slice(5)}/{m.month.slice(2, 4)}</span></div>)}</div>}</div>
       <p className="small muted" style={{ marginTop: 16 }}>Indicadores: {d.indicators.a} ativo(s), {d.indicators.n} aguardando aprovação.</p>
     </>
   );
