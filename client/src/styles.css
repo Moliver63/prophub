@@ -246,7 +246,7 @@ input[aria-invalid=true], select[aria-invalid=true] { border-color: var(--red); 
 @media (max-width: 900px) {
   .main { padding: var(--s5) 16px var(--s7); }
 }
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--s3); margin-bottom: var(--s5); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s3); margin-bottom: var(--s5); }
 .kpi { min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: var(--s4) var(--s5); }
 .kpi .v { overflow-wrap: anywhere; font-size: clamp(22px, 2.4vw, 28px); font-weight: 600; letter-spacing: -.03em; display: block; font-variant-numeric: tabular-nums; }
 .kpi .l { font-size: 12.5px; color: var(--muted); }
@@ -602,6 +602,31 @@ fieldset.chk { border: 0; padding: 0; margin: 0; display: flex; flex-direction: 
   .adm-side nav { display: none; position: absolute; inset-inline: 0; top: 100%; background: #000f2e; box-shadow: 0 10px 24px rgba(0,0,0,.4); max-height: calc(100dvh - 48px); }
   .adm-side nav.open { display: grid; }
 }
+
+
+/* Menu lateral recolhível (computador), no padrão do MecProAI: 250px → 68px, ícones com dica, estado lembrado */
+.adm-layout { transition: grid-template-columns .28s cubic-bezier(.4, 0, .2, 1); }
+.adm-side .nb { position: relative; }
+.adm-collapse { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 36px; padding: 6px 12px; border: 1px dashed rgba(255,255,255,.2); border-radius: 9px; background: transparent; color: #9fb4d6; font: inherit; font-size: 12.5px; font-weight: 700; letter-spacing: .02em; cursor: pointer; }
+.adm-collapse .nb-ico { display: grid; place-items: center; width: 28px; height: 28px; flex: none; transition: transform .28s cubic-bezier(.34, 1.56, .64, 1); }
+.adm-collapse:hover { background: rgba(255,255,255,.06); color: #fff; }
+.adm-collapse:focus-visible { outline: 2px solid #9dc1ff; outline-offset: 2px; }
+.adm-tip { position: fixed; left: 76px; transform: translateY(-50%); z-index: 200; pointer-events: none; padding: 6px 12px; border-radius: 9px; background: rgba(22,22,23,.96); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+@media (max-width: 860px) { .adm-collapse, .adm-tip { display: none; } }
+@media (min-width: 861px) {
+  .adm-layout.collapsed { grid-template-columns: 68px minmax(0, 1fr); }
+  .adm-layout.collapsed .adm-side nav { padding-inline: 10px; overflow-x: hidden; }
+  .adm-layout.collapsed .adm-collapse { justify-content: center; padding-inline: 0; }
+  .adm-layout.collapsed .adm-collapse .nb-ico { transform: rotate(180deg); }
+  .adm-layout.collapsed .nb { justify-content: center; padding-inline: 0; gap: 0; }
+  .adm-layout.collapsed .nb-lbl, .adm-layout.collapsed .adm-collapse .nb-lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .adm-layout.collapsed .nb .nb-badge { position: absolute; top: 2px; right: 2px; min-width: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; margin: 0; }
+  /* o grupo do hub abre sempre quando recolhido, só com ícones, separado por um traço */
+  .adm-layout.collapsed .nb-hub summary { min-height: 0; height: 1px; padding: 0; margin: 4px 6px; background: rgba(255,255,255,.2); overflow: hidden; font-size: 0; pointer-events: none; }
+  .adm-layout.collapsed .nb-hub summary::after { content: none; }
+  .adm-layout.collapsed .nb-hub:not([open]) .nb-hub-list { display: grid; }
+}
+@media (prefers-reduced-motion: reduce) { .adm-layout, .adm-collapse .nb-ico { transition: none; } }
 
 /* Faixa de cotações (TradingView) */
 .strip { color: #e7f0ff; font-size: 13px; }

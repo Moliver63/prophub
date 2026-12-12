@@ -56,6 +56,11 @@ const HUB: Item[] = [
 export default function Admin() {
   const [loc, go] = useLocation();
   const [open, setOpen] = useState(false);
+  // menu recolhido (só no computador), lembrado neste navegador, como no MecProAI
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem("sidebar-collapsed") === "1"; } catch { return false; } });
+  const toggleCollapsed = () => { const next = !collapsed; setCollapsed(next); try { localStorage.setItem("sidebar-collapsed", next ? "1" : "0"); } catch { /* sem armazenamento: vale só nesta visita */ } };
+  const [tip, setTip] = useState<{ label: string; top: number } | null>(null);
+  const showTip = (label: string) => (e: React.SyntheticEvent<HTMLElement>) => { if (!collapsed) return; const r = e.currentTarget.getBoundingClientRect(); setTip({ label, top: r.top + r.height / 2 }); };
   const inHub = HUB.some((i) => (i.match ? i.match(loc) : loc === i.to));
   const [hubOpen, setHubOpen] = useState(inHub);
   useEffect(() => { if (inHub) setHubOpen(true); }, [inHub]);
@@ -101,7 +106,7 @@ export default function Admin() {
     default: page = <Inicio waiting={waiting} fxWaiting={fxWaiting} />;
   }
   const on = (i: Item) => (i.match ? i.match(loc) : loc === i.to);
-  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span>{i.to === "/admin/emails" && unreadMail > 0 && <span className="nb-badge" aria-label={`${unreadMail} e-mail(s) não lido(s)`}>{unreadMail}</span>}{i.to === "/admin/usuarios" && waiting > 0 && <span className="nb-badge" aria-label={`${waiting} cadastro(s) aguardando aprovação`}>{waiting}</span>}{i.to === "/admin/cambio" && fxWaiting > 0 && <span className="nb-badge" aria-label={`${fxWaiting} pedido(s) aguardando cotação`}>{fxWaiting}</span>}</Link>;
+  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`} aria-label={collapsed ? i.label : undefined} onMouseEnter={showTip(i.label)} onMouseLeave={() => setTip(null)} onFocus={showTip(i.label)} onBlur={() => setTip(null)}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span>{i.to === "/admin/emails" && unreadMail > 0 && <span className="nb-badge" aria-label={`${unreadMail} e-mail(s) não lido(s)`}>{unreadMail}</span>}{i.to === "/admin/usuarios" && waiting > 0 && <span className="nb-badge" aria-label={`${waiting} cadastro(s) aguardando aprovação`}>{waiting}</span>}{i.to === "/admin/cambio" && fxWaiting > 0 && <span className="nb-badge" aria-label={`${fxWaiting} pedido(s) aguardando cotação`}>{fxWaiting}</span>}</Link>;
   return (
     <div className="adm">
       <header className="adm-head">
@@ -109,16 +114,21 @@ export default function Admin() {
         <div className="adm-user"><span>{me.data.email} · {isMaster ? "Master" : "Analista"}</span><Link href="/conta" className="adm-btn">Minha conta</Link><button type="button" className="adm-btn" onClick={() => logout.mutate()}>Sair</button></div>
       </header>
       {mods.show("site_ticker") && <div className="adm-bar"><MarketStrip /></div>}
-      <div className="adm-layout">
+      <div className={`adm-layout ${collapsed ? "collapsed" : ""}`}>
         <aside className="adm-side">
           <button type="button" className="adm-menu" aria-expanded={open} aria-controls="painel-nav" onClick={() => setOpen(!open)}>Menu de abas</button>
           <nav id="painel-nav" className={open ? "open" : ""} aria-label="Seções">
+            <button type="button" className="adm-collapse" aria-expanded={!collapsed} aria-controls="painel-nav" onClick={toggleCollapsed} onMouseEnter={showTip(collapsed ? "Expandir menu" : "Recolher menu")} onMouseLeave={() => setTip(null)} onFocus={showTip(collapsed ? "Expandir menu" : "Recolher menu")} onBlur={() => setTip(null)}>
+              <span className="nb-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M10 3 5 8l5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+              <span className="nb-lbl">{collapsed ? "Expandir menu" : "Recolher menu"}</span>
+            </button>
             {MAIN.filter((i) => (!i.master || isMaster) && mods.show(i.mod)).map(btn)}
-            {HUB.some((i) => (!i.master || isMaster) && shows(i)) && <details className="nb-hub" open={hubOpen} onToggle={(e) => setHubOpen(e.currentTarget.open)}>
+            {HUB.some((i) => (!i.master || isMaster) && shows(i)) && <details className="nb-hub" open={hubOpen || collapsed} onToggle={(e) => { if (!collapsed) setHubOpen(e.currentTarget.open); }}>
               <summary>Hub financeiro</summary>
               <div className="nb-hub-list">{HUB.filter((i) => (!i.master || isMaster) && shows(i)).map(btn)}</div>
             </details>}
           </nav>
+          {collapsed && tip && <div className="adm-tip" role="presentation" style={{ top: tip.top }}>{tip.label}</div>}
         </aside>
         <div className="main" id="conteudo">{closed && isMaster && <p className="banner warn" role="status" style={{ marginTop: 0 }}>Esta aba está desligada para a equipe. Você vê porque é Master. <Link href="/admin/manutencao">Religar em Manutenção</Link></p>}{page}</div>
       </div>
