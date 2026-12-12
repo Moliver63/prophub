@@ -41,7 +41,7 @@ export function siteLink(ref: string): string | null {
   if (!m) return null;
   if (m[1] === "demand") return `/admin/demanda/${m[2]}`;
   if (m[1] === "closing") return "/admin/fechamentos";
-  return "/admin/cambio";
+  return "/admin/crm/cambio?v=consultas";
 }
 
 /* ---------- campos que só o site controla ---------- */

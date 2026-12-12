@@ -16,7 +16,7 @@ export default function Pipeline() {
   const rows = (q.data ?? []).filter((r) => !filter || `${r.name ?? ""} ${r.contact} ${r.protocol}`.toLowerCase().includes(filter.toLowerCase()));
   return (
     <>
-      <div className="row between"><div><h1>Demandas</h1><p className="sub" style={{ marginBottom: 12 }}>Arraste os cartões entre as etapas ou use o seletor.</p></div>
+      <div className="row between"><div><h2>Demandas do site</h2><p className="muted" style={{ marginBottom: 12 }}>Demandas abertas pelo site, com documentos e responsável. Arraste os cartões entre as etapas ou use o seletor.</p></div>
         <input style={{ width: 240 }} placeholder="Buscar cliente ou protocolo" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Buscar" /></div>
       <div className="kanban">
         {STAGES.map((s) => {

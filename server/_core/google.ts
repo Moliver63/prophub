@@ -30,7 +30,7 @@ const b64url = (b: Buffer) => b.toString("base64url");
 const rand = (n: number) => crypto.randomBytes(n).toString("base64url");
 const cookieBase = { httpOnly: true, sameSite: "lax" as const, secure: env.isProd };
 
-export const homeFor = (role: string) => (["master", "analista"].includes(role) ? "/admin" : role === "indicador" ? "/portal" : "/hub");
+export const homeFor = (role: string) => (["master", "analista"].includes(role) ? "/admin" : "/hub");
 
 export type Pending = { typ: "link" | "signup"; sub: string; email: string; name: string; uid?: number; inv?: number };
 export function setPending(res: Response, p: Pending) {

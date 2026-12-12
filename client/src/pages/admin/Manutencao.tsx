@@ -1,3 +1,4 @@
+import { FilaBaseCrm } from "./CadastroUnico";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { trpc, errMsg } from "../../lib/trpc";
@@ -60,6 +61,7 @@ export default function Manutencao() {
   const tips = MODULES.map((m) => ({ m, tip: suggestion(m.key, usage, settings) })).filter((x) => x.tip);
 
   return (<>
+    <FilaBaseCrm />
     <h1>Manutenção</h1>
     <p className="sub">Liga, oculta ou desliga cada aba do site e do painel. Só o Master vê esta tela. Nenhuma opção apaga dados, e tudo se desfaz num clique. Cada mudança fica no Registro de acessos.</p>
     {err && <p className="err" role="alert">{err}</p>}{msg && <p className="okmsg" role="status">{msg}</p>}

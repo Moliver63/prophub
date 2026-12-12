@@ -74,6 +74,6 @@ test("campos travados e links só para cards do site", () => {
   assert.deepEqual(lockedKeys("pipe", "site:closing:1"), []);
   assert.deepEqual(lockedKeys("pipe", "m:1"), []);
   assert.equal(siteLink("site:demand:12"), "/admin/demanda/12");
-  assert.equal(siteLink("site:inquiry:3"), "/admin/cambio");
+  assert.equal(siteLink("site:inquiry:3"), "/admin/crm/cambio?v=consultas");
   assert.equal(siteLink("m:abc"), null);
 });

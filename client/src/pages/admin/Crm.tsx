@@ -1,10 +1,14 @@
 import { useId, useMemo, useRef, useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { trpc, errMsg } from "../../lib/trpc";
 import { brl, dateBR, fx } from "@shared/format";
 import { SHEET_KINDS } from "@shared/crmsheet";
 import { siteLink, type EditableKind } from "@shared/crmsync";
 import { CrmEditor, SourceTag } from "./CrmEditor";
+import SiteDashboard from "./Dashboard";
+import SitePipeline from "./Pipeline";
+import { CambioDesk, PartnersAdmin } from "./HubAdmin";
+import { CadastroUnico } from "./CadastroUnico";
 import { PIPE_STAGES, pipeWorkflowStage, pipeMatchesStatus, isDate, monthLabel, FINANCE_METRICS, financeAggregate, goalRows, goalTotals, scorecardRating, type GoalArea } from "@shared/crmview";
 
 type Rec = { id: number; ref: string; line: number | null; name: string | null; data: Record<string, any>; source?: string; manualKeys?: string[]; updatedBy?: string | null; updatedAt?: string | Date | null };
@@ -22,7 +26,7 @@ const money = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? brl(
 const day = (v: unknown) => isDate(v) ? dateBR(v.slice(0, 10) + "T12:00:00") : v ? String(v) : "—";
 const pct = (v: unknown) => typeof v === "number" ? nf(v * 100, 2) + "%" : "—";
 const PAGE = 50;
-const TITLES: Record<string, string> = { dashboard: "Dashboard Gestão", clientes: "Base de Clientes", pipeline: "Pipeline", cambio: "Câmbios Fechados", outras: "Demais operações", mfo: "MFO Clientes", financeiro: "Financeiro", parceiros: "Parceiros", leads: "Leads", importar: "Base e revisão" };
+const TITLES: Record<string, string> = { dashboard: "Dashboard Gestão", clientes: "Base de Clientes", pipeline: "Pipeline", cambio: "Câmbio", outras: "Demais operações", mfo: "MFO Clientes", financeiro: "Financeiro", parceiros: "Parceiros", leads: "Leads", importar: "Base e revisão" };
 
 
 export default function Crm({ canImport }: { canImport: boolean }) {
@@ -34,7 +38,8 @@ export default function Crm({ canImport }: { canImport: boolean }) {
     <div className="crm">
       {/* Nas abas cujo cartão já traz o mesmo título, o h1 fica só para leitores de tela. */}
       <div className="row between"><div><h1 className={tab === "dashboard" || tab === "importar" ? undefined : "sr-only"}>{TITLES[tab] ?? "Base CRM"}</h1>{(tab === "dashboard" || tab === "importar") && <p className="sub">{ov.data?.last ? `Base importada de ${ov.data.last.source} em ${dateBR(ov.data.last.at)}.` : "Nenhuma base importada ainda."}</p>}</div></div>
-      {ov.isSuccess && total === 0 && tab === "dashboard" ? <div className="card"><h2>Sem dados</h2><p className="muted">{canImport ? <>Importe o arquivo do CRM em <Link href="/admin/crm/importar">Importar base</Link>.</> : "Peça ao Master para importar a base ou liberar a importação para você."}</p></div> : <TabBody tab={tab} canImport={canImport} counts={ov.data?.counts ?? {}} />}
+      {tab === "dashboard" && <section className="card"><SiteDashboard embedded /></section>}
+      {ov.isSuccess && total === 0 && tab === "dashboard" ? <div className="card"><h2>Metas da Base CRM</h2><p className="muted">{canImport ? <>Importe o arquivo do CRM em <Link href="/admin/crm/importar">Importar base</Link>.</> : "Peça ao Master para importar a base ou liberar a importação para você."}</p></div> : <TabBody tab={tab} canImport={canImport} counts={ov.data?.counts ?? {}} />}
     </div>
   );
 }
@@ -42,16 +47,34 @@ export default function Crm({ canImport }: { canImport: boolean }) {
 function TabBody({ tab, canImport, counts }: { tab: string; canImport: boolean; counts: Record<string, number> }) {
   switch (tab) {
     case "clientes": return <Clientes />;
-    case "pipeline": return <Pipeline />;
-    case "cambio": return <Cambio />;
+    case "pipeline": return <Views tab="pipeline" views={[["base", "Funil da Base", <Pipeline key="b" />], ["site", "Demandas do site", <section key="s" className="card"><SitePipeline /></section>]]} />;
+    case "cambio": return <Views tab="cambio" views={[["consultas", "Consultas e propostas", <section key="c" className="card"><CambioDesk /></section>], ["fechados", "Câmbios fechados", <Cambio key="f" />]]} />;
     case "outras": return <Outras />;
     case "mfo": return <Mfo />;
     case "financeiro": return <Financeiro />;
-    case "parceiros": return <Parceiros />;
+    case "parceiros": return <Views tab="parceiros" views={[["cadastro", "Cadastro único", <section key="u" className="card"><PartnersAdmin /></section>], ["base", "Dados comerciais da Base", <Parceiros key="p" />]]} />;
     case "leads": return <Leads />;
     case "importar": return canImport ? <Importar counts={counts} /> : <div className="card"><h2>Importar base</h2><p className="muted">Você não tem permissão para importar. Peça ao Master em Equipe e acessos.</p></div>;
     default: return <Metas />;
   }
+}
+
+/* ---------- abas com mais de uma visão (consolidação das telas do hub nas abas do CRM) ---------- */
+/** Alterna entre visões da mesma aba pelo parâmetro ?v= (endereços antigos das telas do hub caem direto na visão certa). */
+function Views({ tab, views }: { tab: string; views: [string, string, React.ReactNode][] }) {
+  const [, go] = useLocation();
+  const v = new URLSearchParams(useSearch()).get("v");
+  const cur = views.find(([k]) => k === v)?.[0] ?? views[0][0];
+  return (<>
+    <div className="seg views" role="tablist" aria-label="Visões">{views.map(([k, label]) => <button key={k} role="tab" aria-selected={k === cur} className={k === cur ? "on" : ""} onClick={() => go(`/admin/crm/${tab}?v=${k}`)}>{label}</button>)}</div>
+    {views.find(([k]) => k === cur)![2]}
+  </>);
+}
+
+/** Situação do vínculo com o cadastro único de instituições e parceiros. */
+function PartnerLink({ p }: { p: { id: number; name: string; active: boolean } | null }) {
+  if (!p) return <span className="pill warn" title="Ainda sem vínculo. A consolidação em Base e revisão liga este registro ao cadastro único.">sem vínculo</span>;
+  return <Link href="/admin/crm/parceiros?v=cadastro" className="small" title="Abrir o cadastro único">{p.name}<span className="sub">{p.active ? "ativo" : "inativo, sem condições operacionais"}</span></Link>;
 }
 
 /* ---------- peças comuns ---------- */
@@ -108,10 +131,10 @@ function Clientes() {
   const { f, page, setPage, set } = useFilters({ q: "", status: "", type: "" });
   const r = useRecs("client", f.q, { status: f.status, type: f.type }, page);
   const [open, setOpen] = useState<Rec | null>(null); const ed = useEditor("client");
-  return (<section className="card"><Head title="Base de clientes">{ed.newBtn}</Head><p className="muted">Cadastro Propósito na ordem da planilha. Quem fecha negócio pelo site entra aqui automaticamente. Clique em um cliente para ver todos os campos e editar.</p>
+  return (<section className="card"><Head title="Base de clientes">{ed.newBtn}</Head><p className="muted">Cadastro único de clientes: nome, CPF/CNPJ, e-mail e telefone valem para o Hub, as propostas e a área do cliente. Editar aqui altera em todo o sistema. Quem fecha negócio pelo site entra aqui automaticamente. Clique em um cliente para ver todos os campos e editar.</p>
     <div className="tools"><Search q={f.q} set={(v) => set("q", v)} ph="Nome, documento, e-mail ou responsável" /><Facet kind="client" k="status" label="Status" value={f.status} onChange={(v) => set("status", v)} /><Facet kind="client" k="type" label="Tipo" value={f.type} onChange={(v) => set("type", v)} /></div>
     <div className="tablewrap"><table><thead><tr><th>Cliente</th><th>Grupo / atuação</th><th>Responsável</th><th>Contato</th><th>Operado</th><th>Banco</th><th>Status</th></tr></thead><tbody>
-      {(r.data?.rows ?? []).map((c) => { const d = c.data; return <tr key={c.id}><td className="name"><button className="linkbtn" onClick={() => setOpen(c)}><b>{d.name}</b></button><SourceTag r={c} /><span className="sub">{d.doc || "sem documento"}{c.line != null && ` · linha ${c.line}`}</span></td><td>{d.group || "—"}<span className="sub">{d.activity || ""}</span></td><td>{d.commercial || d.internal || "—"}<span className="sub">{[d.finder && "Indicador: " + d.finder, d.advisor && "Assessor: " + d.advisor].filter(Boolean).join(" · ")}</span></td><td>{d.contact || "—"}<span className="sub">{[d.phone, d.email].filter(Boolean).join(" · ")}</span></td><td>{d.operated || "—"}</td><td>{d.bank || d.bank2 || "—"}<span className="sub">{d.account}</span></td><td>{d.status ? <span className={`pill ${/aprov/i.test(d.status) ? "ok" : "warn"}`}>{d.status}</span> : "—"}</td></tr>; })}
+      {(r.data?.rows ?? []).map((c) => { const d = c.data; return <tr key={c.id}><td className="name"><button className="linkbtn" onClick={() => setOpen(c)}><b>{d.name}</b></button><SourceTag r={c} />{(c as any).client?.status === "provisorio" && <span className="pill warn" title="Sem CPF/CNPJ válido: cadastro provisório. Informe o documento para ativar.">provisório</span>}{(c as any).client?.hasLogin && <span className="pill ok" title="Tem acesso à área do cliente">acesso</span>}<span className="sub">{d.doc || "sem documento"}{c.line != null && ` · linha ${c.line}`}</span></td><td>{d.group || "—"}<span className="sub">{d.activity || ""}</span></td><td>{d.commercial || d.internal || "—"}<span className="sub">{[d.finder && "Indicador: " + d.finder, d.advisor && "Assessor: " + d.advisor].filter(Boolean).join(" · ")}</span></td><td>{d.contact || "—"}<span className="sub">{[d.phone, d.email].filter(Boolean).join(" · ")}</span></td><td>{d.operated || "—"}</td><td>{d.bank || d.bank2 || "—"}<span className="sub">{d.account}</span></td><td>{d.status ? <span className={`pill ${/aprov/i.test(d.status) ? "ok" : "warn"}`}>{d.status}</span> : "—"}</td></tr>; })}
     </tbody></table></div>{r.data && !r.data.rows.length && <Empty />}<Pager total={r.data?.total ?? 0} page={page} set={setPage} />
     {ed.node}
     {open && <Detail title={open.name ?? ""} rec={open} onEdit={() => { ed.edit(open); setOpen(null); }} onClose={() => setOpen(null)} rows={[["Documento", open.data.doc], ["Grupo econômico", open.data.group], ["Atuação", open.data.activity], ["Comercial", open.data.commercial], ["Interno", open.data.internal], ["Indicador", open.data.finder], ["Assessor", open.data.advisor], ["Contato", open.data.contact], ["Celular", open.data.phone], ["E-mail", open.data.email], ["Produto já operado", open.data.operated], ["Banco", open.data.bank], ["Banco (2)", open.data.bank2], ["Conta", open.data.account], ["Produto", open.data.product], ["IBAN", open.data.iban], ["Status", open.data.status], ["Renovação da linha", open.data.renewal], ["Renovação da linha (2)", open.data.renewal2], ["Data de aprovação", open.data.approvedOn], ["Observações de contato comercial", open.data.notes]]} />}
@@ -238,8 +261,8 @@ function Parceiros() {
   const rows = r.data?.rows ?? []; const ed = useEditor("partner");
   return (<section className="card"><Head title="Parceiros">{view === "b2b" ? ed.newBtn : null}</Head><p className="muted">Parceiros B2B (MOU), instituições financeiras e acessos de parceiros.</p>
     <div className="row between"><span className="seg"><button className={view === "b2b" ? "on" : ""} onClick={() => setView("b2b")}>Parceiros B2B</button><button className={view === "inst" ? "on" : ""} onClick={() => setView("inst")}>Instituições</button><button className={view === "acesso" ? "on" : ""} onClick={() => setView("acesso")}>Acessos e indicações</button></span><Search q={q} set={setQ} ph="Buscar" /></div>
-    {view === "b2b" && <div className="tablewrap"><table><thead><tr><th>Parceiro</th><th>CPF / CNPJ</th><th>MOU</th><th className="n">Comissão</th><th>Contato</th><th>Originador / gestor</th><th>Banco</th></tr></thead><tbody>{rows.map((x) => { const d = x.data; return <tr key={x.id}><td className="name"><button className="linkbtn" onClick={() => setOpen(x)}><b>{d.name}</b></button><SourceTag r={x} />{x.line != null && <span className="sub">linha {x.line}</span>}</td><td>{d.doc || "—"}</td><td>{d.contract ? <span className={`pill ${/^sim$/i.test(d.contract) ? "ok" : "warn"}`}>{d.contract}</span> : "—"}</td><td className="n">{typeof d.commission === "number" ? pct(d.commission) : d.commission ?? "—"}</td><td>{d.contact || "—"}<span className="sub">{[d.phone, d.email].filter(Boolean).join(" · ")}</span></td><td>{[d.origin, d.manager].filter(Boolean).join(" / ") || "—"}</td><td>{d.bank || "—"}<span className="sub">{[d.agency, d.account].filter(Boolean).join(" / ")}</span></td></tr>; })}</tbody></table></div>}
-    {view === "inst" && <div className="tablewrap"><table><thead><tr><th>Instituição</th><th>Tipo</th><th>Produtos</th><th>Status</th><th className="n">Porte (R$)</th><th>Contato</th><th>Confiança do dado</th></tr></thead><tbody>{rows.map((x) => { const d = x.data; const sr = d.sourceRow ?? []; return <tr key={x.id}><td className="name"><button className="linkbtn" onClick={() => setOpen(x)}><b>{d.name}</b></button></td><td>{d.kind || "—"}</td><td className="partner-wrap">{(d.products ?? []).slice(1, 6).join(", ") || "—"}</td><td>{sr[4] || "—"}</td><td className="n">{sr[5] != null ? `${nf(sr[5])} a ${nf(sr[6])}` : "—"}</td><td>{d.contact || "—"}<span className="sub">{[d.email, d.phone].filter(Boolean).join(" · ")}</span></td><td>{sr[15] || "—"}</td></tr>; })}</tbody></table></div>}
+    {view === "b2b" && <div className="tablewrap"><table><thead><tr><th>Parceiro</th><th>CPF / CNPJ</th><th>MOU</th><th className="n">Comissão</th><th>Contato</th><th>Originador / gestor</th><th>Banco</th><th>Cadastro único</th></tr></thead><tbody>{rows.map((x) => { const d = x.data; return <tr key={x.id}><td className="name"><button className="linkbtn" onClick={() => setOpen(x)}><b>{d.name}</b></button><SourceTag r={x} />{x.line != null && <span className="sub">linha {x.line}</span>}</td><td>{d.doc || "—"}</td><td>{d.contract ? <span className={`pill ${/^sim$/i.test(d.contract) ? "ok" : "warn"}`}>{d.contract}</span> : "—"}</td><td className="n">{typeof d.commission === "number" ? pct(d.commission) : d.commission ?? "—"}</td><td>{d.contact || "—"}<span className="sub">{[d.phone, d.email].filter(Boolean).join(" · ")}</span></td><td>{[d.origin, d.manager].filter(Boolean).join(" / ") || "—"}</td><td>{d.bank || "—"}<span className="sub">{[d.agency, d.account].filter(Boolean).join(" / ")}</span></td><td><PartnerLink p={(x as any).partner} /></td></tr>; })}</tbody></table></div>}
+    {view === "inst" && <div className="tablewrap"><table><thead><tr><th>Instituição</th><th>Tipo</th><th>Produtos</th><th>Status</th><th className="n">Porte (R$)</th><th>Contato</th><th>Confiança do dado</th><th>Cadastro único</th></tr></thead><tbody>{rows.map((x) => { const d = x.data; const sr = d.sourceRow ?? []; return <tr key={x.id}><td className="name"><button className="linkbtn" onClick={() => setOpen(x)}><b>{d.name}</b></button></td><td>{d.kind || "—"}</td><td className="partner-wrap">{(d.products ?? []).slice(1, 6).join(", ") || "—"}</td><td>{sr[4] || "—"}</td><td className="n">{sr[5] != null ? `${nf(sr[5])} a ${nf(sr[6])}` : "—"}</td><td>{d.contact || "—"}<span className="sub">{[d.email, d.phone].filter(Boolean).join(" · ")}</span></td><td>{sr[15] || "—"}</td><td><PartnerLink p={(x as any).partner} /></td></tr>; })}</tbody></table></div>}
     {view === "acesso" && <><div className="tablewrap"><table><thead><tr><th>Nome</th><th>CPF/CNPJ</th><th>Instituição</th><th>Função</th><th>E-mail</th><th>Status</th><th>Link</th></tr></thead><tbody>{rows.map((x) => <tr key={x.id}>{(x.data.cells as any[]).map((c, i) => <td key={i} className="partner-wrap">{i === 6 && c ? <a href={String(c)} target="_blank" rel="noopener noreferrer">Abrir</a> : c ?? "—"}</td>)}</tr>)}</tbody></table></div>
       <h3>Indicações</h3><div className="tablewrap"><table><thead><tr><th>Nome</th><th>Contato</th><th>Indicador</th><th>Demanda</th><th>Gestor</th><th>Status</th></tr></thead><tbody>{(ref.data?.rows ?? []).map((x) => <tr key={x.id}>{(x.data.cells as any[]).map((c, i) => <td key={i}>{c ?? "—"}</td>)}</tr>)}</tbody></table></div></>}
     {!rows.length && <Empty />}
@@ -273,8 +296,10 @@ const SUMMARY: [string, string][] = [["novos", "Novos"], ["atualizados", "Atuali
 function Importar({ counts }: { counts: Record<string, number> }) {
   const utils = trpc.useUtils();
   const LABEL: Record<string, string> = { client: "Clientes", pipe: "Pipeline", cambio: "Câmbios fechados", other: "Demais operações", contact: "Leads", partner: "Parceiros B2B", partner_access: "Acessos de parceiros", referral: "Indicações", institution: "Instituições", position: "Posições MFO", position_asset: "Ativos MFO" };
+  const me = trpc.auth.me.useQuery();
   return (<>
-    <section className="card"><h2>Na base agora</h2><div className="kpis">{Object.entries(LABEL).map(([k, l]) => <Metric key={k} label={l} v={nf(counts[k] ?? 0)} />)}</div></section>
+    <CadastroUnico master={me.data?.role === "master"} />
+    <section className="card" style={{ marginTop: 16 }}><h2>Na base agora</h2><div className="kpis">{Object.entries(LABEL).map(([k, l]) => <Metric key={k} label={l} v={nf(counts[k] ?? 0)} />)}</div></section>
     <SheetImport onDone={() => utils.crm.invalidate()} />
     <FileImport onDone={() => utils.crm.invalidate()} />
   </>);

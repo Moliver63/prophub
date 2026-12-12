@@ -27,12 +27,12 @@ const ForgotPassword = lazy(() => import("./pages/ResetPassword").then((m) => ({
 const ConfirmEmail = lazy(() => import("./pages/ResetPassword").then((m) => ({ default: m.ConfirmEmail })));
 const Loading = () => <div className="page-loading" role="status" aria-live="polite"><span className="sr-only">Carregando…</span></div>;
 
-/** Cadastro de cliente ainda sem aprovação e indicador não usam o hub: vai para a tela de espera em /portal, em vez de ver erros de acesso. */
+/** Cadastro ainda sem aprovação e indicador não usam as telas de câmbio: voltam à área única (/hub), que mostra a tela certa para eles. */
 function HubGate({ children }: { children: React.ReactNode }) {
   const me = trpc.auth.me.useQuery();
   const [, go] = useLocation();
   const waiting = !!me.data && ((me.data.role === "cliente" && !me.data.approved) || me.data.role === "indicador");
-  useEffect(() => { if (waiting) go("/portal"); }, [waiting, go]);
+  useEffect(() => { if (waiting) go("/hub"); }, [waiting, go]); // a área única mostra a tela certa para quem espera aprovação e para o indicador
   return waiting ? null : <>{children}</>;
 }
 
@@ -88,7 +88,7 @@ export default function App() {
               <Route path="/termos-de-uso">{() => <Legal slug="termos" />}</Route>
               <Route path="/politica-de-privacidade">{() => <Legal slug="privacidade" />}</Route>
               <Route path="/politica-de-uso">{() => <Legal slug="uso" />}</Route>
-              <Route path="/hub">{() => <ModuleGate mod="site_hub_cliente"><HubGate><HubHome /></HubGate></ModuleGate>}</Route>
+              <Route path="/hub">{() => <HubHome />}</Route>
               <Route path="/hub/cambio/nova">{() => <ModuleGate mod="site_hub_cliente"><HubGate><FxNew /></HubGate></ModuleGate>}</Route>
               <Route path="/hub/atendimento/:id">{(p) => <ModuleGate mod="site_hub_cliente"><HubGate><MyDemand id={Number(p.id)} /></HubGate></ModuleGate>}</Route>
               <Route path="/hub/alertas">{() => <ModuleGate mod="site_hub_cliente"><HubGate><Alerts /></HubGate></ModuleGate>}</Route>

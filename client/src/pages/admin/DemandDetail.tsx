@@ -29,7 +29,7 @@ export default function DemandDetail({ id }: { id: number }) {
   const extras = extraFieldsFor(d.profile as Profile, d.services as ServiceKey[]);
   return (
     <>
-      <p className="small"><Link href="/admin/pipeline">← Pipeline</Link></p>
+      <p className="small"><Link href="/admin/crm/pipeline?v=site">← Pipeline</Link></p>
       <div className="row between"><div><h1>{d.companyOrPerson || d.contactName}</h1><p className="sub" style={{ marginBottom: 12 }}>{d.protocol} · {d.profile} · {(d.services as string[]).map((s) => SERVICE_BY_KEY[s as ServiceKey]?.label).join(", ")} · aberta em {dateBR(d.createdAt)}</p></div>
         <select style={{ width: 190 }} value={d.stage} onChange={(e) => move.mutate({ id, stage: e.target.value })} aria-label="Etapa">{STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></div>
       <div className="kpis">

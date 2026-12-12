@@ -48,31 +48,27 @@ export const MODULES: ModuleDef[] = [
 
   // Painel, na ordem do menu
   { key: "inicio", area: "painel", label: "Início", help: "Primeira tela do painel.", path: "/admin", locked: true },
-  { key: "crm_dashboard", area: "painel", label: "Dashboard Gestão", help: "Números da Base CRM importada.", path: "/admin/crm/dashboard", overlaps: ["hub_painel"], usage: { crmKinds: ["client", "pipe", "cambio", "other"] } },
+  { key: "crm_dashboard", area: "painel", label: "Dashboard Gestão", help: "Operação do site (funil, faturamento, comissões) e metas da Base CRM.", path: "/admin/crm/dashboard", usage: { crmKinds: ["client", "pipe", "cambio", "other"] } },
   { key: "crm_clientes", area: "painel", label: "Base de Clientes", help: "Clientes da Base CRM.", path: "/admin/crm/clientes", usage: { crmKinds: ["client"] } },
-  { key: "crm_pipeline", area: "painel", label: "Pipeline", help: "Funil da Base CRM importada.", path: "/admin/crm/pipeline", overlaps: ["hub_demandas"], usage: { crmKinds: ["pipe"] } },
+  { key: "crm_pipeline", area: "painel", label: "Pipeline", help: "Funil da Base CRM e demandas do site, com documentos e atribuição.", path: "/admin/crm/pipeline", usage: { crmKinds: ["pipe"] } },
   { key: "mercado", area: "painel", label: "Notícias Mercado", help: "Notícias da Agência Brasil.", path: "/admin/mercado" },
   { key: "boletador", area: "painel", label: "Boletador", help: "Calculadora de boleta de câmbio.", path: "/admin/boletador" },
-  { key: "crm_cambio", area: "painel", label: "Câmbios Fechados", help: "Câmbios registrados na Base CRM.", path: "/admin/crm/cambio", overlaps: ["hub_cambio"], usage: { crmKinds: ["cambio"] } },
+  { key: "crm_cambio", area: "painel", label: "Câmbio", help: "Consultas, pedidos de cotação, propostas e câmbios fechados.", path: "/admin/crm/cambio", usage: { crmKinds: ["cambio"] } },
   { key: "crm_outras", area: "painel", label: "Demais operações", help: "Crédito, seguros e demais produtos da Base CRM.", path: "/admin/crm/outras", usage: { crmKinds: ["other"] } },
   { key: "crm_mfo", area: "painel", label: "MFO Clientes", help: "Carteiras e posições de clientes.", path: "/admin/crm/mfo", usage: { crmKinds: ["position", "position_asset"] } },
   { key: "crm_financeiro", area: "painel", label: "Financeiro", help: "Fechamentos do site por mês e o financeiro importado das empresas do grupo.", path: "/admin/crm/financeiro", usage: { crmKinds: ["cambio", "other"] } },
-  { key: "crm_parceiros", area: "painel", label: "Parceiros", help: "Parceiros, instituições e acessos da Base CRM.", path: "/admin/crm/parceiros", overlaps: ["hub_instituicoes"], usage: { crmKinds: ["partner", "institution", "partner_access"] } },
-  { key: "crm_leads", area: "painel", label: "Leads", help: "Contatos e indicações da Base CRM.", path: "/admin/crm/leads", overlaps: ["hub_indicadores"], usage: { crmKinds: ["contact", "referral"] } },
+  { key: "crm_parceiros", area: "painel", label: "Parceiros", help: "Cadastro único de instituições e parceiros: condições operacionais e dados comerciais.", path: "/admin/crm/parceiros", usage: { crmKinds: ["partner", "institution", "partner_access"] } },
+  { key: "crm_leads", area: "painel", label: "Leads", help: "Contatos e indicações da Base CRM.", path: "/admin/crm/leads", usage: { crmKinds: ["contact", "referral"] } },
   { key: "crm_importar", area: "painel", label: "Base e revisão", help: "Importação da planilha e revisão de duplicados.", path: "/admin/crm/importar" },
   { key: "usuarios", area: "painel", label: "Usuários", help: "Equipe, acessos e aprovações.", path: "/admin/usuarios", locked: true },
   { key: "manutencao", area: "painel", label: "Manutenção", help: "Este painel.", path: "/admin/manutencao", locked: true },
 
   // Hub financeiro
-  { key: "hub_painel", area: "hub", label: "Painel do hub", help: "Funil das demandas do site e comissões.", path: "/admin/painel", overlaps: ["crm_dashboard"], usage: { table: "demands" } , defaultState: "oculto" },
-  { key: "hub_demandas", area: "hub", label: "Demandas", help: "Demandas abertas pelo site, com documentos.", path: "/admin/pipeline", overlaps: ["crm_pipeline"], usage: { table: "demands" } , defaultState: "oculto" },
   { key: "hub_fechamentos", area: "hub", label: "Fechamentos", help: "Registra fechamento e gera comissão do indicador.", path: "/admin/fechamentos", usage: { table: "closings" } },
-  { key: "hub_cambio", area: "hub", label: "Câmbio (hub)", help: "Consultas de câmbio dos clientes do hub e alertas.", path: "/admin/cambio", overlaps: ["crm_cambio"], usage: { table: "inquiries" } , defaultState: "oculto" },
-  { key: "hub_instituicoes", area: "hub", label: "Instituições e parceiros", help: "Cadastro único de instituições financeiras e parceiros comerciais.", path: "/admin/parceiros", overlaps: ["crm_parceiros"], usage: { table: "partners" } , defaultState: "oculto" },
   { key: "hub_aliquotas", area: "hub", label: "Alíquotas e comissões", help: "IOF e IR por finalidade, regras de comissão e origem dos clientes.", path: "/admin/aliquotas", usage: { table: "commission_rules" } },
   { key: "hub_ecossistema", area: "hub", label: "Ecossistema", help: "Fila de envios e integrações do hub.", path: "/admin/ecossistema", usage: { table: "outbox" } },
   { key: "emails", area: "hub", label: "Caixa de e-mails", help: "Caixa de entrada, enviados e registro dos e-mails do sistema.", path: "/admin/emails", usage: { table: "inbox_messages" } },
-  { key: "hub_indicadores", area: "hub", label: "Indicadores", help: "Aprovação, percentual e comissões dos indicadores.", path: "/admin/indicadores", overlaps: ["crm_leads"], usage: { table: "indicators" } },
+  { key: "hub_indicadores", area: "hub", label: "Indicadores", help: "Aprovação, percentual e comissões dos indicadores.", path: "/admin/indicadores", usage: { table: "indicators" } },
   { key: "integracoes", area: "hub", label: "Integrações", help: "Chaves de API e webhooks.", path: "/admin/integracoes", usage: { table: "api_keys" } },
 ];
 
@@ -130,8 +126,18 @@ export const blockedMessage = (s: ModuleSettings, m: ModuleDef) =>
   s.maintenance.on ? (s.maintenance.message || MAINTENANCE_DEFAULT_MESSAGE) : `${m.label} está temporariamente indisponível.`;
 
 /** Primeira aba que responde por um endereço do painel. */
+/**
+ * Abas consolidadas nas abas do CRM. O endereço antigo continua funcionando e leva à aba que ficou
+ * (links salvos, e-mails e favoritos não quebram).
+ */
+export const LEGACY_ADMIN_PATHS: Record<string, string> = {
+  "/admin/painel": "/admin/crm/dashboard",
+  "/admin/pipeline": "/admin/crm/pipeline?v=site",
+  "/admin/cambio": "/admin/crm/cambio?v=consultas",
+  "/admin/parceiros": "/admin/crm/parceiros?v=cadastro",
+};
 export function moduleForAdminPath(path: string): ModuleDef | null {
-  if (path.startsWith("/admin/demanda/")) return moduleByKey("hub_demandas") ?? null;
+  if (path.startsWith("/admin/demanda/")) return moduleByKey("crm_pipeline") ?? null;
   if (path === "/admin/crm") return moduleByKey("crm_dashboard") ?? null;
   return MODULES.find((m) => m.area !== "site" && m.path === path) ?? null;
 }

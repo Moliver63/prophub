@@ -239,3 +239,16 @@ test("importar em modo substituir mantém registros ligados ao cadastro único",
   const after = await rows(crmRecords, M.eq(crmRecords.kind, "client"));
   assert.equal(after.filter((r: any) => r.clientId != null).length, linkedBefore, "nenhum vínculo perdido");
 });
+
+test("cadastro antigo com documento só em texto é reconhecido pelo CPF/CNPJ (não duplica antes da consolidação)", async () => {
+  const { hubClients, closings, demands } = M.s;
+  const [old] = await M.db.insert(hubClients).values({ name: "Legado Ltda", email: "legado@x.com", type: "PJ", document: "33.000.167/0001-01" }).returning();
+  assert.equal(old.documentKey, null);
+  const [d] = await M.db.insert(demands).values({ protocol: "PP-E2-LEG", profile: "PJ", services: ["cambio"], payload: { kyc: { cnpj: "33000167000101" } }, contactName: "L", contactEmail: "l@x.com", companyOrPerson: "Legado Ltda" }).returning();
+  const r = await caller(U.ana).admin.addClosing({ demandId: d.id, product: "Câmbio", clientName: "Legado Ltda", gross: 10 });
+  const [c] = await rows(closings, M.eq(closings.id, r.closing.id));
+  assert.equal(c.clientId, old.id, "o fechamento achou o cadastro antigo pelo CNPJ");
+  const [after] = await rows(hubClients, M.eq(hubClients.id, old.id));
+  assert.equal(after.documentKey, "33000167000101"); assert.equal(after.status, "ativo");
+  assert.equal((await rows(hubClients, M.eq(hubClients.documentKey, "33000167000101"))).length, 1);
+});

@@ -23,7 +23,7 @@ export default function IndicatorLanding() {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
     if (!ok) return setErr("Marque o aceite do contrato para continuar.");
-    try { await apply.mutateAsync({ ...f, password: viaGoogle ? undefined : f.password, viaGoogle: viaGoogle || undefined, phone: f.phone || undefined, address: f.address || undefined, accept: true, turnstile: token || undefined }); await utils.auth.me.invalidate(); go("/portal"); }
+    try { await apply.mutateAsync({ ...f, password: viaGoogle ? undefined : f.password, viaGoogle: viaGoogle || undefined, phone: f.phone || undefined, address: f.address || undefined, accept: true, turnstile: token || undefined }); await utils.auth.me.invalidate(); go("/hub"); }
     catch (e) { setErr(errMsg(e)); }
   };
   return (

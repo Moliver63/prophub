@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MODULES, normalizeSettings, stateOf, isShown, isOpen, canSetState, blockedModule, moduleForAdminPath, suggestion, DEFAULT_SETTINGS } from "./modules";
+import { MODULES, normalizeSettings, stateOf, isShown, isOpen, canSetState, blockedModule, moduleForAdminPath, suggestion, DEFAULT_SETTINGS, LEGACY_ADMIN_PATHS } from "./modules";
 
 test("chaves do catálogo são únicas e sobreposições apontam para abas existentes", () => {
   const keys = MODULES.map((m) => m.key);
@@ -10,15 +10,20 @@ test("chaves do catálogo são únicas e sobreposições apontam para abas exist
 test("sobreposição é de mão dupla", () => {
   for (const m of MODULES) for (const o of m.overlaps ?? []) assert.ok(MODULES.find((x) => x.key === o)!.overlaps?.includes(m.key), `${o} não aponta de volta para ${m.key}`);
 });
-test("sem configuração vale o estado de fábrica: ligado, menos as telas do hub que repetem a Base CRM", () => {
+test("sem configuração vale o estado de fábrica: tudo ligado (não há mais aba duplicada escondida)", () => {
   for (const m of MODULES) assert.equal(stateOf(DEFAULT_SETTINGS, m.key), m.defaultState ?? "ligado");
-  assert.equal(stateOf(DEFAULT_SETTINGS, "hub_demandas"), "oculto");
+  for (const m of MODULES) assert.equal(m.defaultState ?? "ligado", "ligado", m.key);
   assert.equal(stateOf(DEFAULT_SETTINGS, "boletador"), "ligado");
 });
-test("religar uma aba oculta de fábrica fica gravado", () => {
-  const s = normalizeSettings({ states: { hub_demandas: "ligado", hub_cambio: "oculto" } });
-  assert.deepEqual(s.states, { hub_demandas: "ligado" });
-  assert.equal(stateOf(s, "hub_demandas"), "ligado"); assert.equal(stateOf(s, "hub_cambio"), "oculto");
+test("consolidação: as abas repetidas saíram do catálogo e o endereço antigo leva à aba do CRM", () => {
+  const keys = MODULES.map((m) => m.key);
+  for (const k of ["hub_painel", "hub_demandas", "hub_cambio", "hub_instituicoes"]) assert.ok(!keys.includes(k), k);
+  assert.equal(MODULES.length, 29);
+  assert.ok(MODULES.every((m) => !m.overlaps?.length), "nenhuma sobreposição declarada");
+  assert.deepEqual(LEGACY_ADMIN_PATHS, { "/admin/painel": "/admin/crm/dashboard", "/admin/pipeline": "/admin/crm/pipeline?v=site", "/admin/cambio": "/admin/crm/cambio?v=consultas", "/admin/parceiros": "/admin/crm/parceiros?v=cadastro" });
+  for (const to of Object.values(LEGACY_ADMIN_PATHS)) assert.ok(moduleForAdminPath(to.split("?")[0]), to);
+  // estado gravado de aba que não existe mais é descartado sem erro
+  assert.deepEqual(normalizeSettings({ states: { hub_cambio: "oculto", boletador: "oculto" } }).states, { boletador: "oculto" });
 });
 test("normalização descarta lixo e nunca desliga aba travada", () => {
   const s = normalizeSettings({ states: { usuarios: "desligado", boletador: "oculto", mercado: "xyz", inexistente: "desligado", crm_mfo: "ligado" }, maintenance: { on: "sim", message: 5 } });
@@ -58,15 +63,11 @@ test("modo manutenção para todas as ações públicas, menos login", () => {
 });
 test("endereço do painel para aba", () => {
   assert.equal(moduleForAdminPath("/admin/boletador")?.key, "boletador");
-  assert.equal(moduleForAdminPath("/admin/demanda/12")?.key, "hub_demandas");
+  assert.equal(moduleForAdminPath("/admin/demanda/12")?.key, "crm_pipeline");
   assert.equal(moduleForAdminPath("/admin/crm")?.key, "crm_dashboard");
   assert.equal(moduleForAdminPath("/admin/qualquer"), null);
 });
-test("sugestão: ocultar a aba vazia que repete outra em uso", () => {
-  const u = { crm_cambio: { count: 0, last: null }, hub_cambio: { count: 4, last: "2026-12-01" } };
-  assert.ok(suggestion("crm_cambio", u, DEFAULT_SETTINGS));
-  assert.equal(suggestion("hub_cambio", u, DEFAULT_SETTINGS), null);
-  assert.equal(suggestion("crm_cambio", { crm_cambio: { count: 0, last: null }, hub_cambio: { count: 0, last: null } }, DEFAULT_SETTINGS), null);
-  assert.equal(suggestion("crm_cambio", u, normalizeSettings({ states: { crm_cambio: "oculto" } })), null);
-  assert.equal(suggestion("boletador", u, DEFAULT_SETTINGS), null);
+test("sem abas repetidas não há sugestão de ocultar", () => {
+  const u = { crm_cambio: { count: 0, last: null } };
+  for (const m of MODULES) assert.equal(suggestion(m.key, u, DEFAULT_SETTINGS), null, m.key);
 });

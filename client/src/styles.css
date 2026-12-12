@@ -699,3 +699,6 @@ fieldset.chk { border: 0; padding: 0; margin: 0; display: flex; flex-direction: 
 .versions table td, .versions table th { vertical-align: top; }
 .verify-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; border-left: 3px solid var(--amber); background: var(--amber-50); margin-bottom: 16px; }
 tr.reversed td { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); } tr.reversed td:last-child { text-decoration: none; }
+.seg.views { margin: 0 0 16px; } .seg.views button { padding: 10px 18px; }
+.cu-report { margin-top: 16px; } .cu-report .kpis { margin-top: 8px; }
+.hub-cols > * { min-width: 0; } /* a tabela rola dentro do cartão em vez de alargar a página no celular */

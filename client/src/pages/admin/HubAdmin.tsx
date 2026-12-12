@@ -16,7 +16,7 @@ export function CambioDesk() {
   const shown = only ? waiting : rows;
   return (
     <div>
-      <div className="row between"><h1 className="h2">Câmbio do hub</h1><button className="btn sm" onClick={() => run.mutate()}>Avaliar alertas agora</button></div>
+      <div className="row between"><h2>Consultas, pedidos de cotação e propostas</h2><button className="btn sm" onClick={() => run.mutate()}>Avaliar alertas agora</button></div>
       {waiting.length > 0 && <div className="home-alert" role="status" style={{ margin: "0 0 16px" }}><b>{waiting.length} {waiting.length === 1 ? "pedido aguardando cotação" : "pedidos aguardando cotação"} da equipe.</b> Abra o pedido para preencher taxa, IOF, tarifas, prazo e validade. <button type="button" className="linkbtn" onClick={() => setOnly(!only)}>{only ? "Ver todas as consultas" : "Mostrar só esses"}</button></div>}
       <div className="kpis"><div className="kpi"><span className="v">{waiting.length}</span><span className="l">Aguardando cotação</span></div><div className="kpi"><span className="v">{rows.length}</span><span className="l">Consultas</span></div><div className="kpi"><span className="v">{pend.length}</span><span className="l">Com etapa manual pendente</span></div><div className="kpi"><span className="v">{rows.filter((r) => r.status === "aguardando_confirmacao" || r.status === "proposta_enviada" || r.status === "confirmada_cliente").length}</span><span className="l">Em confirmação</span></div><div className="kpi"><span className="v">{rows.filter((r) => ["contratada", "liquidada"].includes(r.status)).length}</span><span className="l">Contratadas</span></div></div>
       <div className="tablewrap"><table><thead><tr><th>Protocolo</th><th>Cliente</th><th>Operação</th><th>Situação</th><th>O que falta</th><th>Criada</th></tr></thead><tbody>
@@ -47,7 +47,7 @@ export function PartnersAdmin() {
   const isInst = !!f?.roles.includes("instituicao");
   return (
     <div>
-      <div className="row between"><h1 className="h2">Instituições e parceiros</h1><button className="btn primary sm" onClick={() => { setErr(""); setF({ ...blank }); }}>Novo cadastro</button></div>
+      <div className="row between"><div><h2>Cadastro único de instituições e parceiros</h2><p className="muted small" style={{ margin: 0 }}>Uma linha por instituição ou parceiro. Condições de câmbio, conector e comissões ficam aqui; os dados comerciais da Base apontam para este cadastro.</p></div><button className="btn primary sm" onClick={() => { setErr(""); setF({ ...blank }); }}>Novo cadastro</button></div>
       <p className="muted small">Cadastro único. <b>Instituição financeira</b> é a origem das cotações: aparece na proposta da equipe, no Boletador e, se ativa, nas consultas automáticas. <b>Parceiro comercial</b> indica clientes e recebe comissão pelas regras em Alíquotas e comissões. Um cadastro pode ter os dois papéis. Os itens trazidos da Base CRM chegam inativos e marcados com a origem.</p>
       <div className="seg" role="radiogroup" style={{ marginBottom: 12 }}>{(["todos", "instituicao", "parceiro"] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={role === k} className={role === k ? "on" : ""} onClick={() => setRole(k)}>{k === "todos" ? "Todos" : ROLE_LABEL[k]}</button>)}</div>
       <div className="tablewrap"><table><thead><tr><th>Nome</th><th>Papéis</th><th>Tipo</th><th>Modo</th><th>Tarifa</th><th>Status</th><th></th></tr></thead><tbody>

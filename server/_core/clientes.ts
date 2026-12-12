@@ -32,7 +32,14 @@ export async function resolveClient(id: number): Promise<Client | null> {
 export async function clientByDoc(doc: unknown): Promise<Client | null> {
   const p = parseDoc(doc); if (!p) return null;
   const [c] = await db.select().from(hubClients).where(eq(hubClients.documentKey, p.key)).limit(1);
-  return c ? resolveClient(c.id) : null;
+  if (c) return resolveClient(c.id);
+  // cadastro antigo com o documento só como texto (antes da consolidação): mesmo CPF/CNPJ é o mesmo cliente.
+  // O mais antigo vira o dono do documento; os demais com o mesmo número viram sugestão na consolidação.
+  const [old] = await db.select().from(hubClients).where(and(isNull(hubClients.documentKey), isNull(hubClients.mergedInto), sql`regexp_replace(upper(coalesce(${hubClients.document}, '')), '[^0-9A-Z]', '', 'g') = ${p.key}`)).orderBy(hubClients.id).limit(1);
+  if (!old) return null;
+  try { await db.update(hubClients).set({ documentKey: p.key, document: formatDoc(p.key), status: "ativo", type: p.kind === "CNPJ" ? "PJ" : "PF" }).where(eq(hubClients.id, old.id)); }
+  catch { const [again] = await db.select().from(hubClients).where(eq(hubClients.documentKey, p.key)).limit(1); return again ? resolveClient(again.id) : null; }
+  return { ...old, documentKey: p.key, document: formatDoc(p.key), status: "ativo", type: p.kind === "CNPJ" ? "PJ" : "PF" };
 }
 
 /** Registra possível duplicidade por e-mail ou nome. Não une nada. */

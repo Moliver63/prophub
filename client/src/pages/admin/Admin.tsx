@@ -4,21 +4,19 @@ import { Link, useLocation } from "wouter";
 import { trpc } from "../../lib/trpc";
 import { Logo, Mark } from "../../components/ui";
 import { Icon } from "../../components/icons";
-import Dashboard from "./Dashboard";
-import Pipeline from "./Pipeline";
 import DemandDetail from "./DemandDetail";
 import { Closings, Indicators, Users } from "./Tables";
 import Inbox from "./Inbox";
 import Boletador from "./Boletador";
 import Integrations from "./Integrations";
-import { CambioDesk, PartnersAdmin, Ecosystem } from "./HubAdmin";
+import { Ecosystem } from "./HubAdmin";
 import RatesAdmin from "./Rates";
 import Crm from "./Crm";
 import Mercado from "./Mercado";
 import Inicio from "./Inicio";
 import Manutencao from "./Manutencao";
 import { useModules } from "../../lib/modules";
-import { isOpen, moduleForAdminPath } from "@shared/modules";
+import { isOpen, moduleForAdminPath, LEGACY_ADMIN_PATHS } from "@shared/modules";
 
 type Item = { to: string; label: string; icon: string; mod: string; master?: boolean; match?: (loc: string) => boolean };
 /** Mesma ordem e mesmos nomes das abas do CRM de origem. */
@@ -26,10 +24,10 @@ const MAIN: Item[] = [
   { mod: "inicio", to: "/admin", label: "Início", icon: "home_equity" },
   { mod: "crm_dashboard", to: "/admin/crm/dashboard", label: "Dashboard Gestão", icon: "nav_dash", match: (l) => l === "/admin/crm" || l.startsWith("/admin/crm/dashboard") },
   { mod: "crm_clientes", to: "/admin/crm/clientes", label: "Base de Clientes", icon: "user" },
-  { mod: "crm_pipeline", to: "/admin/crm/pipeline", label: "Pipeline", icon: "nav_pipe" },
+  { mod: "crm_pipeline", to: "/admin/crm/pipeline", label: "Pipeline", icon: "nav_pipe", match: (l) => l.startsWith("/admin/crm/pipeline") || l.startsWith("/admin/demanda/") },
   { mod: "mercado", to: "/admin/mercado", label: "Notícias Mercado", icon: "link" },
   { mod: "boletador", to: "/admin/boletador", label: "Boletador", icon: "nav_bol" },
-  { mod: "crm_cambio", to: "/admin/crm/cambio", label: "Câmbios Fechados", icon: "cambio" },
+  { mod: "crm_cambio", to: "/admin/crm/cambio", label: "Câmbio", icon: "cambio" },
   { mod: "crm_outras", to: "/admin/crm/outras", label: "Demais operações", icon: "briefcase" },
   { mod: "crm_mfo", to: "/admin/crm/mfo", label: "MFO Clientes", icon: "fidc" },
   { mod: "crm_financeiro", to: "/admin/crm/financeiro", label: "Financeiro", icon: "credito" },
@@ -41,11 +39,7 @@ const MAIN: Item[] = [
 ];
 /** Telas do hub financeiro, mantidas num grupo à parte. */
 const HUB: Item[] = [
-  { mod: "hub_painel", to: "/admin/painel", label: "Painel do hub", icon: "nav_dash" },
-  { mod: "hub_demandas", to: "/admin/pipeline", label: "Demandas", icon: "nav_pipe", match: (l) => l === "/admin/pipeline" || l.startsWith("/admin/demanda/") },
   { mod: "hub_fechamentos", to: "/admin/fechamentos", label: "Fechamentos", icon: "nav_fech" },
-  { mod: "hub_cambio", to: "/admin/cambio", label: "Câmbio (hub)", icon: "cambio" },
-  { mod: "hub_instituicoes", to: "/admin/parceiros", label: "Instituições e parceiros", icon: "nav_inst" },
   { mod: "hub_aliquotas", to: "/admin/aliquotas", label: "Alíquotas e comissões", icon: "nav_fech" },
   { mod: "hub_ecossistema", to: "/admin/ecossistema", label: "Ecossistema", icon: "nav_eco" },
   { mod: "hub_indicadores", to: "/admin/indicadores", label: "Indicadores", icon: "link" },
@@ -75,7 +69,10 @@ export default function Admin() {
   const mailq = trpc.admin.emailsCountUnread.useQuery(undefined, { enabled: me.data?.role === "master", refetchInterval: 60_000 });
   const unreadMail = mailq.data ?? 0;
   /** Pedido de cotação à equipe aparece no menu mesmo com a aba de câmbio oculta. */
-  const shows = (i: Item) => mods.show(i.mod) || (i.mod === "hub_cambio" && fxWaiting > 0);
+  const shows = (i: Item) => mods.show(i.mod) || (i.mod === "crm_cambio" && fxWaiting > 0);
+  // endereços das abas que foram consolidadas no CRM: leva à aba que ficou
+  const legacy = LEGACY_ADMIN_PATHS[loc.split("?")[0]];
+  useEffect(() => { if (legacy) go(legacy, { replace: true }); }, [legacy, go]);
   const utils = trpc.useUtils();
   const logout = trpc.auth.logout.useMutation({ onSuccess: async () => { await utils.auth.me.invalidate(); go("/entrar"); } });
   if (me.isLoading) return null;
@@ -90,11 +87,7 @@ export default function Admin() {
   else if (loc === "/admin/crm" || loc.startsWith("/admin/crm/")) page = <Crm canImport={!!me.data.canImport} />;
   else switch (loc) {
     case "/admin/mercado": page = <Mercado />; break;
-    case "/admin/painel": page = <Dashboard />; break;
-    case "/admin/pipeline": page = <Pipeline />; break;
     case "/admin/fechamentos": page = <Closings master={isMaster} />; break;
-    case "/admin/cambio": page = <CambioDesk />; break;
-    case "/admin/parceiros": page = <PartnersAdmin />; break;
     case "/admin/aliquotas": page = <RatesAdmin isMaster={isMaster} />; break;
     case "/admin/ecossistema": page = <Ecosystem />; break;
     case "/admin/boletador": page = <Boletador />; break;
@@ -106,7 +99,7 @@ export default function Admin() {
     default: page = <Inicio waiting={waiting} fxWaiting={fxWaiting} />;
   }
   const on = (i: Item) => (i.match ? i.match(loc) : loc === i.to);
-  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`} aria-label={collapsed ? i.label : undefined} onMouseEnter={showTip(i.label)} onMouseLeave={() => setTip(null)} onFocus={showTip(i.label)} onBlur={() => setTip(null)}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span>{i.to === "/admin/emails" && unreadMail > 0 && <span className="nb-badge" aria-label={`${unreadMail} e-mail(s) não lido(s)`}>{unreadMail}</span>}{i.to === "/admin/usuarios" && waiting > 0 && <span className="nb-badge" aria-label={`${waiting} cadastro(s) aguardando aprovação`}>{waiting}</span>}{i.to === "/admin/cambio" && fxWaiting > 0 && <span className="nb-badge" aria-label={`${fxWaiting} pedido(s) aguardando cotação`}>{fxWaiting}</span>}</Link>;
+  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`} aria-label={collapsed ? i.label : undefined} onMouseEnter={showTip(i.label)} onMouseLeave={() => setTip(null)} onFocus={showTip(i.label)} onBlur={() => setTip(null)}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span>{i.to === "/admin/emails" && unreadMail > 0 && <span className="nb-badge" aria-label={`${unreadMail} e-mail(s) não lido(s)`}>{unreadMail}</span>}{i.to === "/admin/usuarios" && waiting > 0 && <span className="nb-badge" aria-label={`${waiting} cadastro(s) aguardando aprovação`}>{waiting}</span>}{i.to === "/admin/crm/cambio" && fxWaiting > 0 && <span className="nb-badge" aria-label={`${fxWaiting} pedido(s) aguardando cotação`}>{fxWaiting}</span>}</Link>;
   return (
     <div className="adm">
       <header className="adm-head">
@@ -122,7 +115,7 @@ export default function Admin() {
               <span className="nb-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M10 3 5 8l5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
               <span className="nb-lbl">{collapsed ? "Expandir menu" : "Recolher menu"}</span>
             </button>
-            {MAIN.filter((i) => (!i.master || isMaster) && mods.show(i.mod)).map(btn)}
+            {MAIN.filter((i) => (!i.master || isMaster) && shows(i)).map(btn)}
             {HUB.some((i) => (!i.master || isMaster) && shows(i)) && <details className="nb-hub" open={hubOpen || collapsed} onToggle={(e) => { if (!collapsed) setHubOpen(e.currentTarget.open); }}>
               <summary>Hub financeiro</summary>
               <div className="nb-hub-list">{HUB.filter((i) => (!i.master || isMaster) && shows(i)).map(btn)}</div>
