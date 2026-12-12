@@ -127,6 +127,13 @@
       "when": 1797079862698,
       "tag": "0017_etapa1_correcoes",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797082230147,
+      "tag": "0018_etapa2_consolidacao",
+      "breakpoints": true
     }
   ]
 }

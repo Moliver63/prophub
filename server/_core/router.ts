@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { and, desc, eq, gte, inArray, sql, ilike, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, sql, ilike, or } from "drizzle-orm";
 import { db, dbDriver } from "../db";
 import { env } from "../env";
 import { users, authIdentities, staffInvites, passwordResets, emailVerifications, demands, demandDocs, indicators, contractAcceptances, closings, commissions, apiKeys, webhooks, auditLog, mailLog, inboxMessages, sentMessages } from "../schema";
@@ -18,7 +18,7 @@ import { triage } from "./integrations/ai";
 import { STAGES, SERVICES, DOC_STATUS, buildChecklist, type Profile, type ServiceKey } from "../../shared/catalog";
 import { calcBoleta } from "../../shared/boleta";
 import { institutionFeeByName, syncIndicatorRule } from "./hub/commissionRules";
-import { partners as hubPartners } from "../schema";
+import { partners as hubPartners, hubClients } from "../schema";
 import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
 import { commissionFor } from "../../shared/commission";
 import { crmRouter } from "./crm/router";
@@ -317,8 +317,14 @@ const publicRouter = router({
     const amountRaw = Object.values(input.details ?? {}).map((d) => d.valor).find(Boolean);
     const amount = amountRaw ? Number(amountRaw.replace(/\./g, "").replace(",", ".")) : NaN;
     const protocol = newProtocol();
+    // usuário logado com um único cadastro de cliente: a demanda já nasce ligada a ele (sem redigitar)
+    let clientId: number | null = null;
+    if (ctx.user && ["cliente", "indicador"].includes(ctx.user.role)) {
+      const mine = await db.select({ id: hubClients.id }).from(hubClients).where(and(eq(hubClients.userId, ctx.user.id), isNull(hubClients.mergedInto))).limit(2);
+      if (mine.length === 1) clientId = mine[0].id;
+    }
     const [d] = await db.insert(demands).values({
-      protocol, userId: ctx.user?.id ?? null, indicatorId, profile: input.profile, services,
+      protocol, userId: ctx.user?.id ?? null, indicatorId, clientId, profile: input.profile, services,
       payload: { details: input.details ?? {}, kyc: input.kyc ?? {}, fidc: input.fidc ?? {}, notes: input.notes ?? "" },
       contactName: input.contactName, contactRole: input.contactRole, contactEmail: input.contactEmail.toLowerCase(),
       contactPhone: input.contactPhone, companyOrPerson: input.companyOrPerson, amount: Number.isFinite(amount) ? String(amount) : null,
@@ -771,7 +777,7 @@ const toolsRouter = router({
     tariffMode: z.enum(["Isenta", "Manual em BRL", "Tarifa cadastrada", "Regra da planilha"]).optional(), tariff: z.number().optional(), ptax: z.number().optional(),
   })).mutation(async ({ input }) => { try { return calcBoleta(input, await institutionFeeByName(input.bank)); } catch (e: any) { throw new TRPCError({ code: "BAD_REQUEST", message: e.message }); } }),
   /** Instituições para o Boletador, do cadastro único, com a tarifa cadastrada. */
-  boletaBanks: staffProcedure.query(async () => (await db.select().from(hubPartners).orderBy(hubPartners.name)).filter((p) => p.config?.house !== true && (p.roles ?? []).includes("instituicao")).map((p) => ({ id: p.id, name: p.name, active: p.active, fee: { feeBrl: Number((p.config as any)?.cambio?.feeBrl ?? 0), feeForeign: Number((p.config as any)?.cambio?.feeForeign ?? 0) } }))),
+  boletaBanks: staffProcedure.query(async () => (await db.select().from(hubPartners).where(isNull(hubPartners.mergedInto)).orderBy(hubPartners.name)).filter((p) => p.config?.house !== true && (p.roles ?? []).includes("instituicao")).map((p) => ({ id: p.id, name: p.name, active: p.active, fee: { feeBrl: Number((p.config as any)?.cambio?.feeBrl ?? 0), feeForeign: Number((p.config as any)?.cambio?.feeForeign ?? 0) } }))),
   commission: staffProcedure.input(z.object({ gross: z.number(), taxes: z.number(), expenses: z.number(), pct: z.number() })).query(({ input }) => commissionFor(input, input.pct)),
 });
 

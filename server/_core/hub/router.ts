@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { router, authed, staffProcedure, masterProcedure, audit } from "../trpc";
 import { db } from "../../db";
 import { hubClients, partners, inquiries, offers, operations, caseEvents, notifications, alertRules, shares, outbox, dataFlows, users } from "../../schema";
@@ -19,12 +19,14 @@ import { getHistory, getQuote } from "../integrations/ptax";
 import { sendMail, mailLayout, emitEvent, processOutbox } from "../integrations/notify";
 import { forecastFx, impactBrl } from "../../../shared/forecast";
 import { syncInquiry } from "../crm/sync";
+import { ensureClient, ensureCrmClientRecord, clientByDoc, ClientError } from "../clientes";
+import { parseDoc, docError, formatDoc } from "../../../shared/documento";
 import { rankOffers, explainDifference, priceFx, type FxQuote } from "../../../shared/fx";
 import { FX_CURRENCIES, INTEGRATION_REGISTRY, PRODUCTS, OPERATION_STATUS_LABEL, type OperationStatus } from "../../../shared/products";
 import { env } from "../../env";
 
 const str = (n: number) => z.string().trim().max(n);
-const fail = (code: "NOT_FOUND" | "FORBIDDEN" | "BAD_REQUEST", message: string): never => { throw new TRPCError({ code, message }); };
+const fail = (code: "NOT_FOUND" | "FORBIDDEN" | "BAD_REQUEST" | "CONFLICT", message: string): never => { throw new TRPCError({ code, message }); };
 
 async function loadInquiry(user: typeof users.$inferSelect, id: number) {
   const view = await inquiryView(id); if (!view) return fail("NOT_FOUND", "Consulta não encontrada.");
@@ -79,8 +81,15 @@ export const hubRouter = router({
 
   createClient: authed.input(z.object({ type: z.enum(["PF", "PJ"]), name: str(160).min(2), email: str(160).email(), phone: str(40).optional(), document: str(30).optional() })).mutation(async ({ input, ctx }) => {
     if (!(isStaff(ctx.user) || ctx.user.role === "assessor")) fail("FORBIDDEN", "Somente assessor ou equipe cadastra clientes.");
-    const [c] = await db.insert(hubClients).values({ ...input, email: input.email.toLowerCase(), advisorId: ctx.user.role === "assessor" ? ctx.user.id : null }).returning();
-    await audit(ctx.user.email, "hubclient.create", "hub_client", c.id);
+    // cadastro único: o mesmo CPF/CNPJ não gera um segundo cliente
+    const p = parseDoc(input.document);
+    if (input.document && !p) return fail("BAD_REQUEST", docError(input.document) ?? "Documento inválido.");
+    if (p) { const same = await clientByDoc(p.key); if (same) return fail("CONFLICT", `Já existe cliente com este ${p.kind}: ${same.name}.${isStaff(ctx.user) ? "" : " Peça à equipe para atribuir esse cliente a você."}`); }
+    let c;
+    try { ({ client: c } = await ensureClient({ name: input.name, doc: input.document ?? null, email: input.email, phone: input.phone ?? null, type: input.type, advisorId: ctx.user.role === "assessor" ? ctx.user.id : null }, "hub")); }
+    catch (e) { if (e instanceof ClientError) return fail("BAD_REQUEST", e.message); throw e; }
+    await ensureCrmClientRecord(c, "equipe", { status: "Ativo" });
+    await audit(ctx.user.email, "hubclient.create", "hub_client", c.id, { provisorio: c.status === "provisorio" });
     return c;
   }),
 
@@ -149,7 +158,7 @@ export const hubRouter = router({
     return { versionId: v.id, version: v.version, renewed: r.renewed };
   }),
   /** Instituições financeiras cadastradas, para escolher a origem da cotação. */
-  institutions: staffProcedure.query(async () => (await db.select().from(partners).orderBy(partners.name)).filter((p) => !isHouse(p) && (p.roles ?? []).includes("instituicao")).map((p) => ({ id: p.id, name: p.name, kind: p.kind, active: p.active }))),
+  institutions: staffProcedure.query(async () => (await db.select().from(partners).where(isNull(partners.mergedInto)).orderBy(partners.name)).filter((p) => !isHouse(p) && (p.roles ?? []).includes("instituicao")).map((p) => ({ id: p.id, name: p.name, kind: p.kind, active: p.active }))),
   taxRates: authed.query(async ({ ctx }) => (await listTaxRates()).map((r) => ({ id: r.id, purpose: r.purpose, direction: r.direction as "saida" | "entrada", iofPct: Number(r.iofPct), irPct: r.irPct, active: r.active, ...(isStaff(ctx.user) ? { note: r.note, updatedBy: r.updatedBy, updatedAt: r.updatedAt } : { note: null, updatedBy: null, updatedAt: null }) }))),
   saveTaxRate: masterProcedure.input(z.object({ purpose: str(80).min(2), direction: z.enum(["saida", "entrada"]), iofPct: z.number().min(0).max(99.99), irPct: z.union([z.literal(0), z.literal(15), z.literal(25)]), note: str(300).nullish(), active: z.boolean().default(true) }))
     .mutation(async ({ input, ctx }) => { const r = await saveTaxRate(input, ctx.user.email); return { id: r.id }; }),
@@ -253,8 +262,8 @@ export const hubRouter = router({
     const sum = offerSummary(view, input.offerId); if (!sum) return fail("NOT_FOUND", "Oferta sem valores para compartilhar.");
     let status = "manual", link: string | null = null;
     if (input.channel === "email") {
-      const to = input.recipient ?? view.client.email; if (!/^\S+@\S+\.\S+$/.test(to)) return fail("BAD_REQUEST", "E-mail inválido.");
-      if (!(isStaff(ctx.user) || ctx.user.role === "assessor") && to.toLowerCase() !== view.client.email.toLowerCase()) return fail("FORBIDDEN", "O cliente só pode enviar o resumo para o próprio e-mail.");
+      const to = input.recipient ?? view.client.email ?? ""; if (!/^\S+@\S+\.\S+$/.test(to)) return fail("BAD_REQUEST", "E-mail inválido.");
+      if (!(isStaff(ctx.user) || ctx.user.role === "assessor") && to.toLowerCase() !== (view.client.email ?? "").toLowerCase()) return fail("FORBIDDEN", "O cliente só pode enviar o resumo para o próprio e-mail.");
       const html = mailLayout(sum.kind === "contratada" ? "Comprovante da operação" : "Resumo da oferta de câmbio", `<pre style="font-family:inherit;white-space:pre-wrap">${sum.text.replace(/</g, "&lt;")}</pre>`);
       const r = await sendMail(to, `Câmbio · ${view.inquiry.protocol}`, html);
       const sent = r.ok && !(r as any).dev; status = sent ? "enviado" : "falhou";
@@ -322,7 +331,7 @@ export const hubRouter = router({
     const pend = await db.select().from(caseEvents).where(eq(caseEvents.status, "pendente"));
     return rows.map((r) => ({ id: r.i.id, protocol: r.i.protocol, client: r.c, params: r.i.params, createdAt: r.i.createdAt, status: st.get(r.i.id) ?? "consulta", manual: r.i.requestMode === "manual", pendencias: pend.filter((p) => p.inquiryId === r.i.id).map((p) => p.label) }));
   }),
-  partnersList: staffProcedure.query(async () => (await db.select().from(partners).orderBy(partners.name)).filter((p) => !isHouse(p)).map((p) => ({ ...p, config: { ...(p.config as Record<string, any>), http: p.config.http ? { url: p.config.http.url as string } : undefined } as Record<string, any> }))),
+  partnersList: staffProcedure.query(async () => (await db.select().from(partners).where(isNull(partners.mergedInto)).orderBy(partners.name)).filter((p) => !isHouse(p)).map((p) => ({ ...p, config: { ...(p.config as Record<string, any>), http: p.config.http ? { url: p.config.http.url as string } : undefined } as Record<string, any> }))),
   /**
    * Cadastro único de instituições financeiras e parceiros. Papéis: "instituicao" (origem de cotação, entra no Boletador
    * e nas consultas se ativa) e "parceiro" (indica clientes e recebe comissão pelas regras). Auditoria guarda antes e depois.
@@ -342,7 +351,11 @@ export const hubRouter = router({
     else if (input.connectorMode === "http" && old?.config.http && input.httpUrl) config.http = { ...old.config.http, url: input.httpUrl };
     else if (input.connectorMode !== "http") delete config.http;
     const isInst = input.roles.includes("instituicao");
-    const vals = { name: input.name, kind: input.kind, roles: input.roles, document: input.document ?? null, email: input.email ?? null, phone: input.phone ?? null, products: isInst ? ["cambio"] : (old?.products ?? []), connectorMode: input.connectorMode, active: input.active, config };
+    // cadastro único: documento válido e sem repetir em outra instituição ou parceiro
+    if (input.document && docError(input.document)) return fail("BAD_REQUEST", docError(input.document)!);
+    const pd = parseDoc(input.document);
+    if (pd) { const [dup] = await db.select({ id: partners.id, name: partners.name }).from(partners).where(and(eq(partners.documentKey, pd.key), isNull(partners.mergedInto))).limit(1); if (dup && dup.id !== old?.id) return fail("CONFLICT", `Este ${pd.kind} já está cadastrado em ${dup.name}.`); }
+    const vals = { name: input.name, kind: input.kind, roles: input.roles, document: pd ? formatDoc(pd.key) : input.document ?? null, documentKey: pd?.key ?? null, email: input.email ?? null, phone: input.phone ?? null, products: isInst ? ["cambio"] : (old?.products ?? []), connectorMode: input.connectorMode, active: input.active, config };
     const [row] = old ? await db.update(partners).set(vals).where(eq(partners.id, old.id)).returning() : await db.insert(partners).values(vals).returning();
     const pub = (p: any) => p && ({ name: p.name, kind: p.kind, roles: p.roles, document: p.document, email: p.email, phone: p.phone, connectorMode: p.connectorMode, active: p.active, cambio: p.config?.cambio ?? null, http: p.config?.http ? { url: p.config.http.url } : null });
     await audit(ctx.user.email, old ? "partner.update" : "partner.create", "partner", row.id, { before: pub(old), after: pub(row) });

@@ -46,6 +46,8 @@ export const demands = pgTable("demands", {
   protocol: text("protocol").notNull(),
   userId: integer("user_id").references(() => users.id),
   indicatorId: integer("indicator_id"),
+  /** cliente do cadastro único, quando já se sabe quem é (usuário logado ou depois do fechamento) */
+  clientId: integer("client_id").references((): any => hubClients.id),
   profile: text("profile").notNull(), // PF | PJ
   services: jsonb("services").$type<string[]>().notNull(),
   payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
@@ -125,6 +127,8 @@ export const closings = pgTable("closings", {
   expenses: numeric("expenses", { precision: 16, scale: 2 }).notNull().default("0"),
   /** instituição (fonte única: partners) */
   partnerId: integer("partner_id").references(() => partners.id),
+  /** cliente do cadastro único */
+  clientId: integer("client_id").references((): any => hubClients.id),
   /** fechamento gerado pela liquidação de uma consulta do hub: no máximo um por consulta */
   inquiryId: integer("inquiry_id").references(() => inquiries.id),
   versionId: integer("version_id").references(() => proposalVersions.id),
@@ -236,15 +240,26 @@ export const hubClients = pgTable("hub_clients", {
   type: text("type").notNull().default("PF"), // PF | PJ
   name: text("name").notNull(),
   document: text("document"),
-  email: text("email").notNull(),
+  /** opcional: cadastro vindo da Base CRM pode não ter e-mail */
+  email: text("email"),
   phone: text("phone"),
+  /** CPF ou CNPJ normalizado (só letras e números), preenchido apenas quando válido. Único: é a identidade do cliente. */
+  documentKey: text("document_key"),
+  /** provisorio (sem documento válido) | ativo */
+  status: text("status").notNull().default("provisorio"),
+  /** hub | conta | base_crm | site: de onde veio o cadastro */
+  origin: text("origin").notNull().default("hub"),
+  /** cadastro mesclado em outro: fica guardado, aponta para o que ficou e sai das listas */
+  mergedInto: integer("merged_into"),
+  /** lote da consolidação que criou o cadastro (permite desfazer o lote) */
+  batch: text("batch"),
   /** preferências usadas para ordenar propostas em todos os produtos */
   preferences: jsonb("preferences").$type<Record<string, unknown>>().notNull().default({}),
   /** quem trouxe o cliente: base das comissões das operações do hub */
   indicatorId: integer("indicator_id").references(() => indicators.id),
   referralPartnerId: integer("referral_partner_id").references(() => partners.id),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-}, (t) => ({ emailIdx: index("hub_clients_email_idx").on(t.email), advisorIdx: index("hub_clients_advisor_idx").on(t.advisorId) }));
+}, (t) => ({ emailIdx: index("hub_clients_email_idx").on(t.email), advisorIdx: index("hub_clients_advisor_idx").on(t.advisorId), docIdx: uniqueIndex("hub_clients_document_key_uq").on(t.documentKey) }));
 
 export const partners = pgTable("partners", {
   id: serial("id").primaryKey(),
@@ -262,8 +277,14 @@ export const partners = pgTable("partners", {
   document: text("document"),
   email: text("email"),
   phone: text("phone"),
+  /** CNPJ ou CPF normalizado, só quando válido. Único. */
+  documentKey: text("document_key"),
+  /** hub | base_crm */
+  origin: text("origin").notNull().default("hub"),
+  mergedInto: integer("merged_into"),
+  batch: text("batch"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+}, (t) => ({ docIdx: uniqueIndex("partners_document_key_uq").on(t.documentKey) }));
 
 export const inquiries = pgTable("inquiries", {
   id: serial("id").primaryKey(),
@@ -525,9 +546,11 @@ export const crmRecords = pgTable("crm_records", {
   updatedBy: text("updated_by"),
   /** vínculo com o cadastro único de instituições e parceiros (instituições e parceiros B2B da Base CRM) */
   partnerId: integer("partner_id").references(() => partners.id),
+  /** vínculo com o cadastro único de clientes: nome, documento, e-mail e telefone vêm de lá */
+  clientId: integer("client_id").references(() => hubClients.id),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-}, (t) => ({ refIdx: uniqueIndex("crm_records_kind_ref_idx").on(t.kind, t.ref), nameIdx: index("crm_records_kind_name_idx").on(t.kind, t.name) }));
+}, (t) => ({ clientIdx: index("crm_records_client_idx").on(t.clientId), refIdx: uniqueIndex("crm_records_kind_ref_idx").on(t.kind, t.ref), nameIdx: index("crm_records_kind_name_idx").on(t.kind, t.name) }));
 
 /** Conjuntos que não são lista de linhas: cabeçalhos, séries financeiras, metas, scorecard, planilha de fechamentos. */
 export const crmDatasets = pgTable("crm_datasets", {
@@ -584,3 +607,39 @@ export const sentMessages = pgTable("sent_messages", {
   sentBy: text("sent_by"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ createdIdx: index("sent_messages_created_idx").on(t.createdAt) }));
+
+/** Fila da Base CRM: o que falhou ao atualizar a Base é tentado de novo, com intervalos crescentes, até dar certo. */
+export const crmSyncQueue = pgTable("crm_sync_queue", {
+  id: serial("id").primaryKey(),
+  /** demand | closing | inquiry | client */
+  task: text("task").notNull(),
+  entityId: integer("entity_id").notNull(),
+  /** pendente | feito | falhou (desistiu depois do limite de tentativas) */
+  status: text("status").notNull().default("pendente"),
+  attempts: integer("attempts").notNull().default(0),
+  lastError: text("last_error"),
+  nextAt: timestamp("next_at").notNull().defaultNow(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => ({ uq: uniqueIndex("crm_sync_queue_task_entity_uq").on(t.task, t.entityId), dueIdx: index("crm_sync_queue_due_idx").on(t.status, t.nextAt) }));
+
+/**
+ * Possíveis duplicidades para o Master decidir. Nada é unido sozinho por nome ou e-mail:
+ * a sugestão fica aqui até alguém aceitar (mescla) ou recusar.
+ */
+export const linkSuggestions = pgTable("link_suggestions", {
+  id: serial("id").primaryKey(),
+  /** client | partner */
+  kind: text("kind").notNull(),
+  /** cadastro que pode ser o mesmo (sai na mescla) */
+  sourceId: integer("source_id").notNull(),
+  /** cadastro que fica */
+  targetId: integer("target_id").notNull(),
+  /** email | nome | documento */
+  reason: text("reason").notNull(),
+  /** pendente | aceita | recusada */
+  status: text("status").notNull().default("pendente"),
+  decidedBy: text("decided_by"),
+  decidedAt: timestamp("decided_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ uq: uniqueIndex("link_suggestions_uq").on(t.kind, t.sourceId, t.targetId) }));

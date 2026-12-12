@@ -8,18 +8,20 @@ import { planMerge, identity, rowsToData, autoMap, specOf, type SheetKind, type 
 export type Mode = "merge" | "replace";
 type Tx = Pick<typeof db, "select" | "insert" | "update" | "delete">;
 
-type Row = { id: number; ref: string; data: Record<string, any>; source: string; manualKeys: string[] };
+type Row = { id: number; ref: string; data: Record<string, any>; source: string; manualKeys: string[]; clientId?: number | null; partnerId?: number | null };
 async function existingOf(tx: Tx, kind: string) {
-  return (await tx.select({ id: crmRecords.id, ref: crmRecords.ref, data: crmRecords.data, source: crmRecords.source, manualKeys: crmRecords.manualKeys }).from(crmRecords).where(eq(crmRecords.kind, kind)).orderBy(crmRecords.id)) as Row[];
+  return (await tx.select({ id: crmRecords.id, ref: crmRecords.ref, data: crmRecords.data, source: crmRecords.source, manualKeys: crmRecords.manualKeys, clientId: crmRecords.clientId, partnerId: crmRecords.partnerId }).from(crmRecords).where(eq(crmRecords.kind, kind)).orderBy(crmRecords.id)) as Row[];
 }
 /**
  * Substituir tudo: apaga só o que veio puro da planilha. O que veio do site, foi criado pela equipe
  * ou teve campo digitado no sistema fica, e a planilha nova é mesclada sobre ele.
  */
+/** Registro ligado ao cadastro único (cliente ou parceiro) nunca sai na substituição: o vínculo e o histórico ficam. */
+const keep = (r: Row) => isProtected(r) || r.clientId != null || r.partnerId != null;
 async function replaceKind(tx: Tx, kind: string, existing: Row[]) {
-  const drop = existing.filter((r) => !isProtected(r)).map((r) => r.id);
+  const drop = existing.filter((r) => !keep(r)).map((r) => r.id);
   for (let i = 0; i < drop.length; i += 1000) await tx.delete(crmRecords).where(and(eq(crmRecords.kind, kind), inArray(crmRecords.id, drop.slice(i, i + 1000))));
-  return { kept: existing.filter(isProtected), removed: drop.length };
+  return { kept: existing.filter(keep), removed: drop.length };
 }
 async function applyPlan(tx: Tx, plan: MergePlan) {
   for (let i = 0; i < plan.insert.length; i += 500) await tx.insert(crmRecords).values(plan.insert.slice(i, i + 500));
@@ -84,7 +86,7 @@ export async function importSheet(rows: unknown[][], kind: SheetKind, mapping: R
   const run = async (tx: Tx) => {
     const existing = await existingOf(tx, kind);
     if (mode === "replace") {
-      const kept = existing.filter(isProtected);
+      const kept = existing.filter(keep);
       return { plan: planMerge(kind, kept, data), removed: existing.length - kept.length };
     }
     return { plan: planMerge(kind, existing, data), removed: 0 };

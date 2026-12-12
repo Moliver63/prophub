@@ -121,7 +121,8 @@ async function bootstrap() {
       const mode = req.body?.mode === "replace" ? "replace" : "merge";
       const out = await importCrm(req.file.buffer.toString("utf8"), u.email, mode);
       await audit(u.email, "crm.import", "crm", undefined, { mode, ...out.counts });
-      res.json({ ok: true, ...out });
+      const linked = await linkAfterImport(u.email);
+      res.json({ ok: true, ...out, cadastroUnico: linked });
     } catch (e: any) { res.status(400).json({ error: String(e?.message ?? "Falha na importação.").slice(0, 300) }); }
   });
   /** Planilha .xlsx por aba. step=headers (lê e sugere o mapeamento), preview (simula) ou commit (grava). */
@@ -142,9 +143,24 @@ async function bootstrap() {
       const mode = req.body?.mode === "replace" ? "replace" : "merge";
       const out = await importSheet(rows, kind as any, mapping, mode, step !== "commit", u.email, req.file.originalname.slice(0, 120));
       if (step === "commit") await audit(u.email, "crm.sheet", "crm", kind, { mode, novos: out.novos, atualizados: out.atualizados, removidos: out.removidos });
-      res.json({ ok: true, ...out });
+      const linked = step === "commit" && ["client", "partner"].includes(kind) ? await linkAfterImport(u.email) : null;
+      res.json({ ok: true, ...out, cadastroUnico: linked });
     } catch (e: any) { res.status(400).json({ error: String(e?.message ?? "Falha na importação.").slice(0, 300) }); }
   });
+  /**
+   * Depois de importar: liga os registros novos ao cadastro único, mas só se o Master já fez a primeira consolidação
+   * (a primeira passa pela prévia em Base e revisão).
+   */
+  async function linkAfterImport(actor: string) {
+    const { db } = await import("./db"); const { auditLog } = await import("./schema"); const { eq } = await import("drizzle-orm");
+    const [first] = await db.select({ id: auditLog.id }).from(auditLog).where(eq(auditLog.action, "clientes.consolidar")).limit(1);
+    if (!first) return { pendente: "Faça a primeira consolidação em Base e revisão." };
+    const { consolidateClients } = await import("./_core/clientes"); const { consolidatePartners } = await import("./_core/parceiros");
+    const { audit } = await import("./_core/trpc");
+    const c = await consolidateClients({ dryRun: false }); const p = await consolidatePartners({ dryRun: false });
+    await audit(actor, "clientes.consolidar", "hub_client", c.batch, { ...c, apos: "importacao" } as any);
+    return { clientes: c, parceiros: p };
+  }
   // Arquivos só para equipe autenticada.
   app.get("/uploads/:f", async (req, res) => {
     const { userFromRequest } = await import("./_core/auth");
@@ -169,6 +185,9 @@ async function bootstrap() {
   }
   // rotinas de fundo: fila de webhooks e alertas
   setInterval(() => { void import("./_core/integrations/notify").then((m) => m.processOutbox()); }, 30_000).unref();
+  // Base CRM: fila de retentativa a cada minuto e reconciliação completa a cada 6 horas (além da subida)
+  setInterval(() => { void import("./_core/crm/sync").then((m) => m.processQueue()).catch((e) => console.error("[crm-sync] fila:", e?.message ?? e)); }, 60_000).unref();
+  setInterval(() => { void import("./_core/crm/sync").then((m) => m.syncAll()).catch((e) => console.error("[crm-sync] reconciliação:", e?.message ?? e)); }, 6 * 3600_000).unref();
   setInterval(() => { void import("./_core/hub/alerts").then((m) => m.evaluateAlerts()); }, 5 * 60_000).unref();
   // propostas vencidas: registra no histórico e atualiza o card do Pipeline sem esperar alguém abrir a consulta
   const expireTick = () => import("./_core/hub/proposals").then(async (m) => { const ids = await m.logExpiredProposals(); if (ids.length) { const s = await import("./_core/crm/sync"); for (const id of ids) await s.syncInquiry(id); } }).catch((e) => console.error("[propostas] expiração:", e?.message ?? e));

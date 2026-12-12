@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { hubClients, partners, inquiries, offers, operations, caseEvents, consents, dataFlows, notifications, users, alertRules, shares } from "../../schema";
 import { getQuote } from "../integrations/ptax";
@@ -22,11 +22,11 @@ export const isStaff = (u: User) => u.role === "master" || u.role === "analista"
 /** Quem pode ver/operar um cliente: equipe, o assessor responsável ou o próprio cliente. */
 export async function clientAccess(u: User, clientId: number) {
   const [c] = await db.select().from(hubClients).where(eq(hubClients.id, clientId)).limit(1);
-  if (!c) return null;
+  if (!c || c.mergedInto != null) return null; // cadastro mesclado: tudo dele já está no cadastro que ficou
   if (isStaff(u)) return { client: c, as: "equipe" as const };
   if (u.role === "assessor" && c.advisorId === u.id) return { client: c, as: "assessor" as const };
   // vínculo pelo e-mail só com e-mail confirmado: quem se cadastra com e-mail alheio não assume o cliente
-  if (c.userId === u.id || (c.userId == null && !!u.emailVerifiedAt && c.email.toLowerCase() === u.email.toLowerCase())) {
+  if (c.userId === u.id || (c.userId == null && !!u.emailVerifiedAt && (c.email ?? "").toLowerCase() === u.email.toLowerCase())) {
     if (c.userId == null) await db.update(hubClients).set({ userId: u.id }).where(eq(hubClients.id, c.id));
     return { client: { ...c, userId: u.id }, as: "cliente" as const };
   }
@@ -34,16 +34,20 @@ export async function clientAccess(u: User, clientId: number) {
 }
 
 export async function myClients(u: User) {
-  if (isStaff(u)) return db.select().from(hubClients).orderBy(desc(hubClients.createdAt)).limit(300);
-  if (u.role === "assessor") return db.select().from(hubClients).where(eq(hubClients.advisorId, u.id)).orderBy(desc(hubClients.createdAt));
+  if (isStaff(u)) return db.select().from(hubClients).where(isNull(hubClients.mergedInto)).orderBy(desc(hubClients.createdAt)).limit(300);
+  if (u.role === "assessor") return db.select().from(hubClients).where(and(eq(hubClients.advisorId, u.id), isNull(hubClients.mergedInto))).orderBy(desc(hubClients.createdAt));
   let rows = u.emailVerifiedAt
-    ? await db.select().from(hubClients).where(sql`${hubClients.userId} = ${u.id} or (${hubClients.userId} is null and lower(${hubClients.email}) = ${u.email.toLowerCase()})`)
-    : await db.select().from(hubClients).where(eq(hubClients.userId, u.id));
+    ? await db.select().from(hubClients).where(sql`${hubClients.mergedInto} is null and (${hubClients.userId} = ${u.id} or (${hubClients.userId} is null and lower(${hubClients.email}) = ${u.email.toLowerCase()}))`)
+    : await db.select().from(hubClients).where(and(eq(hubClients.userId, u.id), isNull(hubClients.mergedInto)));
   if (rows.length === 0) {
     // e-mail ainda não confirmado e já existe cadastro da equipe com ele: não cria um segundo cadastro; espera a confirmação para vincular
-    const pendingSame = !u.emailVerifiedAt && (await db.select({ id: hubClients.id }).from(hubClients).where(sql`${hubClients.userId} is null and lower(${hubClients.email}) = ${u.email.toLowerCase()}`).limit(1)).length > 0;
+    const pendingSame = !u.emailVerifiedAt && (await db.select({ id: hubClients.id }).from(hubClients).where(sql`${hubClients.userId} is null and ${hubClients.mergedInto} is null and lower(${hubClients.email}) = ${u.email.toLowerCase()}`).limit(1)).length > 0;
     if (pendingSame) return [];
-    const [c] = await db.insert(hubClients).values({ userId: u.id, type: "PF", name: u.name, email: u.email, phone: u.phone }).returning(); rows = [c];
+    // primeiro acesso de quem tem conta: cadastro provisório no cadastro único (sem CPF/CNPJ ainda) e registro na Base
+    const { ensureClient, ensureCrmClientRecord } = await import("../clientes");
+    const { client } = await ensureClient({ name: u.name, email: u.email, phone: u.phone, type: "PF", userId: u.id }, "conta");
+    await ensureCrmClientRecord(client, "site", { status: "Ativo" });
+    rows = [client];
   }
   else for (const r of rows) if (!r.userId) await db.update(hubClients).set({ userId: u.id }).where(eq(hubClients.id, r.id));
   return rows;
