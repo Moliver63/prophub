@@ -140,3 +140,8 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Pipeline: tarefa a cada minuto registra proposta expirada no histórico e ressincroniza o card. Câmbios Fechados vem do fechamento quando ele existe (sem duplicar).
 - Testes de banco em `server/tests/` (PGlite + migrações): `npm run test:db`. Atenção: dentro de `db.transaction`, nunca chamar o `db` global (trava a conexão única do PGlite).
 - Nada publicado no Render. 5356a63 também segue sem deploy.
+
+## Sessão 19 (16/12/2026): fonte serifada e logo horizontal (pedido do Leonardo Hauschild)
+- Serifada: Instrument Serif saiu, entrou Cormorant Garamond (400, 500 e 500 itálico, `@fontsource/cormorant-garamond`), a mesma do material de identidade (ITBI-Holdings-Proposito-Marfer.pdf). Títulos serifados com peso 500 e letter-spacing 0 (display, hero, section-head, page-title, cta-band, cartões). Hanken Grotesk segue no resto.
+- Logo: `logo-white.png` e `logo-dark.png` agora são o logo horizontal (símbolo à esquerda, PROPÓSITO/PARTNERS à direita), 1334x240, fundo transparente. Extraídos da arte do PDF em alta (5028 px). Na arte do PDF a haste do primeiro P vinha na cor do fundo do símbolo; corrigido para a cor do texto. Símbolo só em traço, como o `mark-*.png`. Se o Leonardo mandar os arquivos originais, basta trocar os dois PNGs (mesmo nome, proporção perto de 5,56:1).
+- Alturas: topo 40 px (34 px abaixo de 1080 px), rodapé 48, login 44, admin 40, Início do admin 84. `Logo` com width/height 1334x240.
