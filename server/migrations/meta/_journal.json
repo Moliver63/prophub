@@ -141,6 +141,13 @@
       "when": 1797512093071,
       "tag": "0019_integracao_api_cambio",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797517037134,
+      "tag": "0020_email_parceiros",
+      "breakpoints": true
     }
   ]
 }

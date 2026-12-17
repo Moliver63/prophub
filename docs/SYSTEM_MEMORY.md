@@ -158,3 +158,11 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Contrato v1 em CONTRATO_API_COTACAO.md; operação em INTEGRACAO_INSTITUICOES.md. Muda o contrato anterior (assinatura agora inclui o nonce e a resposta é assinada).
 - Código: `hub/partnerHttp.ts`, `hub/connectorsAdmin.ts`, `hub/secrets.ts`, `pages/admin/Connectors.tsx`. Migração 0019 (aditiva).
 - Publicado em 17/12/2026 com autorização do Michel: merge na main (f7cada1), deploy dep-dchumjl9fdbs73e038h0 live, inicialização sem erro no log. Sem backup do banco nesta publicação.
+
+## Sessão 22 — e-mail para parceiros (ramo `email-parceiros`, não publicado)
+- Modelo de referência: Caro Vargas (envio individual, enviados, responder) e Shadia (finalidade, prévia, teste, um por destinatário, sem repetir).
+- Onde: Instituições e parceiros e Base CRM > Parceiros (B2B e Instituições). Só Master. Até 30 por vez, um e-mail separado para cada.
+- Modelos em `shared/partnerEmail.ts`; envio em `server/_core/partnerMail.ts`; tabela `partner_emails` (migração 0020, aditiva).
+- O endereço vem sempre do cadastro, nunca da tela. O PDF do contrato está em `server/assets/contrato-cotacao-v1.pdf`: ao mudar `docs/CONTRATO_API_COTACAO.md`, gerar o PDF de novo.
+- Respostas voltam para `MAIL_INBOX_FROM` (caixa do painel); sem a variável, para o e-mail de quem enviou.
+- Não testado com o Resend real nem em produção.

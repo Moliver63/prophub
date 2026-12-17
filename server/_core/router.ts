@@ -19,6 +19,7 @@ import { STAGES, SERVICES, DOC_STATUS, buildChecklist, type Profile, type Servic
 import { calcBoleta } from "../../shared/boleta";
 import { ensureClosingGroup, groupOnReversal, groupsRouter } from "./hub/groups";
 import { connectorsRouter } from "./hub/connectorsAdmin";
+import { partnerMailRouter } from "./partnerMail";
 import { institutionFeeByName, syncIndicatorRule } from "./hub/commissionRules";
 import { partners as hubPartners } from "../schema";
 import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
@@ -780,6 +781,6 @@ const toolsRouter = router({
 });
 
 import { hubRouter } from "./hub/router";
-export const appRouter = router({ connectors: connectorsRouter, groups: groupsRouter, hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter, crm: crmRouter });
+export const appRouter = router({ partnerMail: partnerMailRouter, connectors: connectorsRouter, groups: groupsRouter, hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter, crm: crmRouter });
 export type AppRouter = typeof appRouter;
 void ilike;

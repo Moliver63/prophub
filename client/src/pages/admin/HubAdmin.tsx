@@ -5,6 +5,7 @@ import { Field, useToast } from "../../components/ui";
 import { StatusPill, ago, dt } from "../hub/parts";
 import { num } from "@shared/format";
 import { ConnectionPanel, ApiHealth, MODE_LABEL } from "./Connectors";
+import { usePartnerMail } from "./PartnerMail";
 
 export function CambioDesk() {
   const q = trpc.hub.adminInquiries.useQuery(undefined, { refetchInterval: 15000 });
@@ -35,6 +36,7 @@ const blank = { id: undefined as number | undefined, name: "", kind: "corretora_
 
 /** Cadastro único: instituições financeiras (origem das cotações) e parceiros comerciais (comissões). */
 export function PartnersAdmin({ isMaster }: { isMaster: boolean }) {
+  const mail = usePartnerMail("cadastro");
   const q = trpc.hub.partnersList.useQuery(); const utils = trpc.useUtils(); const toast = useToast();
   const [f, setF] = useState<typeof blank | null>(null); const [err, setErr] = useState("");
   const [role, setRole] = useState<"todos" | "instituicao" | "parceiro">("todos");
@@ -65,16 +67,18 @@ export function PartnersAdmin({ isMaster }: { isMaster: boolean }) {
       {conn != null && (() => { const p = q.data?.find((x) => x.id === conn); return p ? <ConnectionPanel key={p.id} partner={p as any} onClose={() => setConn(null)} /> : null; })()}
       <p className="muted small">Cadastro único. <b>Instituição financeira</b> é a origem das cotações: aparece na proposta da equipe, no Boletador e, se ativa, nas consultas automáticas. <b>Parceiro comercial</b> indica clientes e recebe comissão pelas regras em Alíquotas e comissões. Um cadastro pode ter os dois papéis. Os itens trazidos da Base CRM chegam inativos e marcados com a origem.</p>
       <div className="seg" role="radiogroup" style={{ marginBottom: 12 }}>{(["todos", "instituicao", "parceiro"] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={role === k} className={role === k ? "on" : ""} onClick={() => setRole(k)}>{k === "todos" ? "Todos" : ROLE_LABEL[k]}</button>)}</div>
-      <div className="tablewrap"><table><thead><tr><th>Nome</th><th>Papéis</th><th>Tipo</th><th>Modo</th><th>Tarifa</th><th>Status</th><th></th></tr></thead><tbody>
+      {mail.bar}
+      <div className="tablewrap"><table><thead><tr>{mail.enabled && <th aria-label="Selecionar"></th>}<th>Nome</th><th>Papéis</th><th>Tipo</th><th>Modo</th><th>Tarifa</th><th>Status</th><th></th></tr></thead><tbody>
         {rows.map((p) => { const c = (p.config.cambio ?? {}) as any; const inst = (p.roles ?? []).includes("instituicao"); return <tr key={p.id}>
+          {mail.enabled && <td>{mail.check(p.id, p.name)}</td>}
           <td><b>{p.name}</b>{p.demo && <span className="pill warn" style={{ marginLeft: 8 }}>demonstração</span>}{p.config.origin === "crm" && <span className="muted small"><br />Veio da Base CRM</span>}</td>
           <td className="small">{(p.roles ?? []).map((r) => ROLE_LABEL[r] ?? r).join(" · ")}</td>
           <td>{KIND_LABEL[p.kind] ?? p.kind}</td>
           <td>{inst ? MODE_LABEL[p.connectorMode] ?? p.connectorMode : "—"}</td>
           <td className="num">{inst ? `R$ ${num(c.feeBrl ?? 0, 2)}${c.feeForeign ? ` + ${num(c.feeForeign, 2)}` : ""}` : "—"}</td>
           <td><span className={`pill ${p.active ? "ok" : ""}`}>{p.active ? "Ativo" : "Inativo"}</span></td>
-          <td><button className="linkbtn" onClick={() => edit(p)}>Editar</button>{isMaster && inst && <><br /><button className="linkbtn" onClick={() => { setF(null); setNewInst(null); setConn(p.id); }}>Conexão</button></>}</td></tr>; })}
-        {rows.length === 0 && <tr><td colSpan={7} className="muted">Nenhum cadastro neste filtro.</td></tr>}
+          <td><button className="linkbtn" onClick={() => edit(p)}>Editar</button>{isMaster && inst && <><br /><button className="linkbtn" onClick={() => { setF(null); setNewInst(null); setConn(p.id); }}>Conexão</button></>}{mail.enabled && <><br />{mail.link(p.id)}</>}</td></tr>; })}
+        {rows.length === 0 && <tr><td colSpan={mail.enabled ? 8 : 7} className="muted">Nenhum cadastro neste filtro.</td></tr>}
       </tbody></table></div>
       {f && (
         <form className="card" style={{ marginTop: 20 }} onSubmit={(e) => { e.preventDefault(); setErr(""); if (isInst && f.connectorMode === "parametrizado" && f.spreadPct.trim() === "") return setErr("Informe o spread para simular com as condições cadastradas."); save.mutate({ id: f.id, name: f.name, kind: f.kind as any, roles: f.roles as any, document: f.document || null, email: f.email || null, phone: f.phone || null, connectorMode: f.connectorMode as any, active: f.active, cambio: { spreadPct: f.spreadPct.trim() === "" ? 0 : n(f.spreadPct), feeBrl: n(f.feeBrl), feeForeign: n(f.feeForeign), settlementDays: Number(f.settlementDays), validityMinutes: Number(f.validityMinutes), cutoff: f.cutoff || undefined } }); }}>
@@ -107,6 +111,7 @@ export function PartnersAdmin({ isMaster }: { isMaster: boolean }) {
         </form>
       )}
       </>}
+      {mail.node}
       {toast.node}
     </div>
   );

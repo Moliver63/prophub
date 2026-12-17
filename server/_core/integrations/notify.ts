@@ -9,14 +9,14 @@ async function logMail(toEmail: string, subject: string, status: "enviado" | "fa
   try { await db.insert(mailLog).values({ toEmail: toEmail.slice(0, 200), subject: subject.slice(0, 300), status, providerId: providerId ?? null, error: error ? error.slice(0, 300) : null }); } catch { /* o histórico nunca derruba o envio */ }
 }
 
-export async function sendMail(to: string, subject: string, html: string, opts: { from?: string; replyTo?: string } = {}) {
+export async function sendMail(to: string, subject: string, html: string, opts: { from?: string; replyTo?: string; attachments?: { filename: string; content: string }[] } = {}) {
   if (!env.resendKey) { console.log(`[mail:dev] para=${to} assunto=${subject}`); await logMail(to, subject, "simulado"); return { ok: true, dev: true }; }
   try {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${env.resendKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: opts.from || env.mailFrom, to, subject, html, ...(opts.replyTo ? { reply_to: opts.replyTo } : {}) }),
-      signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ from: opts.from || env.mailFrom, to, subject, html, ...(opts.replyTo ? { reply_to: opts.replyTo } : {}), ...(opts.attachments ? { attachments: opts.attachments } : {}) }),
+      signal: AbortSignal.timeout(opts.attachments ? 20000 : 10000),
     });
     const j: any = await r.json().catch(() => ({}));
     await logMail(to, subject, r.ok ? "enviado" : "falhou", j?.id, r.ok ? null : j?.message ?? `HTTP ${r.status}`);

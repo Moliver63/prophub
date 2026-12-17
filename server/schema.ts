@@ -625,3 +625,19 @@ export const closingGroups = pgTable("closing_groups", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (t) => ({ closingUq: uniqueIndex("closing_groups_closing_uq").on(t.closingId), stIdx: index("closing_groups_status_idx").on(t.status) }));
+
+/** E-mails enviados a parceiros e instituições. source: cadastro (partners) | base (crm_records). */
+export const partnerEmails = pgTable("partner_emails", {
+  id: serial("id").primaryKey(),
+  source: text("source").notNull(),
+  refId: integer("ref_id").notNull(),
+  toAddress: text("to_address").notNull(),
+  purpose: text("purpose").notNull(),
+  subject: text("subject").notNull(),
+  body: text("body").notNull(),
+  attachContract: boolean("attach_contract").notNull().default(false),
+  /** enviado | falhou | simulado */
+  status: text("status").notNull(),
+  sentBy: text("sent_by").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ refIdx: index("partner_emails_ref_idx").on(t.source, t.refId), toIdx: index("partner_emails_to_idx").on(t.toAddress, t.createdAt) }));
