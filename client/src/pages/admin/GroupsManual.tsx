@@ -6,6 +6,25 @@ export default function GroupsManual() {
     <div className="banner warn"><b>Leia antes de começar.</b> Use um número de telefone novo, só para o sistema. Ao entrar na API oficial, o número deixa de servir para grupos no aplicativo do WhatsApp. Não use o seu número do dia a dia. Faça tudo com a conta da empresa Propósito Partners na Meta.</div>
     <div className="banner"><b>Enquanto a conta não é aprovada, nada para.</b> Os grupos continuam na aba Grupos: você cria no celular e o sistema cuida do resto.</div>
 
+    <div className="card"><h3>Criar o grupo no celular (funciona hoje, sem aprovação)</h3><ol>
+      <li>Na aba <b>Grupos</b>, abra o fechamento. Se faltar WhatsApp de alguém, toque em <b>Editar</b>.</li>
+      <li>Toque em <b>Salvar contatos</b> e abra o arquivo baixado para pôr cliente e assessor na agenda.</li>
+      <li>Toque em <b>Copiar nome</b>.</li>
+      <li>No WhatsApp: <b>Nova conversa</b> → <b>Novo grupo</b>, escolha o cliente e o assessor, cole o nome e confirme.</li>
+      <li>Abra o grupo, toque no nome dele → <b>Convidar via link</b> → <b>Copiar link</b>.</li>
+      <li>Volte ao painel e toque em <b>Colar link e enviar</b>. O convite sai por e-mail.</li>
+      <li>Para mandar também pelo WhatsApp, toque em <b>Enviar no WhatsApp</b> ao lado de cada pessoa e confirme o envio.</li></ol>
+      <p className="small muted">Deu erro? "Não achei um link de grupo copiado": cole no campo que aparece. O link começa com https://chat.whatsapp.com/. Se a pessoa não aparecer na lista, confira o número com DDD.</p></div>
+
+    <div className="card"><h3>API oficial: critérios para a Meta aprovar</h3><ul>
+      <li><b>Empresa verificada</b> na Meta (passo 1).</li>
+      <li><b>30 dias</b> de número registrado na plataforma do WhatsApp Business.</li>
+      <li><b>Verificação em duas etapas</b> ligada no número.</li>
+      <li><b>Nome de exibição aprovado.</b></li>
+      <li>Seguir a <b>política de mensagens</b> do WhatsApp Business.</li>
+      <li><b>Número novo:</b> número que está no app WhatsApp Business não funciona na API de grupos.</li></ul>
+      <p className="small muted">Cumprir os critérios permite pedir a Conta Comercial Oficial, mas não garante a aprovação.</p></div>
+
     <div className="card"><h3>Passo 1. Verificar a empresa na Meta</h3><ol>
       <li>Abra <Ext href="https://business.facebook.com/settings">business.facebook.com/settings</Ext> e escolha a Propósito Partners no canto superior.</li>
       <li>No menu, clique em <b>Central de Segurança</b> (Security Center).</li>
