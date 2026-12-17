@@ -166,3 +166,8 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - O endereço vem sempre do cadastro, nunca da tela. O PDF do contrato está em `server/assets/contrato-cotacao-v1.pdf`: ao mudar `docs/CONTRATO_API_COTACAO.md`, gerar o PDF de novo.
 - Respostas voltam para `MAIL_INBOX_FROM` (caixa do painel); sem a variável, para o e-mail de quem enviou.
 - Não testado com o Resend real nem em produção.
+
+## Sessão 23 — e-mail que falta, Cc e Cco (ramo `email-cc-cco`, não publicado)
+- Na janela de envio, cadastro sem e-mail ganha campo para preencher e salvar (só preenche o que está vazio; para trocar, editar o cadastro).
+- Cc e Cco: até 5 em cada; no envio para vários, a cópia recebe uma mensagem por destinatário. O teste vai só para quem está logado.
+- Migração 0021 (aditiva): colunas `cc` e `bcc` em `partner_emails`.

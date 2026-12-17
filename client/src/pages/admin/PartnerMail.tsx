@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { trpc, errMsg } from "../../lib/trpc";
-import { PARTNER_MAIL_TEMPLATES, fillMail, type PartnerMailPurpose } from "@shared/partnerEmail";
+import { PARTNER_MAIL_TEMPLATES, MAX_COPIES, fillMail, isEmail, parseCopies, type PartnerMailPurpose } from "@shared/partnerEmail";
 
 type Source = "cadastro" | "base";
 const MAX = 30;
@@ -39,6 +39,7 @@ function PartnerMailModal({ source, ids, onClose }: { source: Source; ids: numbe
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [repeat, setRepeat] = useState(false);
   const me = trpc.auth.me.useQuery();
+  const [cc, setCc] = useState(""); const [bcc, setBcc] = useState("");
   const fail = (e: unknown) => setMsg({ ok: false, text: errMsg(e) });
   const preview = trpc.partnerMail.preview.useMutation({ onError: fail });
   const test = trpc.partnerMail.test.useMutation({ onSuccess: (r) => setMsg({ ok: true, text: r.simulated ? "Teste simulado: o Resend não está configurado neste servidor." : `Teste enviado para ${r.to}.` }), onError: fail });
@@ -52,8 +53,11 @@ function PartnerMailModal({ source, ids, onClose }: { source: Source; ids: numbe
   const one = withMail[0] ?? rows[0];
   const submit = () => {
     const who = withMail.length === 1 ? `${withMail[0].name} (${withMail[0].email})` : `${withMail.length} destinatários`;
-    if (!confirm(`Enviar "${fillMail(f.subject, { nome: withMail[0].contact || withMail[0].name, remetente: me.data?.name ?? "" })}" para ${who}?`)) return;
-    setMsg(null); send.mutate({ source, ids: withMail.map((r) => r.id), repeat, ...f });
+    const c = parseCopies(cc), b = parseCopies(bcc);
+    if (c.invalid.length || b.invalid.length) return setMsg({ ok: false, text: `E-mail inválido na cópia: ${[...c.invalid, ...b.invalid].join(", ")}` });
+    const extra = [c.list.length ? `Cc: ${c.list.join(", ")}` : "", b.list.length ? `Cco: ${b.list.join(", ")}` : ""].filter(Boolean).join("\n");
+    if (!confirm(`Enviar "${fillMail(f.subject, { nome: withMail[0].contact || withMail[0].name, remetente: me.data?.name ?? "" })}" para ${who}?${extra ? "\n" + extra : ""}`)) return;
+    setMsg(null); send.mutate({ source, ids: withMail.map((r) => r.id), repeat, cc, bcc, ...f });
   };
 
   return (
@@ -62,7 +66,13 @@ function PartnerMailModal({ source, ids, onClose }: { source: Source; ids: numbe
         <div className="row between" style={{ alignItems: "center" }}><h2 style={{ fontSize: 20, margin: 0 }}>Enviar e-mail</h2><button type="button" className="btn sm" onClick={onClose}>Fechar</button></div>
         {rec.isLoading && <p className="muted small">Carregando…</p>}
         {!!withMail.length && <p className="small" style={{ margin: 0 }}><b>Para:</b> {withMail.map((r) => `${r.name} <${r.email}>`).join("; ")}</p>}
-        {!!without.length && <p className="small" role="alert" style={{ margin: 0, color: "#b3261e" }}>Sem e-mail no cadastro, não recebem: {without.map((r) => r.name).join(", ")}. Preencha o e-mail no cadastro para enviar.</p>}
+        {!!without.length && <div className="stack" style={{ gap: 8 }}>
+          <p className="small" role="alert" style={{ margin: 0, color: "#b3261e" }}>Sem e-mail no cadastro. Preencha e salve para incluir no envio.</p>
+          {without.map((r) => <MissingEmail key={r.id} source={source} id={r.id} name={r.name} onSaved={() => { rec.refetch(); utils.hub.partnersList.invalidate(); utils.crm.list.invalidate(); }} />)}
+        </div>}
+        <label className="small">Cc (cópia)<input inputMode="email" value={cc} onChange={(e) => { setCc(e.target.value); setMsg(null); }} placeholder="nome@empresa.com, outro@empresa.com" /></label>
+        <label className="small">Cco (cópia oculta)<input inputMode="email" value={bcc} onChange={(e) => { setBcc(e.target.value); setMsg(null); }} /></label>
+        <p className="muted small" style={{ margin: 0 }}>Até {MAX_COPIES} endereços em cada, separados por vírgula.{withMail.length > 1 ? ` Como são ${withMail.length} envios separados, quem está em cópia recebe ${withMail.length} mensagens.` : ""} O teste vai só para você.</p>
         <label className="small">Finalidade
           <select value={f.purpose} onChange={(e) => pick(e.target.value as PartnerMailPurpose)}>{Object.entries(PARTNER_MAIL_TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}</select>
         </label>
@@ -82,10 +92,28 @@ function PartnerMailModal({ source, ids, onClose }: { source: Source; ids: numbe
         {single != null && <>
           <h3 style={{ fontSize: 15, margin: "8px 0 0" }}>Já enviados para este cadastro</h3>
           {history.data?.length ? <div className="tablewrap"><table><thead><tr><th>Quando</th><th>Finalidade</th><th>Assunto</th><th>Situação</th></tr></thead><tbody>
-            {history.data.map((h) => <tr key={h.id}><td className="nowrap">{when(h.createdAt)}</td><td>{PARTNER_MAIL_TEMPLATES[h.purpose as PartnerMailPurpose]?.label ?? h.purpose}{h.attachContract ? " (com PDF)" : ""}</td><td>{h.subject}</td><td><span className={`pill ${STATUS[h.status]?.[1] ?? ""}`}>{STATUS[h.status]?.[0] ?? h.status}</span></td></tr>)}
+            {history.data.map((h) => <tr key={h.id}><td className="nowrap">{when(h.createdAt)}</td><td>{PARTNER_MAIL_TEMPLATES[h.purpose as PartnerMailPurpose]?.label ?? h.purpose}{h.attachContract ? " (com PDF)" : ""}</td><td>{h.subject}{h.cc && <span className="sub">Cc: {h.cc}</span>}{h.bcc && <span className="sub">Cco: {h.bcc}</span>}</td><td><span className={`pill ${STATUS[h.status]?.[1] ?? ""}`}>{STATUS[h.status]?.[0] ?? h.status}</span></td></tr>)}
           </tbody></table></div> : <p className="muted small" style={{ margin: 0 }}>Nenhum ainda.</p>}
         </>}
       </form>
+    </div>
+  );
+}
+
+/** Campo para cadastrar o e-mail que falta. Fica dentro do formulário de envio, por isso o Enter não pode enviar a mensagem. */
+function MissingEmail({ source, id, name, onSaved }: { source: Source; id: number; name: string; onSaved: () => void }) {
+  const [email, setEmail] = useState("");
+  const save = trpc.partnerMail.saveEmail.useMutation({ onSuccess: onSaved });
+  const go = () => { if (isEmail(email) && !save.isPending) save.mutate({ source, id, email: email.trim() }); };
+  return (
+    <div>
+      <label className="small">E-mail de {name}
+        <span className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+          <input type="email" inputMode="email" style={{ flex: 1, minWidth: 0 }} value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); go(); } }} />
+          <button type="button" className="btn sm" disabled={!isEmail(email) || save.isPending} onClick={go}>{save.isPending ? "Salvando…" : "Salvar"}</button>
+        </span>
+      </label>
+      {save.error && <p role="alert" className="small" style={{ margin: "4px 0 0", color: "#b3261e" }}>{errMsg(save.error)}</p>}
     </div>
   );
 }

@@ -44,3 +44,13 @@ export const fillMail = (text: string, v: { nome: string; remetente: string }) =
   text.replace(/\{nome\}/g, v.nome).replace(/\{remetente\}/g, v.remetente);
 
 export const firstEmail = (raw: unknown): string | null => String(raw ?? "").match(/[^\s<>(),;:"/]+@[^\s<>(),;:"/]+\.[a-z]{2,}/i)?.[0]?.toLowerCase() ?? null;
+
+export const MAX_COPIES = 5;
+const ONE_EMAIL = /^[^\s<>(),;:"/]+@[^\s<>(),;:"/]+\.[a-z]{2,}$/i;
+export const isEmail = (v: string) => ONE_EMAIL.test(v.trim());
+
+/** Lista de Cc ou Cco separada por vírgula, ponto e vírgula ou espaço. Sem repetidos. */
+export function parseCopies(raw: string): { list: string[]; invalid: string[] } {
+  const parts = raw.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  return { list: [...new Set(parts.filter(isEmail))], invalid: parts.filter((x) => !isEmail(x)) };
+}

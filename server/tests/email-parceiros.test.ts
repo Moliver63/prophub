@@ -58,3 +58,30 @@ test("base CRM usa o e-mail e o contato do registro, e ignora outros tipos", asy
   const rec = await master.partnerMail.recipients({ source: "base", ids: [p.id, c.id] });
   assert.deepEqual(rec.map((x: any) => [x.contact, x.email]), [["Joana", "joana@x.test"]]);
 });
+
+test("Cc e Cco vão no envio e ficam no histórico; e-mail que falta é salvo sem substituir outro", async () => {
+  const master = await as("m@t.local");
+  const [p] = await M.db.insert(M.s.partners).values({ name: "Banco C", kind: "banco", products: [] }).returning();
+  await assert.rejects((await as("a@t.local")).partnerMail.saveEmail({ source: "cadastro", id: p.id, email: "c@c.test" }));
+  await assert.rejects(master.partnerMail.saveEmail({ source: "cadastro", id: p.id, email: "sem-arroba" }));
+  await master.partnerMail.saveEmail({ source: "cadastro", id: p.id, email: "Cambio@C.test" });
+  await assert.rejects(master.partnerMail.saveEmail({ source: "cadastro", id: p.id, email: "outro@c.test" }));
+
+  await assert.rejects(master.partnerMail.send({ source: "cadastro", ids: [p.id], ...base, cc: "x@y.test, errado" }));
+  await master.partnerMail.send({ source: "cadastro", ids: [p.id], ...base, cc: "gestor@t.test; cambio@c.test", bcc: "arquivo@t.test, gestor@t.test" });
+  const sent = calls.at(-1);
+  assert.equal(sent.to, "cambio@c.test");
+  assert.deepEqual(sent.cc, ["gestor@t.test"]);
+  assert.deepEqual(sent.bcc, ["arquivo@t.test"]);
+  const [h] = await master.partnerMail.history({ source: "cadastro", id: p.id });
+  assert.deepEqual([h.cc, h.bcc], ["gestor@t.test", "arquivo@t.test"]);
+
+  await master.partnerMail.test({ source: "cadastro", id: p.id, ...base });
+  assert.equal(calls.at(-1).cc, undefined);
+
+  const [r] = await M.db.insert(M.s.crmRecords).values({ kind: "partner", ref: "t3", name: "Sem E-mail", data: { name: "Sem E-mail" } }).returning();
+  await master.partnerMail.saveEmail({ source: "base", id: r.id, email: "novo@s.test" });
+  const saved = (await M.db.select().from(M.s.crmRecords)).find((x: any) => x.id === r.id);
+  assert.equal(saved.data.email, "novo@s.test");
+  assert.ok(saved.manualKeys.includes("email"));
+});
