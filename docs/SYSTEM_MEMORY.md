@@ -145,3 +145,7 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Serifada: Instrument Serif saiu, entrou Cormorant Garamond (400, 500 e 500 itálico, `@fontsource/cormorant-garamond`), a mesma do material de identidade (ITBI-Holdings-Proposito-Marfer.pdf). Títulos serifados com peso 500 e letter-spacing 0 (display, hero, section-head, page-title, cta-band, cartões). Hanken Grotesk segue no resto.
 - Logo: `logo-white.png` e `logo-dark.png` agora são o logo horizontal (símbolo à esquerda, PROPÓSITO/PARTNERS à direita), 1334x240, fundo transparente. Extraídos da arte do PDF em alta (5028 px). Na arte do PDF a haste do primeiro P vinha na cor do fundo do símbolo; corrigido para a cor do texto. Símbolo só em traço, como o `mark-*.png`. Se o Leonardo mandar os arquivos originais, basta trocar os dois PNGs (mesmo nome, proporção perto de 5,56:1).
 - Alturas: topo 40 px (34 px abaixo de 1080 px), rodapé 48, login 44, admin 40, Início do admin 84. `Logo` com width/height 1334x240.
+
+## Sessão 20 (17/12/2026): grupo de WhatsApp no fechamento de câmbio (ramo grupo-whatsapp-fechamento)
+- Auditoria: não havia criação automática (só o registro "Grupo (manual)" no compartilhamento e o aviso interno de nova demanda).
+- Implementado com migração 0018 (aditiva). Detalhes em GRUPOS_WHATSAPP.md. Sem deploy.

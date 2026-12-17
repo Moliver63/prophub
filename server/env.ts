@@ -36,6 +36,8 @@ export const env = {
   whatsappToken: process.env.WHATSAPP_TOKEN ?? "",
   whatsappPhoneId: process.env.WHATSAPP_PHONE_ID ?? "",
   whatsappNotify: process.env.WHATSAPP_NOTIFY_TO ?? "",
+  /** API oficial de grupos da Meta: só para conta comercial oficial (OBA). Desligada, o grupo é criado à mão pelo painel. */
+  whatsappGroups: process.env.WHATSAPP_GROUPS_ENABLED === "1",
   turnstileSecret: process.env.TURNSTILE_SECRET ?? "",
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",

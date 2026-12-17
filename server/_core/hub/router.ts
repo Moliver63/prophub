@@ -7,6 +7,7 @@ import { hubClients, partners, inquiries, offers, operations, caseEvents, notifi
 import { clientAccess, myClients, createFxInquiry, inquiryView, offerSummary, logEvent, notifyCase, isStaff, NoOffersError } from "./service";
 import { createManualRequest, statusMap, displayStatus, isHouse, manualPendingCount } from "./manual";
 import { saveProposal, confirmVersion, settle, moveOperation, requestFormalOp, versionsFor, publicVersion, FlowError } from "./proposals";
+import { ensureClosingGroup } from "./groups";
 import { listTaxRates, saveTaxRate } from "./taxes";
 import { listRules, saveRule } from "./commissionRules";
 import { COMMISSION_BASE_LABEL } from "../../../shared/commission";
@@ -229,6 +230,7 @@ export const hubRouter = router({
       const r = await settle(input.inquiryId, ctx.user, input.otherDirectCostsBrl ?? 0, input.note, input.costRate).catch(flow);
       await audit(ctx.user.email, "operation.liquidada", "operation", op.id, { closingId: r.closing?.id ?? null, otherDirectCostsBrl: input.otherDirectCostsBrl ?? 0, note: r.reason });
       if (r.closing) await audit(ctx.user.email, "closing.auto_create", "closing", r.closing.id, { inquiryId: input.inquiryId, versionId: r.closing.versionId, revenue: r.closing.revenue, operatingMargin: r.closing.operatingMargin, commissionsTotal: r.closing.commissionsTotal });
+      if (r.closing) await ensureClosingGroup(r.closing.id, ctx.user.email);
       await notifyCase(view.inquiry.clientId, "Operação liquidada", `Protocolo ${view.inquiry.protocol}.${input.note ? " " + input.note : ""}`, `/hub/consulta/${input.inquiryId}`);
       emitEvent("operation.liquidada", { protocol: view.inquiry.protocol });
       void syncInquiry(input.inquiryId);

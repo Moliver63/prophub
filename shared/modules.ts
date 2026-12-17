@@ -67,6 +67,7 @@ export const MODULES: ModuleDef[] = [
   { key: "hub_painel", area: "hub", label: "Painel do hub", help: "Funil das demandas do site e comissões.", path: "/admin/painel", overlaps: ["crm_dashboard"], usage: { table: "demands" } , defaultState: "oculto" },
   { key: "hub_demandas", area: "hub", label: "Demandas", help: "Demandas abertas pelo site, com documentos.", path: "/admin/pipeline", overlaps: ["crm_pipeline"], usage: { table: "demands" } , defaultState: "oculto" },
   { key: "hub_fechamentos", area: "hub", label: "Fechamentos", help: "Registra fechamento e gera comissão do indicador.", path: "/admin/fechamentos", usage: { table: "closings" } },
+  { key: "hub_grupos", area: "hub", label: "Grupos de câmbio", help: "Grupo de WhatsApp de cada fechamento de câmbio (cliente e assessor).", path: "/admin/grupos", usage: { table: "closing_groups" } },
   { key: "hub_cambio", area: "hub", label: "Câmbio (hub)", help: "Consultas de câmbio dos clientes do hub e alertas.", path: "/admin/cambio", overlaps: ["crm_cambio"], usage: { table: "inquiries" } , defaultState: "oculto" },
   { key: "hub_instituicoes", area: "hub", label: "Instituições e parceiros", help: "Cadastro único de instituições financeiras e parceiros comerciais.", path: "/admin/parceiros", overlaps: ["crm_parceiros"], usage: { table: "partners" } , defaultState: "oculto" },
   { key: "hub_aliquotas", area: "hub", label: "Alíquotas e comissões", help: "IOF e IR por finalidade, regras de comissão e origem dos clientes.", path: "/admin/aliquotas", usage: { table: "commission_rules" } },

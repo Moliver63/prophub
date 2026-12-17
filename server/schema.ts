@@ -584,3 +584,27 @@ export const sentMessages = pgTable("sent_messages", {
   sentBy: text("sent_by"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ createdIdx: index("sent_messages_created_idx").on(t.createdAt) }));
+
+/**
+ * Grupo de WhatsApp de um fechamento de câmbio (cliente e assessor). Um registro por fechamento:
+ * o índice único garante que o grupo não seja criado duas vezes. Nunca guarda valor, taxa, margem ou comissão.
+ */
+export const closingGroups = pgTable("closing_groups", {
+  id: serial("id").primaryKey(),
+  closingId: integer("closing_id").notNull().references(() => closings.id),
+  /** criando (pedido aceito pela API) | manual (criar no celular) | criado | cancelado (fechamento estornado) */
+  status: text("status").notNull(),
+  /** api | manual */
+  provider: text("provider").notNull().default("manual"),
+  subject: text("subject").notNull(),
+  reference: text("reference").notNull(),
+  participants: jsonb("participants").$type<{ role: "cliente" | "assessor"; name: string; phone: string | null; email: string | null; emailedAt?: string | null }[]>().notNull(),
+  externalId: text("external_id"),
+  inviteLink: text("invite_link"),
+  /** motivo da alternativa manual ou erro da API */
+  note: text("note"),
+  requestedAt: timestamp("requested_at"),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => ({ closingUq: uniqueIndex("closing_groups_closing_uq").on(t.closingId), stIdx: index("closing_groups_status_idx").on(t.status) }));

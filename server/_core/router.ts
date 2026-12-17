@@ -17,6 +17,7 @@ import { sendMail, mailLayout, emitEvent, whatsappNotify, verifyTurnstile } from
 import { triage } from "./integrations/ai";
 import { STAGES, SERVICES, DOC_STATUS, buildChecklist, type Profile, type ServiceKey } from "../../shared/catalog";
 import { calcBoleta } from "../../shared/boleta";
+import { ensureClosingGroup, groupOnReversal, groupsRouter } from "./hub/groups";
 import { institutionFeeByName, syncIndicatorRule } from "./hub/commissionRules";
 import { partners as hubPartners } from "../schema";
 import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
@@ -498,6 +499,7 @@ const adminRouter = router({
     catch (e) { if (e instanceof ReverseError) throw new TRPCError({ code: "BAD_REQUEST", message: e.message }); throw e; }
     await audit(ctx.user.email, "closing.reverse", "closing", input.id, { motivo: input.reason, comissoesCanceladas: r.cancelled, comissoesPagas: r.paid.length });
     await syncClosing(input.id);
+    await groupOnReversal(input.id);
     const note = r.paid.length ? `Há ${r.paid.length} comissão já paga (${r.paid.map((p) => p.amount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })).join(", ")}). Ela não foi alterada: combine o acerto com o indicador.` : null;
     return { ok: true, cancelled: r.cancelled, paidNote: note };
   }),
@@ -520,6 +522,7 @@ const adminRouter = router({
       }
     }
     await syncClosing(res.closing.id);
+    await ensureClosingGroup(res.closing.id, ctx.user.email);
     if (input.demandId) await syncDemand(input.demandId);
     let commissionNote: string | null = null;
     if (!res.commission && input.demandId) {
@@ -776,6 +779,6 @@ const toolsRouter = router({
 });
 
 import { hubRouter } from "./hub/router";
-export const appRouter = router({ hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter, crm: crmRouter });
+export const appRouter = router({ groups: groupsRouter, hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter, crm: crmRouter });
 export type AppRouter = typeof appRouter;
 void ilike;
