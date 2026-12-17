@@ -134,6 +134,13 @@
       "when": 1797507908078,
       "tag": "0018_grupo_fechamento",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797512093071,
+      "tag": "0019_integracao_api_cambio",
+      "breakpoints": true
     }
   ]
 }

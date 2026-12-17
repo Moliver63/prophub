@@ -259,10 +259,15 @@ export async function requestFormalOp(inquiryId: number, offerId: number) {
       const [cur] = await tx.select().from(proposalVersions).where(and(eq(proposalVersions.offerId, o.id), isNull(proposalVersions.supersededAt))).limit(1);
       if (!cur) {
         const [last] = await tx.select().from(proposalVersions).where(eq(proposalVersions.inquiryId, inquiryId)).orderBy(desc(proposalVersions.version)).limit(1);
+        // custo informado pela API (quando houver) já gera a margem; nunca vai ao cliente
+        const internal = (o.metrics as any)?.internal as { costRate: number; institutionFeesBrl: number } | undefined;
+        const [inqRow] = await tx.select().from(inquiries).where(eq(inquiries.id, inquiryId)).limit(1);
+        const p = inqRow.params as any;
+        const economics = internal ? proposalEconomics({ direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: q.rate, costRate: internal.costRate, iofPct: q.iofPct ?? 0, irPct: q.irPct ?? 0, institutionFeesBrl: internal.institutionFeesBrl, passedFeesBrl: q.fees ?? 0, settlementDays: q.settlementDays ?? 0 }) : null;
         await tx.insert(proposalVersions).values({
-          inquiryId, offerId: o.id, version: (last?.version ?? 0) + 1, partnerId: o.partnerId, sourceReference: o.partnerReference, costRate: null,
-          clientRate: String(q.rate), iofPct: String(q.iofPct ?? 0), irPct: q.irPct ?? 0, institutionFeesBrl: "0", passedFeesBrl: String(q.fees ?? 0),
-          settlementDays: q.settlementDays ?? 0, validUntil: new Date(o.expiresAt!), quote: q, economics: null, createdBy: "sistema (proposta do parceiro via API)",
+          inquiryId, offerId: o.id, version: (last?.version ?? 0) + 1, partnerId: o.partnerId, sourceReference: o.partnerReference, costRate: internal ? String(internal.costRate) : null,
+          clientRate: String(q.rate), iofPct: String(q.iofPct ?? 0), irPct: q.irPct ?? 0, institutionFeesBrl: String(internal?.institutionFeesBrl ?? 0), passedFeesBrl: String(q.fees ?? 0),
+          settlementDays: q.settlementDays ?? 0, validUntil: new Date(o.expiresAt!), quote: q, economics: economics as any, createdBy: "sistema (proposta do parceiro via API)",
         });
       }
     }

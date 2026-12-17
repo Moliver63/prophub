@@ -152,3 +152,9 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Depois: configuração no admin (token cifrado, teste, ativação), manual para leigos, um clique para confirmar. Telas conferidas em navegador local (desktop e celular) com dados fictícios. API oficial só testada com respostas simuladas.
 
 **Publicado em 17/12/2026:** merge no main (33c26f2) e deploy disparado pela API (dep-dcht6meq1p3s73dnt3e0), live, migração 0018 aplicada na inicialização sem erro no log. Michel dispensou o backup desta vez. O push no main não iniciou o deploy sozinho: conferir o Render a cada publicação.
+
+## Sessão 21 (17/12/2026): integração de cotação por API (ramo integracao-cambio-api)
+- Auditoria: já existiam os três modos, POST assinado com HMAC (só timestamp), validação zod não estrita e queda para etapa manual. Faltavam cifra do segredo, restrição ao Master, nonce, assinatura da resposta, HTTPS obrigatório, teste, disjuntor, log e telas.
+- Contrato v1 em CONTRATO_API_COTACAO.md; operação em INTEGRACAO_INSTITUICOES.md. Muda o contrato anterior (assinatura agora inclui o nonce e a resposta é assinada).
+- Código: `hub/partnerHttp.ts`, `hub/connectorsAdmin.ts`, `hub/secrets.ts`, `pages/admin/Connectors.tsx`. Migração 0019 (aditiva).
+- Sem merge e sem deploy: aguardando autorização do Michel.

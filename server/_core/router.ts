@@ -18,6 +18,7 @@ import { triage } from "./integrations/ai";
 import { STAGES, SERVICES, DOC_STATUS, buildChecklist, type Profile, type ServiceKey } from "../../shared/catalog";
 import { calcBoleta } from "../../shared/boleta";
 import { ensureClosingGroup, groupOnReversal, groupsRouter } from "./hub/groups";
+import { connectorsRouter } from "./hub/connectorsAdmin";
 import { institutionFeeByName, syncIndicatorRule } from "./hub/commissionRules";
 import { partners as hubPartners } from "../schema";
 import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
@@ -779,6 +780,6 @@ const toolsRouter = router({
 });
 
 import { hubRouter } from "./hub/router";
-export const appRouter = router({ groups: groupsRouter, hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter, crm: crmRouter });
+export const appRouter = router({ connectors: connectorsRouter, groups: groupsRouter, hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter, crm: crmRouter });
 export type AppRouter = typeof appRouter;
 void ilike;

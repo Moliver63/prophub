@@ -254,7 +254,7 @@ export const partners = pgTable("partners", {
   active: boolean("active").notNull().default(true),
   /** parametrizado | manual | http */
   connectorMode: text("connector_mode").notNull().default("parametrizado"),
-  /** parametrização por produto. Câmbio: PartnerPricing. http: { url, secret } */
+  /** parametrização por produto. Câmbio: PartnerPricing. http: HttpCfg (credenciais cifradas), ver hub/partnerHttp.ts */
   config: jsonb("config").$type<Record<string, any>>().notNull().default({}),
   demo: boolean("demo").notNull().default(false),
   /** papéis no cadastro único: instituicao (origem de cotação) e/ou parceiro_b2b (recebe comissão) */
@@ -264,6 +264,23 @@ export const partners = pgTable("partners", {
   phone: text("phone"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
+
+/** Uma linha por chamada à API de uma instituição. Só protocolo, tempo e resultado: sem segredo, corpo ou dado do cliente. */
+export const partnerApiCalls = pgTable("partner_api_calls", {
+  id: serial("id").primaryKey(),
+  partnerId: integer("partner_id").notNull().references(() => partners.id, { onDelete: "cascade" }),
+  /** cotacao | teste */
+  kind: text("kind").notNull().default("cotacao"),
+  environment: text("environment").notNull(),
+  protocol: text("protocol").notNull(),
+  /** ok | rede | timeout | http | assinatura | formato | vencida | margem | circuito | config */
+  outcome: text("outcome").notNull(),
+  httpStatus: integer("http_status"),
+  durationMs: integer("duration_ms").notNull().default(0),
+  attempts: integer("attempts").notNull().default(1),
+  error: text("error"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ partnerIdx: index("partner_api_calls_partner_idx").on(t.partnerId, t.createdAt) }));
 
 export const inquiries = pgTable("inquiries", {
   id: serial("id").primaryKey(),

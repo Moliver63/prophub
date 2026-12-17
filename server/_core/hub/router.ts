@@ -16,6 +16,7 @@ import { IR_OPTIONS } from "../../../shared/fxengine";
 import { MANUAL_STATUS_LABEL } from "../../../shared/fxmanual";
 import { evaluateAlerts, checkRule } from "./alerts";
 import { DEFAULT_PRICING } from "./connectors";
+import { activationBlock } from "./connectorsAdmin";
 import { getHistory, getQuote } from "../integrations/ptax";
 import { sendMail, mailLayout, emitEvent, processOutbox } from "../integrations/notify";
 import { forecastFx, impactBrl } from "../../../shared/forecast";
@@ -334,17 +335,23 @@ export const hubRouter = router({
     roles: z.array(z.enum(["instituicao", "parceiro"])).min(1, "Marque pelo menos um papel."), document: str(30).nullish(), email: str(160).nullish(), phone: str(40).nullish(),
     connectorMode: z.enum(["parametrizado", "manual", "http"]), active: z.boolean(),
     cambio: z.object({ spreadPct: z.number().min(0).max(30), feeBrl: z.number().min(0), feeForeign: z.number().min(0), settlementDays: z.number().int().min(0).max(10), validityMinutes: z.number().int().min(1).max(1440), cutoff: str(5).optional(), minAmount: z.number().min(0).optional(), maxAmount: z.number().min(0).optional(), currencies: z.array(z.string()).optional() }),
-    httpUrl: str(300).url().optional(), httpSecret: z.string().min(16).max(120).optional(),
   })).mutation(async ({ input, ctx }) => {
     const [old] = input.id ? await db.select().from(partners).where(eq(partners.id, input.id)).limit(1) : [];
     if (old && isHouse(old)) return fail("BAD_REQUEST", "O registro interno da mesa da Propósito não é editável aqui.");
     const { iofPct: _i, irPct: _r, ...oldCambio } = ((old?.config as any)?.cambio ?? {}) as Record<string, unknown>;
     const config: Record<string, any> = { ...(old?.config ?? {}), cambio: { ...DEFAULT_PRICING, ...oldCambio, ...input.cambio } };
-    if (input.connectorMode === "http" && input.httpUrl && input.httpSecret) config.http = { url: input.httpUrl, secret: input.httpSecret };
-    else if (input.connectorMode === "http" && old?.config.http && input.httpUrl) config.http = { ...old.config.http, url: input.httpUrl };
-    else if (input.connectorMode !== "http") delete config.http;
+    // Modo de conexão e credenciais são do Master (tela Conexão). As credenciais salvas são preservadas aqui.
+    const master = ctx.user.role === "master";
+    if (!master && input.connectorMode !== (old?.connectorMode ?? "manual")) return fail("FORBIDDEN", "Só o Master define o modo de conexão.");
+    const modeChanged = !!old && old.connectorMode !== input.connectorMode;
+    let active = modeChanged ? false : input.active;
+    if (active && !old?.active && input.roles.includes("instituicao")) {
+      const block = activationBlock({ connectorMode: input.connectorMode, config });
+      if (block) return fail("BAD_REQUEST", block);
+      if (input.connectorMode === "http" && !master) return fail("FORBIDDEN", "Só o Master ativa uma instituição por API.");
+    }
     const isInst = input.roles.includes("instituicao");
-    const vals = { name: input.name, kind: input.kind, roles: input.roles, document: input.document ?? null, email: input.email ?? null, phone: input.phone ?? null, products: isInst ? ["cambio"] : (old?.products ?? []), connectorMode: input.connectorMode, active: input.active, config };
+    const vals = { name: input.name, kind: input.kind, roles: input.roles, document: input.document ?? null, email: input.email ?? null, phone: input.phone ?? null, products: isInst ? ["cambio"] : (old?.products ?? []), connectorMode: input.connectorMode, active, config };
     const [row] = old ? await db.update(partners).set(vals).where(eq(partners.id, old.id)).returning() : await db.insert(partners).values(vals).returning();
     const pub = (p: any) => p && ({ name: p.name, kind: p.kind, roles: p.roles, document: p.document, email: p.email, phone: p.phone, connectorMode: p.connectorMode, active: p.active, cambio: p.config?.cambio ?? null, http: p.config?.http ? { url: p.config.http.url } : null });
     await audit(ctx.user.email, old ? "partner.update" : "partner.create", "partner", row.id, { before: pub(old), after: pub(row) });

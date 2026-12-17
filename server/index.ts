@@ -24,6 +24,8 @@ import { initStorage, putFile, openFile, contentTypeOf, storageDriver } from "./
 
 async function bootstrap() {
   await initDb();
+  // segredos de instituição gravados em texto puro por versões anteriores passam a cifrados
+  await (await import("./_core/hub/connectorsAdmin")).sealLegacySecrets();
   // Master inicial: só cria se não existir nenhum. Senha vem do ambiente; em dev gera e imprime uma vez.
   const [anyMaster] = await db.select({ id: users.id }).from(users).where(eq(users.role, "master")).limit(1);
   if (!anyMaster) {

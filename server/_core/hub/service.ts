@@ -107,25 +107,34 @@ export async function createFxInquiry(inp: CreateInquiryInput) {
   const protocol = protocolOf();
   const request: FxRequest = { direction: inp.params.direction, currency: inp.params.currency, amountForeign: inp.params.amountForeign };
   const tax = await taxFor(inp.params.purpose, inp.params.direction);
-  const results: { p: (typeof eligible)[number]; res: Awaited<ReturnType<typeof runConnector>> }[] = [];
-  for (const p of eligible) {
-    const res = await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: ref.source.startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol, purpose: inp.params.purpose, tax }).catch((e: any) => ({ type: "skip" as const, reason: String(e?.message ?? e) }));
-    results.push({ p, res });
+  // em paralelo: uma API lenta não soma tempo às outras
+  const results = await Promise.all(eligible.map(async (p) => ({
+    p,
+    res: await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: ref.source.startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol, purpose: inp.params.purpose, tax, maxSettlementDays: prefs.maxSettlementDays ?? null })
+      .catch((e: any) => ({ type: "skip" as const, reason: String(e?.message ?? e) })),
+  })));
+  if (!results.some((r) => r.res.type === "offer")) {
+    const failed = results.filter((r) => r.res.type === "pending" && r.res.apiFailed);
+    if (!failed.length || inp.createdBy == null) throw new NoOffersError("Nenhum parceiro devolveu oferta.");
+    // API fora do ar não trava o cliente: vira pedido à equipe, no mesmo fluxo da cotação manual.
+    const { createManualRequest } = await import("./manual");
+    const { inquiry, duplicate } = await createManualRequest({ clientId: client.id, createdBy: inp.createdBy, actor: inp.actor, requestKey: `api-${protocol}`, protocol, params: inp.params });
+    if (!duplicate) for (const { p, res } of failed) if (res.type === "pending" && res.sent) await db.insert(dataFlows).values({ clientId: client.id, inquiryId: inquiry.id, direction: "enviado", counterparty: p.name, dataset: "Consulta de câmbio", fields: res.sent, mode: "api" });
+    return inquiry;
   }
-  if (!results.some((r) => r.res.type === "offer")) throw new NoOffersError("Nenhum parceiro devolveu oferta.");
   const [inq] = await db.insert(inquiries).values({
     protocol, product: "cambio", clientId: client.id, createdBy: inp.createdBy,
     params: inp.params, prefsSnapshot: { ...prefs, targetEffectiveRate: inp.params.targetEffectiveRate ?? prefs.targetEffectiveRate ?? null },
     sharedWithClient: inp.sharedWithClient, referenceRate: { symbol: ref.symbol, buy: ref.buy, sell: ref.sell, refDate: ref.refDate, refAt: ref.refAt ?? null, source: ref.source },
   }).returning();
-  await db.insert(consents).values({ clientId: client.id, inquiryId: inq.id, scope: "consulta_cambio", partnerIds: eligible.map((p) => p.id), fields: ["produto", "direção", "moeda", "valor", "finalidade"], grantedBy: inp.consentBy });
+  await db.insert(consents).values({ clientId: client.id, inquiryId: inq.id, scope: "consulta_cambio", partnerIds: eligible.map((p) => p.id), fields: ["produto", "direção", "moeda", "valor", "finalidade", "prazo desejado"], grantedBy: inp.consentBy });
   await logEvent({ inquiryId: inq.id, label: inp.autoReason ?? "Consulta criada e consentimento registrado", owner: inp.autoReason ? "hub" : "cliente", actor: inp.actor });
   await db.insert(dataFlows).values({ clientId: client.id, inquiryId: inq.id, direction: "recebido", counterparty: ref.source.startsWith("BCB") ? "Banco Central (PTAX)" : ref.source, dataset: `Cotação de referência ${ref.symbol}`, fields: ["compra", "venda", "data"], mode: "api" });
 
   for (const { p, res } of results) {
     if (res.type === "skip") continue;
     if (res.type === "offer") {
-      await db.insert(offers).values({ inquiryId: inq.id, partnerId: p.id, kind: res.kind, status: "valida", metrics: { quote: res.quote }, expiresAt: res.expiresAt, source: res.source, partnerReference: res.reference, pendencies: res.pendencies });
+      await db.insert(offers).values({ inquiryId: inq.id, partnerId: p.id, kind: res.kind, status: "valida", metrics: { quote: res.quote, ...(res.internal ? { internal: res.internal } : {}) }, expiresAt: res.expiresAt, source: res.source, partnerReference: res.reference, pendencies: res.pendencies });
       if (res.sent) await db.insert(dataFlows).values({ clientId: client.id, inquiryId: inq.id, direction: "enviado", counterparty: p.name, dataset: "Consulta de câmbio", fields: res.sent, mode: "api" });
       await db.insert(dataFlows).values({ clientId: client.id, inquiryId: inq.id, direction: "recebido", counterparty: res.sent ? p.name : `Condições cadastradas de ${p.name}`, dataset: res.kind === "proposta" ? "Proposta de câmbio" : "Parâmetros de preço (cálculo interno, nenhum dado do cliente enviado)", fields: ["taxa", "tarifas", "prazo", "validade"], mode: res.sent ? "api" : "calculo" });
     } else {

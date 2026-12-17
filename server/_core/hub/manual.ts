@@ -46,6 +46,8 @@ export const displayLabel = (s: string) => MANUAL_STATUS_LABEL[s as keyof typeof
 
 export interface ManualRequestInput {
   clientId: number; createdBy: number; actor: string; requestKey: string;
+  /** reaproveita o protocolo já enviado à API da instituição */
+  protocol?: string;
   params: { direction: "saida" | "entrada"; currency: string; amountForeign: number; purpose?: string; targetEffectiveRate?: number | null };
 }
 
@@ -67,7 +69,7 @@ export async function createManualRequest(inp: ManualRequestInput) {
   let inq: typeof inquiries.$inferSelect;
   try {
     [inq] = await db.insert(inquiries).values({
-      protocol: protocolOf(), product: "cambio", clientId: client.id, createdBy: inp.createdBy, params: { ...p, targetEffectiveRate: p.targetEffectiveRate ?? null },
+      protocol: inp.protocol ?? protocolOf(), product: "cambio", clientId: client.id, createdBy: inp.createdBy, params: { ...p, targetEffectiveRate: p.targetEffectiveRate ?? null },
       prefsSnapshot: { ...(client.preferences ?? {}), targetEffectiveRate: p.targetEffectiveRate ?? null }, sharedWithClient: true, referenceRate, requestMode: "manual", requestKey: inp.requestKey,
     }).returning();
   } catch (e) {

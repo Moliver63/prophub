@@ -4,6 +4,7 @@ import { trpc, errMsg } from "../../lib/trpc";
 import { Field, useToast } from "../../components/ui";
 import { StatusPill, ago, dt } from "../hub/parts";
 import { num } from "@shared/format";
+import { ConnectionPanel, ApiHealth, MODE_LABEL } from "./Connectors";
 
 export function CambioDesk() {
   const q = trpc.hub.adminInquiries.useQuery(undefined, { refetchInterval: 15000 });
@@ -30,16 +31,20 @@ export function CambioDesk() {
 
 const KIND_LABEL: Record<string, string> = { corretora_cambio: "Corretora de câmbio", banco: "Banco", seguradora: "Seguradora", credito: "Crédito", parceiro_b2b: "Parceiro B2B", outro: "Outro" };
 const ROLE_LABEL: Record<string, string> = { instituicao: "Instituição financeira", parceiro: "Parceiro comercial" };
-const blank = { id: undefined as number | undefined, name: "", kind: "corretora_cambio", roles: ["instituicao"] as string[], document: "", email: "", phone: "", connectorMode: "manual", active: false, spreadPct: "", feeBrl: "0", feeForeign: "0", settlementDays: "1", validityMinutes: "15", cutoff: "", httpUrl: "", httpSecret: "" };
+const blank = { id: undefined as number | undefined, name: "", kind: "corretora_cambio", roles: ["instituicao"] as string[], document: "", email: "", phone: "", connectorMode: "manual", active: false, spreadPct: "", feeBrl: "0", feeForeign: "0", settlementDays: "1", validityMinutes: "15", cutoff: "" };
 
 /** Cadastro único: instituições financeiras (origem das cotações) e parceiros comerciais (comissões). */
-export function PartnersAdmin() {
+export function PartnersAdmin({ isMaster }: { isMaster: boolean }) {
   const q = trpc.hub.partnersList.useQuery(); const utils = trpc.useUtils(); const toast = useToast();
   const [f, setF] = useState<typeof blank | null>(null); const [err, setErr] = useState("");
   const [role, setRole] = useState<"todos" | "instituicao" | "parceiro">("todos");
+  const [tab, setTab] = useState<"cadastros" | "saude">("cadastros");
+  const [conn, setConn] = useState<number | null>(null);
+  const [newInst, setNewInst] = useState<{ name: string; kind: string } | null>(null);
+  const create = trpc.hub.savePartner.useMutation({ onSuccess: async (r) => { await utils.hub.partnersList.invalidate(); setNewInst(null); setConn(r.id); }, onError: (e) => setErr(errMsg(e)) });
   const save = trpc.hub.savePartner.useMutation({ onSuccess: () => { setF(null); utils.hub.partnersList.invalidate(); toast.show("Cadastro salvo."); }, onError: (e) => setErr(errMsg(e)) });
   type P = NonNullable<typeof q.data>[number];
-  const edit = (p: P) => { const c = (p.config.cambio ?? {}) as any; setErr(""); setF({ id: p.id, name: p.name, kind: p.kind, roles: (p.roles ?? ["instituicao"]) as string[], document: p.document ?? "", email: p.email ?? "", phone: p.phone ?? "", connectorMode: p.connectorMode, active: p.active, spreadPct: c.spreadPct != null ? String(c.spreadPct) : "", feeBrl: String(c.feeBrl ?? 0), feeForeign: String(c.feeForeign ?? 0), settlementDays: String(c.settlementDays ?? 1), validityMinutes: String(c.validityMinutes ?? 15), cutoff: c.cutoff ?? "", httpUrl: p.config.http?.url ?? "", httpSecret: "" }); };
+  const edit = (p: P) => { const c = (p.config.cambio ?? {}) as any; setErr(""); setF({ id: p.id, name: p.name, kind: p.kind, roles: (p.roles ?? ["instituicao"]) as string[], document: p.document ?? "", email: p.email ?? "", phone: p.phone ?? "", connectorMode: p.connectorMode, active: p.active, spreadPct: c.spreadPct != null ? String(c.spreadPct) : "", feeBrl: String(c.feeBrl ?? 0), feeForeign: String(c.feeForeign ?? 0), settlementDays: String(c.settlementDays ?? 1), validityMinutes: String(c.validityMinutes ?? 15), cutoff: c.cutoff ?? "" }); setConn(null); setNewInst(null); };
   const n = (s: string) => Number(String(s).replace(",", "."));
   const set = (k: string) => (e: any) => setF({ ...f!, [k]: e.target.value });
   const toggleRole = (r: string) => setF({ ...f!, roles: f!.roles.includes(r) ? f!.roles.filter((x) => x !== r) : [...f!.roles, r] });
@@ -47,7 +52,17 @@ export function PartnersAdmin() {
   const isInst = !!f?.roles.includes("instituicao");
   return (
     <div>
-      <div className="row between"><h1 className="h2">Instituições e parceiros</h1><button className="btn primary sm" onClick={() => { setErr(""); setF({ ...blank }); }}>Novo cadastro</button></div>
+      <div className="row between"><h1 className="h2">Instituições e parceiros</h1><div className="row">{isMaster && <button className="btn primary sm" onClick={() => { setErr(""); setF(null); setConn(null); setTab("cadastros"); setNewInst({ name: "", kind: "corretora_cambio" }); }}>Nova instituição (guiado)</button>}<button className="btn sm" onClick={() => { setErr(""); setConn(null); setNewInst(null); setTab("cadastros"); setF({ ...blank }); }}>Novo cadastro</button></div></div>
+      <div className="seg" role="tablist" style={{ margin: "12px 0" }}>{([["cadastros", "Cadastros"], ["saude", "Saúde das APIs"]] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}</button>)}</div>
+      {tab === "saude" ? <ApiHealth /> : <>
+      {newInst && <form className="card" style={{ marginBottom: 16 }} onSubmit={(e) => { e.preventDefault(); setErr(""); create.mutate({ name: newInst.name, kind: newInst.kind as any, roles: ["instituicao"], connectorMode: "manual", active: false, cambio: { spreadPct: 0, feeBrl: 0, feeForeign: 0, settlementDays: 1, validityMinutes: 15 } }); }}>
+        <h3>Nova instituição</h3>
+        <p className="small muted">Ela nasce inativa. Na próxima tela você escolhe o modo, preenche, testa e ativa.</p>
+        <div className="grid3"><Field label="Nome"><input autoFocus value={newInst.name} onChange={(e) => setNewInst({ ...newInst, name: e.target.value })} /></Field><Field label="Tipo"><select value={newInst.kind} onChange={(e) => setNewInst({ ...newInst, kind: e.target.value })}>{Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field></div>
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="row" style={{ marginTop: 12 }}><button className="btn primary" disabled={create.isPending}>Continuar</button><button type="button" className="btn" onClick={() => setNewInst(null)}>Cancelar</button></div>
+      </form>}
+      {conn != null && (() => { const p = q.data?.find((x) => x.id === conn); return p ? <ConnectionPanel key={p.id} partner={p as any} onClose={() => setConn(null)} /> : null; })()}
       <p className="muted small">Cadastro único. <b>Instituição financeira</b> é a origem das cotações: aparece na proposta da equipe, no Boletador e, se ativa, nas consultas automáticas. <b>Parceiro comercial</b> indica clientes e recebe comissão pelas regras em Alíquotas e comissões. Um cadastro pode ter os dois papéis. Os itens trazidos da Base CRM chegam inativos e marcados com a origem.</p>
       <div className="seg" role="radiogroup" style={{ marginBottom: 12 }}>{(["todos", "instituicao", "parceiro"] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={role === k} className={role === k ? "on" : ""} onClick={() => setRole(k)}>{k === "todos" ? "Todos" : ROLE_LABEL[k]}</button>)}</div>
       <div className="tablewrap"><table><thead><tr><th>Nome</th><th>Papéis</th><th>Tipo</th><th>Modo</th><th>Tarifa</th><th>Status</th><th></th></tr></thead><tbody>
@@ -55,14 +70,14 @@ export function PartnersAdmin() {
           <td><b>{p.name}</b>{p.demo && <span className="pill warn" style={{ marginLeft: 8 }}>demonstração</span>}{p.config.origin === "crm" && <span className="muted small"><br />Veio da Base CRM</span>}</td>
           <td className="small">{(p.roles ?? []).map((r) => ROLE_LABEL[r] ?? r).join(" · ")}</td>
           <td>{KIND_LABEL[p.kind] ?? p.kind}</td>
-          <td>{inst ? p.connectorMode : "—"}</td>
+          <td>{inst ? MODE_LABEL[p.connectorMode] ?? p.connectorMode : "—"}</td>
           <td className="num">{inst ? `R$ ${num(c.feeBrl ?? 0, 2)}${c.feeForeign ? ` + ${num(c.feeForeign, 2)}` : ""}` : "—"}</td>
           <td><span className={`pill ${p.active ? "ok" : ""}`}>{p.active ? "Ativo" : "Inativo"}</span></td>
-          <td><button className="linkbtn" onClick={() => edit(p)}>Editar</button></td></tr>; })}
+          <td><button className="linkbtn" onClick={() => edit(p)}>Editar</button>{isMaster && inst && <><br /><button className="linkbtn" onClick={() => { setF(null); setNewInst(null); setConn(p.id); }}>Conexão</button></>}</td></tr>; })}
         {rows.length === 0 && <tr><td colSpan={7} className="muted">Nenhum cadastro neste filtro.</td></tr>}
       </tbody></table></div>
       {f && (
-        <form className="card" style={{ marginTop: 20 }} onSubmit={(e) => { e.preventDefault(); setErr(""); if (isInst && f.connectorMode === "parametrizado" && f.spreadPct.trim() === "") return setErr("Informe o spread para simular com as condições cadastradas."); save.mutate({ id: f.id, name: f.name, kind: f.kind as any, roles: f.roles as any, document: f.document || null, email: f.email || null, phone: f.phone || null, connectorMode: f.connectorMode as any, active: f.active, cambio: { spreadPct: f.spreadPct.trim() === "" ? 0 : n(f.spreadPct), feeBrl: n(f.feeBrl), feeForeign: n(f.feeForeign), settlementDays: Number(f.settlementDays), validityMinutes: Number(f.validityMinutes), cutoff: f.cutoff || undefined }, httpUrl: f.httpUrl || undefined, httpSecret: f.httpSecret || undefined }); }}>
+        <form className="card" style={{ marginTop: 20 }} onSubmit={(e) => { e.preventDefault(); setErr(""); if (isInst && f.connectorMode === "parametrizado" && f.spreadPct.trim() === "") return setErr("Informe o spread para simular com as condições cadastradas."); save.mutate({ id: f.id, name: f.name, kind: f.kind as any, roles: f.roles as any, document: f.document || null, email: f.email || null, phone: f.phone || null, connectorMode: f.connectorMode as any, active: f.active, cambio: { spreadPct: f.spreadPct.trim() === "" ? 0 : n(f.spreadPct), feeBrl: n(f.feeBrl), feeForeign: n(f.feeForeign), settlementDays: Number(f.settlementDays), validityMinutes: Number(f.validityMinutes), cutoff: f.cutoff || undefined } }); }}>
           <h3>{f.id ? "Editar cadastro" : "Novo cadastro"}</h3>
           <fieldset className="row" style={{ border: 0, padding: 0, margin: "0 0 12px" }}><legend className="small muted" style={{ marginBottom: 6 }}>Papéis</legend>
             {Object.entries(ROLE_LABEL).map(([k, l]) => <label key={k} className={`check ${f.roles.includes(k) ? "on" : ""}`}><input type="checkbox" checked={f.roles.includes(k)} onChange={() => toggleRole(k)} /><span>{l}</span></label>)}
@@ -77,22 +92,21 @@ export function PartnersAdmin() {
           </div>
           {isInst && <>
             <p className="eyebrow" style={{ margin: "16px 0 8px" }}>Condições da instituição</p>
-            <div className="grid3">
-              <Field label="Modo"><select value={f.connectorMode} onChange={set("connectorMode")}><option value="parametrizado">Parametrizado (simulação)</option><option value="manual">Manual (equipe lança)</option><option value="http">API (HTTP assinado)</option></select></Field>
-              <Field label="Spread sobre a referência (%)" hint="Usado só no modo parametrizado."><input value={f.spreadPct} onChange={set("spreadPct")} /></Field>
+            <p className="muted small">Modo de conexão: <b>{MODE_LABEL[f.connectorMode]}</b>. O Master altera em <b>Conexão</b>. IOF e IR valem por finalidade, na tabela de alíquotas.</p>
+            {f.connectorMode === "parametrizado" && <div className="grid3">
+              <Field label="Spread sobre a referência (%)"><input value={f.spreadPct} onChange={set("spreadPct")} /></Field>
               <Field label="Tarifa em R$"><input value={f.feeBrl} onChange={set("feeBrl")} /></Field>
               <Field label="Tarifa em moeda estrangeira"><input value={f.feeForeign} onChange={set("feeForeign")} /></Field>
               <Field label="Prazo (D+)"><input value={f.settlementDays} onChange={set("settlementDays")} /></Field>
               <Field label="Validade da simulação (min)"><input value={f.validityMinutes} onChange={set("validityMinutes")} /></Field>
               <Field label="Horário-limite (HH:MM)"><input value={f.cutoff} onChange={set("cutoff")} placeholder="15:30" /></Field>
-              {f.connectorMode === "http" && <><Field label="URL da API do parceiro"><input value={f.httpUrl} onChange={set("httpUrl")} placeholder="https://…" /></Field><Field label="Segredo de assinatura" hint={f.id ? "Deixe vazio para manter o atual." : "Mínimo 16 caracteres. Não será exibido depois."}><input type="password" value={f.httpSecret} onChange={set("httpSecret")} autoComplete="off" /></Field></>}
-            </div>
-            <p className="muted small">IOF e IR não ficam aqui: valem por finalidade, na tabela de alíquotas.</p>
+            </div>}
           </>}
           {err && <p className="err" role="alert">{err}</p>}
           <div className="row" style={{ marginTop: 16 }}><button className="btn primary" disabled={save.isPending}>Salvar</button><button type="button" className="btn" onClick={() => setF(null)}>Cancelar</button></div>
         </form>
       )}
+      </>}
       {toast.node}
     </div>
   );

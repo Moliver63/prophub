@@ -3,11 +3,11 @@
  * O token é gravado cifrado (AES-256-GCM, chave derivada do JWT_SECRET) e nunca volta para o navegador.
  * As variáveis de ambiente continuam valendo enquanto nada for salvo pela tela.
  */
-import crypto from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "../../db";
 import { env } from "../../env";
 import { appSettings } from "../../schema";
+import { seal, unseal } from "./secrets";
 
 const KEY = "whatsapp_groups";
 export const GRAPH = "https://graph.facebook.com/v21.0";
@@ -15,20 +15,7 @@ export type TestStep = { label: string; ok: boolean; detail: string };
 export type TestResult = { at: string; ok: boolean; steps: TestStep[] };
 type Stored = { phoneId?: string; tokenEnc?: string; tokenEnd?: string; enabled?: boolean; auto?: boolean; lastTest?: TestResult | null };
 
-const key = () => crypto.createHash("sha256").update(`closing-groups:${env.jwtSecret}`).digest();
-function seal(v: string) {
-  const iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", key(), iv);
-  const data = Buffer.concat([c.update(v, "utf8"), c.final()]);
-  return [iv, c.getAuthTag(), data].map((b) => b.toString("base64")).join(".");
-}
-function open(v: string): string | null {
-  try {
-    const [iv, tag, data] = v.split(".").map((p) => Buffer.from(p, "base64"));
-    const d = crypto.createDecipheriv("aes-256-gcm", key(), iv);
-    d.setAuthTag(tag);
-    return Buffer.concat([d.update(data), d.final()]).toString("utf8");
-  } catch { return null; }
-}
+const CTX = "closing-groups";
 
 const stored = async (): Promise<Stored> => ((await db.select().from(appSettings).where(eq(appSettings.key, KEY)).limit(1))[0]?.value as Stored) ?? {};
 async function write(value: Stored, by: string) {
@@ -38,7 +25,7 @@ async function write(value: Stored, by: string) {
 
 export async function groupsConfig() {
   const s = await stored();
-  const token = s.tokenEnc ? open(s.tokenEnc) ?? "" : env.whatsappToken;
+  const token = s.tokenEnc ? unseal(s.tokenEnc, CTX) ?? "" : env.whatsappToken;
   const phoneId = s.phoneId || env.whatsappPhoneId;
   const enabled = s.enabled ?? env.whatsappGroups;
   return { token, phoneId, enabled, auto: !!s.auto, ready: enabled && !!token && !!phoneId, lastTest: s.lastTest ?? null, tokenUnreadable: !!s.tokenEnc && !token, tokenEnd: s.tokenEnc ? s.tokenEnd ?? null : env.whatsappToken ? env.whatsappToken.slice(-4) : null };
@@ -53,7 +40,7 @@ export async function publicConfig() {
 /** Credencial nova invalida o teste anterior e desliga a criação pela API até testar de novo. */
 export async function saveCredentials(phoneId: string, token: string | undefined, by: string) {
   const s = await stored();
-  await write({ ...s, phoneId, ...(token ? { tokenEnc: seal(token), tokenEnd: token.slice(-4) } : {}), enabled: false, lastTest: null }, by);
+  await write({ ...s, phoneId, ...(token ? { tokenEnc: seal(token, CTX), tokenEnd: token.slice(-4) } : {}), enabled: false, lastTest: null }, by);
 }
 
 export async function saveActivation(enabled: boolean, auto: boolean, by: string) {
