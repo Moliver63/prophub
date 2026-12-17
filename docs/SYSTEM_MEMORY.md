@@ -157,4 +157,4 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Auditoria: já existiam os três modos, POST assinado com HMAC (só timestamp), validação zod não estrita e queda para etapa manual. Faltavam cifra do segredo, restrição ao Master, nonce, assinatura da resposta, HTTPS obrigatório, teste, disjuntor, log e telas.
 - Contrato v1 em CONTRATO_API_COTACAO.md; operação em INTEGRACAO_INSTITUICOES.md. Muda o contrato anterior (assinatura agora inclui o nonce e a resposta é assinada).
 - Código: `hub/partnerHttp.ts`, `hub/connectorsAdmin.ts`, `hub/secrets.ts`, `pages/admin/Connectors.tsx`. Migração 0019 (aditiva).
-- Sem merge e sem deploy: aguardando autorização do Michel.
+- Publicado em 17/12/2026 com autorização do Michel: merge na main (f7cada1), deploy dep-dchumjl9fdbs73e038h0 live, inicialização sem erro no log. Sem backup do banco nesta publicação.
