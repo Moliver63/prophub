@@ -150,3 +150,5 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Auditoria: não havia criação automática (só o registro "Grupo (manual)" no compartilhamento e o aviso interno de nova demanda).
 - Implementado com migração 0018 (aditiva). Detalhes em GRUPOS_WHATSAPP.md. Sem deploy.
 - Depois: configuração no admin (token cifrado, teste, ativação), manual para leigos, um clique para confirmar. Telas conferidas em navegador local (desktop e celular) com dados fictícios. API oficial só testada com respostas simuladas.
+
+**Publicado em 17/12/2026:** merge no main (33c26f2) e deploy disparado pela API (dep-dcht6meq1p3s73dnt3e0), live, migração 0018 aplicada na inicialização sem erro no log. Michel dispensou o backup desta vez. O push no main não iniciou o deploy sozinho: conferir o Render a cada publicação.
