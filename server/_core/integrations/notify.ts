@@ -16,7 +16,7 @@ export async function sendMail(to: string, subject: string, html: string, opts: 
       method: "POST",
       headers: { Authorization: `Bearer ${env.resendKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from: opts.from || env.mailFrom, to, subject, html, ...(opts.replyTo ? { reply_to: opts.replyTo } : {}), ...(opts.attachments ? { attachments: opts.attachments } : {}), ...(opts.cc?.length ? { cc: opts.cc } : {}), ...(opts.bcc?.length ? { bcc: opts.bcc } : {}) }),
-      signal: AbortSignal.timeout(opts.attachments ? 20000 : 10000),
+      signal: AbortSignal.timeout(opts.attachments ? 30000 : 10000),
     });
     const j: any = await r.json().catch(() => ({}));
     await logMail(to, subject, r.ok ? "enviado" : "falhou", j?.id, r.ok ? null : j?.message ?? `HTTP ${r.status}`);

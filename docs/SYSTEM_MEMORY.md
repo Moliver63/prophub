@@ -171,3 +171,4 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Na janela de envio, cadastro sem e-mail ganha campo para preencher e salvar (só preenche o que está vazio; para trocar, editar o cadastro).
 - Cc e Cco: até 5 em cada; no envio para vários, a cópia recebe uma mensagem por destinatário. O teste vai só para quem está logado.
 - Migração 0021 (aditiva): colunas `cc` e `bcc` em `partner_emails`.
+- Anexos próprios: até 5 arquivos, 10 MB no total, mesmos tipos do upload de documentos, conferidos pelo conteúdo (`server/_core/mailAttachments.ts`). Ficam só na memória por 1 h, presos a quem anexou. O histórico guarda o nome, não o arquivo. Migração 0022 (aditiva): coluna `files`.

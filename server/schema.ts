@@ -639,6 +639,8 @@ export const partnerEmails = pgTable("partner_emails", {
   /** cópias, separadas por vírgula */
   cc: text("cc").notNull().default(""),
   bcc: text("bcc").notNull().default(""),
+  /** nomes dos arquivos anexados além do contrato */
+  files: text("files").notNull().default(""),
   /** enviado | falhou | simulado */
   status: text("status").notNull(),
   sentBy: text("sent_by").notNull(),

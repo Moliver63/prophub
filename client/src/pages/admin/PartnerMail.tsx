@@ -3,6 +3,9 @@ import { trpc, errMsg } from "../../lib/trpc";
 import { PARTNER_MAIL_TEMPLATES, MAX_COPIES, fillMail, isEmail, parseCopies, type PartnerMailPurpose } from "@shared/partnerEmail";
 
 type Source = "cadastro" | "base";
+type Attached = { id: string; filename: string; size: number };
+const MAX_FILES = 5;
+const MAX_BYTES = 10 * 1024 * 1024;
 const MAX = 30;
 const STATUS: Record<string, [string, string]> = { enviado: ["Enviado", "ok"], falhou: ["Falhou", "bad"], simulado: ["Simulado (sem Resend)", "warn"], sem_email: ["Sem e-mail no cadastro", "warn"], repetido: ["Já enviado há pouco", "warn"] };
 const when = (d: string | Date) => new Date(d).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -40,6 +43,24 @@ function PartnerMailModal({ source, ids, onClose }: { source: Source; ids: numbe
   const [repeat, setRepeat] = useState(false);
   const me = trpc.auth.me.useQuery();
   const [cc, setCc] = useState(""); const [bcc, setBcc] = useState("");
+  const [files, setFiles] = useState<Attached[]>([]); const [uploading, setUploading] = useState(false);
+  const fileIds = files.map((x) => x.id);
+  const addFiles = async (list: FileList | null) => {
+    if (!list?.length) return;
+    setMsg(null); setUploading(true);
+    let next = files;
+    try {
+      for (const file of Array.from(list)) {
+        if (next.length >= MAX_FILES) throw new Error(`No máximo ${MAX_FILES} arquivos.`);
+        if (next.reduce((n, x) => n + x.size, file.size) > MAX_BYTES) throw new Error("Os anexos somam mais de 10 MB.");
+        const body = new FormData(); body.append("file", file);
+        const r = await fetch("/api/admin/mail-attachment", { method: "POST", body, credentials: "include" });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(`${file.name}: ${j.error ?? "não foi possível anexar."}`);
+        next = [...next, { id: j.id, filename: j.filename, size: j.size }]; setFiles(next);
+      }
+    } catch (e) { fail(e); } finally { setUploading(false); }
+  };
   const fail = (e: unknown) => setMsg({ ok: false, text: errMsg(e) });
   const preview = trpc.partnerMail.preview.useMutation({ onError: fail });
   const test = trpc.partnerMail.test.useMutation({ onSuccess: (r) => setMsg({ ok: true, text: r.simulated ? "Teste simulado: o Resend não está configurado neste servidor." : `Teste enviado para ${r.to}.` }), onError: fail });
@@ -55,9 +76,9 @@ function PartnerMailModal({ source, ids, onClose }: { source: Source; ids: numbe
     const who = withMail.length === 1 ? `${withMail[0].name} (${withMail[0].email})` : `${withMail.length} destinatários`;
     const c = parseCopies(cc), b = parseCopies(bcc);
     if (c.invalid.length || b.invalid.length) return setMsg({ ok: false, text: `E-mail inválido na cópia: ${[...c.invalid, ...b.invalid].join(", ")}` });
-    const extra = [c.list.length ? `Cc: ${c.list.join(", ")}` : "", b.list.length ? `Cco: ${b.list.join(", ")}` : ""].filter(Boolean).join("\n");
+    const extra = [files.length ? `Anexos: ${files.map((x) => x.filename).join(", ")}` : "", c.list.length ? `Cc: ${c.list.join(", ")}` : "", b.list.length ? `Cco: ${b.list.join(", ")}` : ""].filter(Boolean).join("\n");
     if (!confirm(`Enviar "${fillMail(f.subject, { nome: withMail[0].contact || withMail[0].name, remetente: me.data?.name ?? "" })}" para ${who}?${extra ? "\n" + extra : ""}`)) return;
-    setMsg(null); send.mutate({ source, ids: withMail.map((r) => r.id), repeat, cc, bcc, ...f });
+    setMsg(null); send.mutate({ source, ids: withMail.map((r) => r.id), repeat, cc, bcc, fileIds, ...f });
   };
 
   return (
@@ -80,11 +101,15 @@ function PartnerMailModal({ source, ids, onClose }: { source: Source; ids: numbe
         <label className="small">Mensagem<textarea required rows={10} value={f.body} onChange={(e) => change({ body: e.target.value })} /></label>
         <p className="muted small" style={{ margin: 0 }}>{"{nome}"} vira o nome de quem recebe e {"{remetente}"} vira o seu.</p>
         <label className="check"><input type="checkbox" checked={f.attachContract} onChange={(e) => change({ attachContract: e.target.checked })} /><span>Anexar o contrato de cotação por API (PDF)</span></label>
+        <label className="small">Outros anexos<input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.docx,.xlsx,.kmz" disabled={uploading} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} /></label>
+        <p className="muted small" style={{ margin: 0 }}>PDF, imagem, Word, Excel ou KMZ. Até {MAX_FILES} arquivos, 10 MB no total.</p>
+        {uploading && <p className="muted small" role="status" style={{ margin: 0 }}>Anexando…</p>}
+        {!!files.length && <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{files.map((x) => <li key={x.id}>{x.filename} ({x.size < 1048576 ? `${Math.max(1, Math.round(x.size / 1024))} KB` : `${(x.size / 1048576).toFixed(1)} MB`}) <button type="button" className="linkbtn" onClick={() => setFiles(files.filter((y) => y.id !== x.id))}>Remover</button></li>)}</ul>}
         <label className="check"><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} /><span>Permitir reenviar o mesmo assunto enviado nos últimos 10 minutos</span></label>
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <button className="btn primary" disabled={!withMail.length || send.isPending}>{send.isPending ? "Enviando…" : `Enviar${withMail.length > 1 ? ` para ${withMail.length}` : ""}`}</button>
+          <button className="btn primary" disabled={!withMail.length || send.isPending || uploading}>{send.isPending ? "Enviando…" : `Enviar${withMail.length > 1 ? ` para ${withMail.length}` : ""}`}</button>
           <button type="button" className="btn" disabled={!one || preview.isPending} onClick={() => preview.mutate({ source, id: one!.id, ...f })}>Ver como chega</button>
-          <button type="button" className="btn" disabled={!one || test.isPending} onClick={() => { setMsg(null); test.mutate({ source, id: one!.id, ...f }); }}>{test.isPending ? "Enviando teste…" : "Mandar teste para mim"}</button>
+          <button type="button" className="btn" disabled={!one || test.isPending || uploading} onClick={() => { setMsg(null); test.mutate({ source, id: one!.id, fileIds, ...f }); }}>{test.isPending ? "Enviando teste…" : "Mandar teste para mim"}</button>
         </div>
         {msg && <p role={msg.ok ? "status" : "alert"} className="small" style={{ margin: 0, color: msg.ok ? "inherit" : "#b3261e" }}>{msg.text}</p>}
         {send.data && <ul className="small" role="status" style={{ margin: 0, paddingLeft: 18 }}>{send.data.results.map((r) => <li key={r.id}>{r.name}: <span className={`pill ${STATUS[r.status][1]}`}>{STATUS[r.status][0]}</span></li>)}</ul>}
@@ -92,7 +117,7 @@ function PartnerMailModal({ source, ids, onClose }: { source: Source; ids: numbe
         {single != null && <>
           <h3 style={{ fontSize: 15, margin: "8px 0 0" }}>Já enviados para este cadastro</h3>
           {history.data?.length ? <div className="tablewrap"><table><thead><tr><th>Quando</th><th>Finalidade</th><th>Assunto</th><th>Situação</th></tr></thead><tbody>
-            {history.data.map((h) => <tr key={h.id}><td className="nowrap">{when(h.createdAt)}</td><td>{PARTNER_MAIL_TEMPLATES[h.purpose as PartnerMailPurpose]?.label ?? h.purpose}{h.attachContract ? " (com PDF)" : ""}</td><td>{h.subject}{h.cc && <span className="sub">Cc: {h.cc}</span>}{h.bcc && <span className="sub">Cco: {h.bcc}</span>}</td><td><span className={`pill ${STATUS[h.status]?.[1] ?? ""}`}>{STATUS[h.status]?.[0] ?? h.status}</span></td></tr>)}
+            {history.data.map((h) => <tr key={h.id}><td className="nowrap">{when(h.createdAt)}</td><td>{PARTNER_MAIL_TEMPLATES[h.purpose as PartnerMailPurpose]?.label ?? h.purpose}{h.attachContract ? " (com contrato)" : ""}</td><td>{h.subject}{h.files && <span className="sub">Anexos: {h.files}</span>}{h.cc && <span className="sub">Cc: {h.cc}</span>}{h.bcc && <span className="sub">Cco: {h.bcc}</span>}</td><td><span className={`pill ${STATUS[h.status]?.[1] ?? ""}`}>{STATUS[h.status]?.[0] ?? h.status}</span></td></tr>)}
           </tbody></table></div> : <p className="muted small" style={{ margin: 0 }}>Nenhum ainda.</p>}
         </>}
       </form>

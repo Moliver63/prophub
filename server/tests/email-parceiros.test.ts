@@ -85,3 +85,18 @@ test("Cc e Cco vão no envio e ficam no histórico; e-mail que falta é salvo se
   assert.equal(saved.data.email, "novo@s.test");
   assert.ok(saved.manualKeys.includes("email"));
 });
+
+test("anexos: conteúdo conferido, só de quem anexou, e vão junto com o contrato", async () => {
+  const att = await import("../_core/mailAttachments");
+  const master = await as("m@t.local"), me = await user("m@t.local");
+  const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(64), Buffer.from("%%EOF")]);
+  assert.equal(att.keepAttachment(me.id, "virus.exe", pdf).ok, false);
+  assert.equal(att.keepAttachment(me.id, "falso.pdf", Buffer.from("MZ" + "0".repeat(64))).ok, false);
+  const f = att.keepAttachment(me.id, "../../Proposta.pdf", pdf); assert.ok(f.ok);
+  const outro = att.keepAttachment(me.id + 99, "alheio.pdf", pdf); assert.ok(outro.ok);
+  const [p] = await M.db.insert(M.s.partners).values({ name: "Banco D", kind: "banco", products: [], email: "d@d.test" }).returning();
+  await assert.rejects(master.partnerMail.send({ source: "cadastro", ids: [p.id], ...base, fileIds: [(outro as any).id] }));
+  await master.partnerMail.send({ source: "cadastro", ids: [p.id], ...base, attachContract: true, fileIds: [(f as any).id] });
+  assert.deepEqual(calls.at(-1).attachments.map((a: any) => a.filename), ["Contrato de Cotacao Proposito Hub v1.pdf", "Proposta.pdf"]);
+  assert.equal((await master.partnerMail.history({ source: "cadastro", id: p.id }))[0].files, "Proposta.pdf");
+});

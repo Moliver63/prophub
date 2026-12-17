@@ -19,6 +19,8 @@ import { emitEvent } from "./_core/integrations/notify";
 import { registerGoogleRoutes } from "./_core/google";
 import { verifySvix, handleResendEvent } from "./_core/integrations/inbox";
 import { RateLimiter, APP_RULES } from "../shared/ratelimit";
+import { tooManyTries } from "./_core/google";
+import { keepAttachment, MAX_TOTAL_BYTES } from "./_core/mailAttachments";
 import { verifyUpload, KIND_EXT, SAFE_NAME } from "../shared/uploadcheck";
 import { initStorage, putFile, openFile, contentTypeOf, storageDriver } from "./_core/storage";
 
@@ -113,6 +115,21 @@ async function bootstrap() {
     if (!u || !canImportCrm(u)) { res.status(403).json({ error: "Importar a base exige permissão do Master." }); return null; }
     return u;
   };
+  /** Anexo do e-mail a parceiros. Só Master. Verificado pelo conteúdo e guardado só na memória. */
+  const mailUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_TOTAL_BYTES, files: 1 } });
+  app.post("/api/admin/mail-attachment", async (req, res) => {
+    const { userFromRequest } = await import("./_core/auth");
+    const u = await userFromRequest(req);
+    if (!u || u.role !== "master" || u.mustChangePassword) return res.status(403).json({ error: "Só o Master anexa arquivos." });
+    if (tooManyTries(`mailfile:${u.id}`, 40)) return res.status(429).json({ error: "Muitos arquivos seguidos. Aguarde alguns minutos." });
+    mailUpload.single("file")(req, res, (err: unknown) => {
+      if (err || !req.file) return res.status(400).json({ error: "Arquivo inválido ou maior que 10 MB." });
+      // o multer lê o nome como latin1; volta para UTF-8 para manter os acentos
+      const r = keepAttachment(u.id, Buffer.from(req.file.originalname, "latin1").toString("utf8"), req.file.buffer);
+      if (!r.ok) return res.status(400).json({ error: r.reason });
+      res.json(r);
+    });
+  });
   /** HTML ou JSON do CRM de origem. mode=merge (padrão) ou replace. */
   app.post("/api/admin/crm-import", crmUpload.single("file"), async (req, res) => {
     const u = await masterOnly(req, res); if (!u) return;

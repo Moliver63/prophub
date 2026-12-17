@@ -1,0 +1,1 @@
+ALTER TABLE "partner_emails" ADD COLUMN "files" text DEFAULT '' NOT NULL;

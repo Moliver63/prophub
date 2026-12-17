@@ -8,6 +8,7 @@ import { db } from "../db";
 import { env } from "../env";
 import { partners, crmRecords, partnerEmails, sentMessages } from "../schema";
 import { router, masterProcedure, audit } from "./trpc";
+import { takeAttachments, MAX_FILES } from "./mailAttachments";
 import { sendMail, mailLayout } from "./integrations/notify";
 import { tooManyTries } from "./google";
 import { isHouse } from "./hub/manual";
@@ -21,6 +22,7 @@ const content = z.object({
   subject: z.string().trim().min(3, "Escreva o assunto.").max(200),
   body: z.string().trim().min(10, "Escreva a mensagem.").max(20000),
   attachContract: z.boolean().default(false),
+  fileIds: z.array(z.string().max(40)).max(MAX_FILES, "No máximo 5 arquivos.").default([]),
 });
 
 const copies = z.string().max(600).default("").transform((raw, ctx) => {
@@ -60,9 +62,12 @@ function contractAttachment() {
 }
 
 /** Respostas voltam para a caixa de entrada; sem endereço configurado, voltam para quem enviou. */
-function mailOpts(actorEmail: string, attach: boolean) {
+function mailOpts(actor: { id: number; email: string }, input: { attachContract: boolean; fileIds: string[] }) {
   const from = env.mailInboxFrom || undefined;
-  return { from, replyTo: from ? from.replace(/^.*<([^>]+)>.*$/, "$1") : actorEmail, ...(attach ? { attachments: contractAttachment() } : {}) };
+  const extra = takeAttachments(actor.id, input.fileIds);
+  if (!extra.ok) throw new TRPCError({ code: "BAD_REQUEST", message: extra.reason });
+  const attachments = [...(input.attachContract ? contractAttachment() : []), ...extra.files.map((f) => ({ filename: f.filename, content: f.content.toString("base64") }))];
+  return { opts: { from, replyTo: from ? from.replace(/^.*<([^>]+)>.*$/, "$1") : actor.email, ...(attachments.length ? { attachments } : {}) }, files: extra.files.map((f) => f.filename).join(", ") };
 }
 
 const sending = new Set<string>();
@@ -104,7 +109,7 @@ export const partnerMailRouter = router({
     const [t] = await targets(input.source, [input.id]);
     if (!t) throw new TRPCError({ code: "NOT_FOUND", message: "Cadastro não encontrado." });
     const m = renderPartnerMail(input.subject, input.body, t, ctx.user.name);
-    const r = await sendMail(ctx.user.email, `[Teste] ${m.subject}`, m.html, mailOpts(ctx.user.email, input.attachContract));
+    const r = await sendMail(ctx.user.email, `[Teste] ${m.subject}`, m.html, mailOpts(ctx.user, input).opts);
     if (!r.ok) throw new TRPCError({ code: "BAD_GATEWAY", message: "O teste não saiu. Veja o motivo no Registro do sistema, em E-mails." });
     return { to: ctx.user.email, simulated: !!r.dev };
   }),
@@ -112,7 +117,7 @@ export const partnerMailRouter = router({
   send: masterProcedure.input(content.extend({ source, ids: z.array(z.number().int()).min(1).max(MAX_RECIPIENTS), repeat: z.boolean().default(false), cc: copies, bcc: copies })).mutation(async ({ input, ctx }) => {
     if (tooManyTries(`partnermail:${ctx.user.id}`, 20)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Muitos envios seguidos. Aguarde alguns minutos." });
     const list = await targets(input.source, [...new Set(input.ids)]);
-    const opts = mailOpts(ctx.user.email, input.attachContract);
+    const { opts, files } = mailOpts(ctx.user, input);
     const results: { id: number; name: string; status: "enviado" | "falhou" | "simulado" | "sem_email" | "repetido" }[] = [];
     const seen = new Set<string>();
     for (const t of list) {
@@ -128,7 +133,7 @@ export const partnerMailRouter = router({
         const cc = input.cc.filter((e) => e !== t.email), bcc = input.bcc.filter((e) => e !== t.email && !cc.includes(e));
         const r = await sendMail(t.email, m.subject, m.html, { ...opts, cc, bcc });
         const status = !r.ok ? "falhou" : r.dev ? "simulado" : "enviado";
-        await db.insert(partnerEmails).values({ source: input.source, refId: t.id, toAddress: t.email, purpose: input.purpose, subject: m.subject, body: m.text, attachContract: input.attachContract, cc: cc.join(", "), bcc: bcc.join(", "), status, sentBy: ctx.user.email });
+        await db.insert(partnerEmails).values({ source: input.source, refId: t.id, toAddress: t.email, purpose: input.purpose, subject: m.subject, body: m.text, attachContract: input.attachContract, cc: cc.join(", "), bcc: bcc.join(", "), files, status, sentBy: ctx.user.email });
         if (r.ok) await db.insert(sentMessages).values({ toAddress: t.email, subject: m.subject, body: m.text, sentBy: ctx.user.email });
         results.push({ id: t.id, name: t.name, status });
         if (!r.dev) await pause(600); // limite do Resend: 2 envios por segundo
