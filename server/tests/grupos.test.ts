@@ -88,6 +88,7 @@ test("API oficial: cria, busca o link depois e cai para manual quando recusa", a
     return new Response(JSON.stringify({ data: { groups: made.map((subject, i) => ({ id: `g${i}`, subject })) } }));
   }) as any;
   try {
+    await M.db.insert(M.s.appSettings).values({ key: "whatsapp_groups", value: { enabled: true, auto: true } });
     const a = await liquidated();
     assert.equal((await groupsOf(a.closingId))[0].status, "criando");
     await M.groups.pollGroups();
@@ -98,4 +99,40 @@ test("API oficial: cria, busca o link depois e cai para manual quando recusa", a
     const [g] = await groupsOf(b.closingId);
     assert.equal(g.status, "manual"); assert.match(g.note, /OBA/);
   } finally { globalThis.fetch = real; M.env.whatsappGroups = false; }
+});
+
+test("configuração: só o Master, token cifrado e nunca devolvido, só liga depois do teste", async () => {
+  const token = "EAAtoken-de-teste-ficticio-1234567890";
+  await assert.rejects(caller(staff).groups.config(), /Master/);
+  await assert.rejects(caller(master).groups.saveCredentials({ phoneId: "../me", token }));
+  await caller(master).groups.saveCredentials({ phoneId: "123456789", token });
+  const cfg = await caller(master).groups.config();
+  assert.ok(!JSON.stringify(cfg).includes(token));
+  assert.equal(cfg.tokenEnd, "7890"); assert.equal(cfg.ready, false);
+  assert.ok(!JSON.stringify(await M.db.select().from(M.s.appSettings)).includes(token), "gravado cifrado");
+  await assert.rejects(caller(master).groups.activate({ enabled: true, auto: false }), /Teste/);
+
+  const real = globalThis.fetch; const made: string[] = []; let oba = false;
+  globalThis.fetch = (async (url: any, init?: any) => {
+    const u = String(url);
+    if (init?.method === "POST") { made.push(JSON.parse(init.body).subject); return new Response("{}"); }
+    if (u.includes("/groups")) return oba ? new Response(JSON.stringify({ data: { groups: [] } })) : new Response(JSON.stringify({ error: { code: 131215, message: "not eligible" } }), { status: 400 });
+    return new Response(JSON.stringify({ display_phone_number: "+55 47 90000-0000", verified_name: "Teste", official_business_account: { oba_status: "NOT_STARTED" } }));
+  }) as any;
+  try {
+    const bad = await caller(master).groups.testConnection();
+    assert.equal(bad.ok, false); assert.match(bad.steps.at(-1).detail, /Oficial.*NOT_STARTED/);
+    oba = true;
+    assert.equal((await caller(master).groups.testConnection()).ok, true);
+    await caller(master).groups.activate({ enabled: true, auto: false });
+    const a = await liquidated();
+    const [g] = await groupsOf(a.closingId);
+    assert.equal(g.status, "manual"); assert.equal(made.length, 0, "sem o clique nada é pedido à Meta");
+    await Promise.all([caller(staff).groups.confirm({ id: g.id }), caller(staff).groups.confirm({ id: g.id })]);
+    assert.equal(made.length, 1, "dois cliques, um pedido");
+    assert.equal((await groupsOf(a.closingId))[0].status, "criando");
+    await caller(master).groups.activate({ enabled: true, auto: true });
+    await liquidated();
+    assert.equal(made.length, 2, "automático cria sem clique");
+  } finally { globalThis.fetch = real; await caller(master).groups.removeCredentials(); }
 });

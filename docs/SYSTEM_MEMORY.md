@@ -149,3 +149,4 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 ## Sessão 20 (17/12/2026): grupo de WhatsApp no fechamento de câmbio (ramo grupo-whatsapp-fechamento)
 - Auditoria: não havia criação automática (só o registro "Grupo (manual)" no compartilhamento e o aviso interno de nova demanda).
 - Implementado com migração 0018 (aditiva). Detalhes em GRUPOS_WHATSAPP.md. Sem deploy.
+- Depois: configuração no admin (token cifrado, teste, ativação), manual para leigos, um clique para confirmar. Telas conferidas em navegador local (desktop e celular) com dados fictícios. API oficial só testada com respostas simuladas.

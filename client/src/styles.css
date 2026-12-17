@@ -701,3 +701,18 @@ fieldset.chk { border: 0; padding: 0; margin: 0; display: flex; flex-direction: 
 .versions table td, .versions table th { vertical-align: top; }
 .verify-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; border-left: 3px solid var(--amber); background: var(--amber-50); margin-bottom: 16px; }
 tr.reversed td { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); } tr.reversed td:last-child { text-decoration: none; }
+
+/* Grupos de câmbio */
+.gr-tabs { margin-bottom: var(--s4); flex-wrap: wrap; }
+.gr-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: var(--s3); max-width: 520px; font-size: 13.5px; font-weight: 600; }
+.gr-field input { font-weight: 400; width: 100%; }
+.gr-check { display: flex; align-items: center; gap: 8px; margin-bottom: var(--s3); }
+.gr-check input { width: auto; }
+.gr-steps, .gr-people { list-style: none; padding: 0; margin: var(--s3) 0; }
+.gr-steps li { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 8px; }
+.gr-people li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.gr-preview { background: var(--blue-50); border-radius: 8px; padding: 10px 12px; overflow-wrap: anywhere; }
+.gr-how { padding-left: 18px; } .gr-actions { flex-wrap: wrap; margin-top: var(--s3); }
+.gr-inline { margin-bottom: var(--s3); }
+.manual { max-width: 760px; } .manual li { margin-bottom: 6px; line-height: 1.55; }
+.manual a { text-decoration: underline; overflow-wrap: anywhere; }

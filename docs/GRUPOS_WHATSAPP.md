@@ -7,8 +7,11 @@ Ao liquidar um câmbio no hub (ou lançar um fechamento de produto "Câmbio" à 
 2. Colar o link de convite. O sistema envia o convite por e-mail e libera o botão "Enviar no WhatsApp".
 
 ## API oficial (opcional)
-`WHATSAPP_GROUPS_ENABLED=1`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`. Exige conta comercial oficial (OBA) e número na Cloud API. Máximo de 8 participantes, entrada só por convite. A cada 60 s o link é buscado; se a Meta recusar ou passar de 30 min, o registro volta para manual com o motivo.
-Referência: https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/
+Configurada pelo Master em Painel > Grupos de câmbio > Configuração: ID do número, token (cifrado com chave derivada do JWT_SECRET), teste de conexão e ativação. O manual para leigos está na aba "Manual passo a passo". Com a API ligada, o padrão é um clique em "Confirmar e criar grupo"; há opção de criar sozinho ao liquidar. Variáveis `WHATSAPP_*` ainda valem enquanto nada for salvo pela tela.
+
+## Antes de publicar
+1. Backup do banco de produção: `pg_dump "<External Database URL do Render>" -Fc -f backup-AAAA-MM-DD.dump` e conferir com `pg_restore -l`.
+2. Só então juntar ao `main`. As migrações (0018) rodam no boot.
 
 ## Limites
 - Não há liquidação parcial no hub: um fechamento por consulta. Parciais lançadas como fechamentos separados geram um grupo cada.

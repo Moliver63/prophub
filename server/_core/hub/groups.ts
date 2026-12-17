@@ -11,19 +11,17 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { db } from "../../db";
-import { env } from "../../env";
 import { closingGroups, closings, demands, hubClients, inquiries, users } from "../../schema";
-import { router, staffProcedure, audit } from "../trpc";
+import { router, staffProcedure, masterProcedure, audit } from "../trpc";
+import { GRAPH, groupsConfig, publicConfig, saveCredentials, saveActivation, removeCredentials, testConnection } from "./groupsConfig";
 import { sendMail, mailLayout } from "../integrations/notify";
 import { normalizePhoneBR } from "../../../shared/contact";
 import { INVITE_LINK_RE, groupSubject, groupDescription, inviteMessage, isFxProduct } from "../../../shared/fxgroup";
 
 type Group = typeof closingGroups.$inferSelect;
 type Participant = Group["participants"][number];
-const GRAPH = "https://graph.facebook.com/v21.0";
 const WAIT_LIMIT_MS = 30 * 60_000;
 
-const apiReady = () => env.whatsappGroups && !!env.whatsappToken && !!env.whatsappPhoneId;
 const phone = (v?: string | null) => (v ? normalizePhoneBR(v) : null);
 const byId = async (id: number) => (await db.select().from(closingGroups).where(eq(closingGroups.id, id)).limit(1))[0];
 const byClosing = async (closingId: number) => (await db.select().from(closingGroups).where(eq(closingGroups.closingId, closingId)).limit(1))[0];
@@ -45,9 +43,10 @@ async function resolve(c: typeof closings.$inferSelect) {
 }
 
 async function graph(path: string, body?: unknown): Promise<any> {
+  const { token } = await groupsConfig();
   const r = await fetch(`${GRAPH}/${path}`, {
     method: body ? "POST" : "GET",
-    headers: { Authorization: `Bearer ${env.whatsappToken}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+    headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(10_000),
   });
@@ -58,9 +57,10 @@ async function graph(path: string, body?: unknown): Promise<any> {
 
 /** Procura o grupo pelo nome (único por fechamento), percorrendo as páginas da Meta. */
 async function findGroup(subject: string): Promise<string | null> {
+  const { phoneId } = await groupsConfig();
   let after = "";
   for (let page = 0; page < 10; page++) {
-    const j = await graph(`${env.whatsappPhoneId}/groups?limit=100${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+    const j = await graph(`${phoneId}/groups?limit=100${after ? `&after=${encodeURIComponent(after)}` : ""}`);
     const hit = (j?.data?.groups ?? []).find((g: any) => g.subject === subject);
     if (hit) return hit.id;
     after = j?.paging?.cursors?.after ?? "";
@@ -72,7 +72,7 @@ async function findGroup(subject: string): Promise<string | null> {
 async function requestByApi(g: Group) {
   try {
     // um pedido anterior que estourou o tempo pode ter criado o grupo: procura antes de pedir outro
-    if (!(await findGroup(g.subject))) await graph(`${env.whatsappPhoneId}/groups`, { messaging_product: "whatsapp", subject: g.subject, description: groupDescription(g.reference) });
+    if (!(await findGroup(g.subject))) await graph(`${(await groupsConfig()).phoneId}/groups`, { messaging_product: "whatsapp", subject: g.subject, description: groupDescription(g.reference) });
     await patch(g.id, { status: "criando", provider: "api", note: null, requestedAt: new Date() });
   } catch (e) {
     await patch(g.id, { status: "manual", provider: "manual", note: `API oficial não criou o grupo: ${String((e as Error).message).slice(0, 200)}` });
@@ -87,7 +87,7 @@ async function emailInvites(id: number) {
   for (const p of g.participants) {
     if (p.email && !p.emailedAt) {
       const r = await sendMail(p.email, `Grupo de WhatsApp do seu câmbio (${g.reference})`, mailLayout("Convite para o grupo", `<p>${esc(inviteMessage(p.name, g.reference, g.inviteLink))}</p><p><a href="${esc(g.inviteLink)}">Entrar no grupo</a></p>`));
-      participants.push({ ...p, emailedAt: r.ok ? new Date().toISOString() : null });
+      participants.push({ ...p, emailedAt: r.ok ? new Date().toISOString() : null, simulated: !!("dev" in r && r.dev) });
     } else participants.push(p);
   }
   await patch(id, { participants });
@@ -102,10 +102,13 @@ export async function ensureClosingGroup(closingId: number, actor: string): Prom
     const { reference, participants } = await resolve(c);
     const [g] = await db.insert(closingGroups).values({
       closingId, status: "manual", reference, subject: groupSubject(reference), participants, createdBy: actor,
-      note: apiReady() ? null : "API oficial de grupos desligada: crie o grupo no celular e cole o link aqui.",
     }).onConflictDoNothing().returning();
     if (!g) return (await byClosing(closingId)) ?? null;
-    if (apiReady()) await requestByApi(g);
+    const cfg = await groupsConfig();
+    if (cfg.ready && cfg.auto) {
+      const [lock] = await db.update(closingGroups).set({ status: "criando", requestedAt: new Date() }).where(and(eq(closingGroups.id, g.id), eq(closingGroups.status, "manual"))).returning();
+      if (lock) await requestByApi(lock);
+    }
     await audit(actor, "group.prepare", "closing", closingId, { groupId: g.id });
     return (await byId(g.id)) ?? null;
   } catch (e) {
@@ -150,6 +153,33 @@ async function required(id: number) {
 
 /** Só a equipe (master e analista) vê e opera os grupos. */
 export const groupsRouter = router({
+  config: masterProcedure.query(() => publicConfig()),
+  saveCredentials: masterProcedure.input(z.object({
+    phoneId: z.string().trim().regex(/^\d{6,25}$/, "O ID do número tem só dígitos. Copie o 'ID do número de telefone', não o número."),
+    token: z.string().trim().min(20, "O token parece incompleto.").max(600).regex(/^\S+$/, "O token não tem espaços.").optional(),
+  })).mutation(async ({ input, ctx }) => {
+    await saveCredentials(input.phoneId, input.token, ctx.user.email);
+    await audit(ctx.user.email, "group.config.credentials", "settings", "whatsapp_groups", { tokenTrocado: !!input.token });
+    return { ok: true };
+  }),
+  testConnection: masterProcedure.mutation(async ({ ctx }) => {
+    const r = await testConnection(ctx.user.email);
+    await audit(ctx.user.email, "group.config.test", "settings", "whatsapp_groups", { ok: r.ok });
+    return r;
+  }),
+  activate: masterProcedure.input(z.object({ enabled: z.boolean(), auto: z.boolean() })).mutation(async ({ input, ctx }) => {
+    if (input.enabled && !(await groupsConfig()).lastTest?.ok) throw new TRPCError({ code: "BAD_REQUEST", message: "Teste a conexão com sucesso antes de ligar." });
+    await saveActivation(input.enabled, input.enabled && input.auto, ctx.user.email);
+    await audit(ctx.user.email, "group.config.activate", "settings", "whatsapp_groups", input);
+    return { ok: true };
+  }),
+  removeCredentials: masterProcedure.mutation(async ({ ctx }) => {
+    await removeCredentials(ctx.user.email);
+    await audit(ctx.user.email, "group.config.remove", "settings", "whatsapp_groups");
+    return { ok: true };
+  }),
+  /** Quantos grupos ainda esperam uma ação da equipe (número no menu). */
+  pending: staffProcedure.query(async () => (await db.select({ id: closingGroups.id }).from(closingGroups).where(eq(closingGroups.status, "manual"))).length),
   list: staffProcedure.query(async () => {
     const rows = await db.select().from(closingGroups).orderBy(desc(closingGroups.id)).limit(200);
     const without = await db.select({ id: closings.id, clientName: closings.clientName, closedAt: closings.closedAt }).from(closings)
@@ -157,8 +187,8 @@ export const groupsRouter = router({
       .where(and(isNull(closingGroups.id), isNull(closings.reversedAt), inArray(sql`lower(trim(${closings.product}))`, ["câmbio", "cambio"])))
       .orderBy(desc(closings.id)).limit(20);
     return {
-      apiReady: apiReady(),
-      rows: rows.map((g) => ({ ...g, messages: g.participants.map((p) => (g.inviteLink ? inviteMessage(p.name, g.reference, g.inviteLink) : null)) })),
+      apiReady: (await groupsConfig()).ready,
+      rows: rows.map((g) => ({ ...g, preview: inviteMessage(g.participants[0]?.name ?? "", g.reference, g.inviteLink ?? "[link do grupo]"), messages: g.participants.map((p) => (g.inviteLink ? inviteMessage(p.name, g.reference, g.inviteLink) : null)) })),
       without,
       description: rows.length ? Object.fromEntries(rows.map((g) => [g.id, groupDescription(g.reference)])) : {},
     };
@@ -189,12 +219,12 @@ export const groupsRouter = router({
     await audit(ctx.user.email, "group.contact", "closing", g.closingId, { role: input.role });
     return { ok: true };
   }),
-  retryApi: staffProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
+  confirm: staffProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
     const g = await required(input.id);
-    if (!apiReady()) throw new TRPCError({ code: "BAD_REQUEST", message: "API oficial de grupos desligada." });
+    if (!(await groupsConfig()).ready) throw new TRPCError({ code: "BAD_REQUEST", message: "API oficial de grupos desligada." });
     // troca de estado atômica: dois cliques não fazem dois pedidos
     const lock = await db.update(closingGroups).set({ status: "criando", requestedAt: new Date() }).where(and(eq(closingGroups.id, g.id), eq(closingGroups.status, "manual"))).returning();
-    if (lock.length) { await requestByApi(lock[0]); await audit(ctx.user.email, "group.retry", "closing", g.closingId); }
+    if (lock.length) { await requestByApi(lock[0]); await audit(ctx.user.email, "group.confirm", "closing", g.closingId); }
     return { ok: true };
   }),
   /** Grupo criado no celular: a equipe cola o link de convite. */

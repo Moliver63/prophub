@@ -598,7 +598,7 @@ export const closingGroups = pgTable("closing_groups", {
   provider: text("provider").notNull().default("manual"),
   subject: text("subject").notNull(),
   reference: text("reference").notNull(),
-  participants: jsonb("participants").$type<{ role: "cliente" | "assessor"; name: string; phone: string | null; email: string | null; emailedAt?: string | null }[]>().notNull(),
+  participants: jsonb("participants").$type<{ role: "cliente" | "assessor"; name: string; phone: string | null; email: string | null; emailedAt?: string | null; simulated?: boolean }[]>().notNull(),
   externalId: text("external_id"),
   inviteLink: text("invite_link"),
   /** motivo da alternativa manual ou erro da API */

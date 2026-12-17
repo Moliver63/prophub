@@ -76,6 +76,8 @@ export default function Admin() {
   const fxWaiting = fxq.data ?? 0;
   const mailq = trpc.admin.emailsCountUnread.useQuery(undefined, { enabled: me.data?.role === "master", refetchInterval: 60_000 });
   const unreadMail = mailq.data ?? 0;
+  const grq = trpc.groups.pending.useQuery(undefined, { enabled: !!me.data && ["master", "analista"].includes(me.data.role), refetchInterval: 60_000 });
+  const groupsWaiting = grq.data ?? 0;
   /** Pedido de cotação à equipe aparece no menu mesmo com a aba de câmbio oculta. */
   const shows = (i: Item) => mods.show(i.mod) || (i.mod === "hub_cambio" && fxWaiting > 0);
   const utils = trpc.useUtils();
@@ -95,7 +97,7 @@ export default function Admin() {
     case "/admin/painel": page = <Dashboard />; break;
     case "/admin/pipeline": page = <Pipeline />; break;
     case "/admin/fechamentos": page = <Closings master={isMaster} />; break;
-    case "/admin/grupos": page = <Groups />; break;
+    case "/admin/grupos": page = <Groups isMaster={isMaster} />; break;
     case "/admin/cambio": page = <CambioDesk />; break;
     case "/admin/parceiros": page = <PartnersAdmin />; break;
     case "/admin/aliquotas": page = <RatesAdmin isMaster={isMaster} />; break;
@@ -109,7 +111,7 @@ export default function Admin() {
     default: page = <Inicio waiting={waiting} fxWaiting={fxWaiting} />;
   }
   const on = (i: Item) => (i.match ? i.match(loc) : loc === i.to);
-  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`} aria-label={collapsed ? i.label : undefined} onMouseEnter={showTip(i.label)} onMouseLeave={() => setTip(null)} onFocus={showTip(i.label)} onBlur={() => setTip(null)}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span>{i.to === "/admin/emails" && unreadMail > 0 && <span className="nb-badge" aria-label={`${unreadMail} e-mail(s) não lido(s)`}>{unreadMail}</span>}{i.to === "/admin/usuarios" && waiting > 0 && <span className="nb-badge" aria-label={`${waiting} cadastro(s) aguardando aprovação`}>{waiting}</span>}{i.to === "/admin/cambio" && fxWaiting > 0 && <span className="nb-badge" aria-label={`${fxWaiting} pedido(s) aguardando cotação`}>{fxWaiting}</span>}</Link>;
+  const btn = (i: Item) => <Link key={i.to} href={i.to} aria-current={on(i) ? "page" : undefined} className={`nb ${on(i) ? "on" : ""}`} aria-label={collapsed ? i.label : undefined} onMouseEnter={showTip(i.label)} onMouseLeave={() => setTip(null)} onFocus={showTip(i.label)} onBlur={() => setTip(null)}><span className="nb-ico" aria-hidden="true"><Icon name={i.icon} size={18} /></span><span className="nb-lbl">{i.label}</span>{i.to === "/admin/emails" && unreadMail > 0 && <span className="nb-badge" aria-label={`${unreadMail} e-mail(s) não lido(s)`}>{unreadMail}</span>}{i.to === "/admin/usuarios" && waiting > 0 && <span className="nb-badge" aria-label={`${waiting} cadastro(s) aguardando aprovação`}>{waiting}</span>}{i.to === "/admin/grupos" && groupsWaiting > 0 && <span className="nb-badge" aria-label={`${groupsWaiting} grupo(s) aguardando`}>{groupsWaiting}</span>}{i.to === "/admin/cambio" && fxWaiting > 0 && <span className="nb-badge" aria-label={`${fxWaiting} pedido(s) aguardando cotação`}>{fxWaiting}</span>}</Link>;
   return (
     <div className="adm">
       <header className="adm-head">
