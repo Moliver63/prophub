@@ -166,3 +166,9 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - O endereço vem sempre do cadastro, nunca da tela. O PDF do contrato está em `server/assets/contrato-cotacao-v1.pdf`: ao mudar `docs/CONTRATO_API_COTACAO.md`, gerar o PDF de novo.
 - Respostas voltam para `MAIL_INBOX_FROM` (caixa do painel); sem a variável, para o e-mail de quem enviou.
 - Não testado com o Resend real nem em produção.
+
+## Sessão 23 (19/12/2026): domínio próprio para os usuários (ramo dominio-proprio)
+- Auditoria: em produção o login com Google mandava o retorno para `https://prophub-5xby.onrender.com/api/auth/google/callback` (conferido no redirecionamento de `/api/auth/google` em 19/12). Como o cookie `ph_goauth` é gravado em propositohub.com.br, o login com Google começado no domínio cai em "sessão expirada". Os links de e-mail (convite, redefinir senha, confirmar e-mail, acesso liberado, indicador, avisos do hub e da mesa de câmbio) e o endereço MCP usam `APP_URL`; o endereço do onrender.com abria o site sem redirecionar.
+- Código: `shared/canonical.ts` (regra pura, testes em `shared/canonical.test.ts`) e middleware no `server/index.ts`. Quando `APP_URL` é domínio próprio, qualquer outro host (onrender.com, www) recebe 301 (GET/HEAD) ou 308 (demais) para o mesmo caminho no domínio. Ficam de fora `/api/health`, `/api/webhook/*` e `/mcp`. Com `APP_URL` local ou do onrender.com nada muda.
+- Para valer: cadastrar o callback novo no Google Cloud, trocar `APP_URL` para `https://propositohub.com.br` e deixar `GOOGLE_CALLBACK_URL` vazio ou no domínio, depois publicar. E-mails já enviados com link do onrender.com continuam funcionando pelo redirecionamento.
+

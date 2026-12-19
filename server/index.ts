@@ -21,6 +21,7 @@ import { verifySvix, handleResendEvent } from "./_core/integrations/inbox";
 import { RateLimiter, APP_RULES } from "../shared/ratelimit";
 import { verifyUpload, KIND_EXT, SAFE_NAME } from "../shared/uploadcheck";
 import { initStorage, putFile, openFile, contentTypeOf, storageDriver } from "./_core/storage";
+import { canonicalRedirect } from "../shared/canonical";
 
 async function bootstrap() {
   await initDb();
@@ -39,6 +40,12 @@ async function bootstrap() {
 
   const app = express();
   app.set("trust proxy", 1);
+  // Domínio único: quem chega pelo endereço do onrender.com ou pelo www vai para o domínio de APP_URL (301/308).
+  // Só age quando APP_URL é um domínio próprio; saúde, webhooks e MCP ficam de fora.
+  app.use((req, res, next) => {
+    const to = canonicalRedirect(env.appUrl, req.headers.host, req.method, req.originalUrl);
+    return to ? res.redirect(to.status, to.location) : next();
+  });
   // Webhook do Resend (caixa de entrada): corpo bruto, porque a assinatura vale sobre os bytes exatos. Antes do express.json.
   app.post("/api/webhook/resend", express.raw({ type: "application/json", limit: "2mb" }), async (req, res) => {
     const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from("");
