@@ -22,7 +22,7 @@ Tabelas: `auth_identities` (provider+subject únicos, um Google por usuário) e 
 
 ## Google Cloud Console
 - Tipo: Aplicativo da Web. Escopos: `openid`, `email`, `profile`.
-- URI de redirecionamento autorizado: `https://propositohub.com.br/api/auth/google/callback`. Manter também o antigo `https://prophub-5xby.onrender.com/api/auth/google/callback` até a troca de `APP_URL` estar publicada.
+- URI de redirecionamento autorizado: `https://propositohub.com.br/api/auth/google/callback`. O antigo `https://prophub-5xby.onrender.com/api/auth/google/callback` pode ficar cadastrado: desde 19/12/2026 o site usa só o domínio.
 - Origem JavaScript autorizada: não é necessária (o fluxo é todo por redirecionamento no servidor).
 - Tela de consentimento OAuth: página inicial, política de privacidade e termos em `https://propositohub.com.br`, e `propositohub.com.br` em domínios autorizados.
 - O retorno do Google precisa cair no mesmo domínio em que o login começou, porque o cookie de segurança (`ph_goauth`) é do domínio. Com `APP_URL` no domínio próprio e `GOOGLE_CALLBACK_URL` vazio (ou igual ao domínio), tudo fica em `propositohub.com.br`. Um retorno que ainda chegue pelo onrender.com é redirecionado ao domínio com o código (`shared/canonical.ts`).
