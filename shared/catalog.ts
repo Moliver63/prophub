@@ -106,26 +106,30 @@ export const DOC_GROUPS: Record<string, DocGroup> = {
     key: "cambio_pf",
     label: "Câmbio · Pessoa Física",
     docs: [
-      { key: "energia60", label: "Conta de energia", hint: "Emissão em até 60 dias.", required: true },
+      { key: "energia60", label: "Conta de energia ou comprovante de residência", hint: "Emissão em até 60 dias, ou outro comprovante aceito pelo banco.", required: true },
       { key: "rg_cnh", label: "RG ou CNH vigente", required: true },
       { key: "procuracoes", label: "Cópia das procurações vigentes, se houver" },
-      { key: "dirpf", label: "DIRPF completa do ano vigente", hint: "Declaração e recibo de entrega.", required: true },
-      { key: "cbe", label: "Declaração de Capitais Brasileiros no Exterior (CBE), se aplicável", hint: "Exigida quando o total de ativos no exterior é de pelo menos US$ 1 milhão, ou equivalente, em 31 de dezembro do ano-base. Confirme os critérios no Banco Central." },
+      { key: "dirpf", label: "DIRPF completa do exercício pertinente", hint: "Declaração e recibo de entrega.", required: true },
+      { key: "origem_recursos", label: "Documentos de origem patrimonial ou financeira, conforme o risco", hint: "Pedidos pelo banco conforme a finalidade e o valor da operação." },
+      { key: "cbe", label: "Declaração de Capitais Brasileiros no Exterior (CBE), se aplicável", hint: "Exigida do residente com ativos no exterior (todos os países) somando US$ 1 milhão ou mais em 31 de dezembro de cada ano-base. A declaração trimestral segue regra própria (US$ 100 milhões nas datas-base). Confirme os critérios no Banco Central." },
       { key: "kyc_cambio", label: "Formulário KYC de câmbio", required: true },
+      { key: "complementos", label: "Complementos conforme a finalidade, se houver", hint: "Ex.: extrato de mesma titularidade, fatura ou contrato, comprovante de investimento ou resgate, escritura ou contrato de imóvel, comprovante de doação, matrícula escolar, contrato de mútuo." },
     ],
   },
   cambio_pj: {
     key: "cambio_pj",
     label: "Câmbio · Pessoa Jurídica",
     docs: [
-      { key: "contrato_social", label: "Contrato social e última alteração", hint: "Havendo sócio PJ, envie contratos, estatutos e atas até identificar as pessoas físicas na cadeia societária.", required: true },
-      { key: "energia_empresa", label: "Conta de energia da empresa", hint: "Emissão em até 60 dias.", required: true },
-      { key: "energia_socios", label: "Conta de energia dos sócios", hint: "Emissão em até 60 dias.", required: true },
+      { key: "contrato_social", label: "Contrato ou estatuto social, alterações e atas pertinentes", hint: "Havendo sócio PJ, envie contratos, estatutos e atas até identificar as pessoas físicas e os beneficiários finais, conforme o banco.", required: true },
+      { key: "organograma", label: "Organograma societário, quando o banco pedir" },
+      { key: "energia_empresa", label: "Comprovante de endereço da empresa (conta de energia)", hint: "Emissão em até 60 dias.", required: true },
+      { key: "energia_socios", label: "Comprovante de endereço dos sócios (conta de energia)", hint: "Emissão em até 60 dias.", required: true },
       { key: "rg_socios", label: "RG ou CNH dos sócios e representantes legais", required: true },
-      { key: "procuracoes", label: "Cópia das procurações vigentes, se houver" },
+      { key: "procuracoes", label: "Procurações atualizadas e poderes de assinatura, se houver" },
       { key: "faturamento12", label: "Declaração de faturamento dos últimos 12 meses", hint: "Assinada pelo contador e pelo representante legal.", required: true },
-      { key: "balanco_dre1", label: "Balanço patrimonial e DRE do último ano", hint: "Assinados pelo contador e pelo representante legal.", required: true },
+      { key: "balanco_dre1", label: "Balanço patrimonial e DRE do último exercício", hint: "Assinados pelo contador e pelo representante legal.", required: true },
       { key: "kyc_cambio", label: "Formulário KYC de câmbio", required: true },
+      { key: "complementos", label: "Complementos conforme a natureza da operação, se houver", hint: "Ex.: pro forma ou invoice, contratos, BL/AWB, DI/DUIMP, DU-E, comprovação de entrega de serviço, NBS, mútuo, atos de capital, atas de dividendos, SCE e comprovantes fiscais." },
     ],
   },
   ma: {
@@ -134,6 +138,18 @@ export const DOC_GROUPS: Record<string, DocGroup> = {
     docs: [{ key: "valuation", label: "Valuation da empresa ou do grupo, se já disponível" }],
   },
 };
+
+/**
+ * Demanda econômica de câmbio (manual operacional v001, item 3.2). A finalidade real, e não a menor
+ * alíquota, define o enquadramento; por isso ela é obrigatória. O resto ajuda a mesa e o banco.
+ */
+const FX_DEMAND_FIELDS: FieldDef[] = [
+  { key: "sentido", label: "Ingresso ou remessa", type: "select", options: ["Remessa ao exterior (compra de moeda)", "Ingresso no Brasil (venda de moeda)", "Ainda não sei"] },
+  { key: "finalidade_real", label: "Finalidade real da operação", type: "textarea", hint: "Ex.: pagar importação, receber exportação, investimento, manutenção de residente. A finalidade define o enquadramento no Banco Central.", required: true },
+  { key: "moeda_volume", label: "Moeda e volume estimado", type: "text" },
+  { key: "pais_contraparte", label: "País de origem ou destino e contraparte no exterior", type: "text", hint: "Informe também se há vínculo (mesmo grupo, familiar etc.)." },
+  { key: "data_prevista", label: "Data prevista de pagamento ou recebimento", type: "text" },
+];
 
 const creditFields: FieldDef[] = [
   { key: "tipo_operacao", label: "Tipo de operação", type: "text" },
@@ -167,6 +183,8 @@ export const SERVICES: Service[] = [
     docGroups: { PF: ["cambio_pf"], PJ: ["cambio_pj"] },
     extraFields: {
       PF: [
+        ...FX_DEMAND_FIELDS,
+        { key: "residencia_fiscal", label: "Residência fiscal, se não for o Brasil", type: "text" },
         { key: "banco", label: "Banco, agência e conta corrente", type: "text", required: true },
         { key: "conjuge", label: "Nome e CPF do cônjuge, se houver", type: "text" },
         { key: "proc_sfn", label: "Responde a processo ligado ao Sistema Financeiro Nacional?", type: "yesno", required: true },
@@ -174,6 +192,7 @@ export const SERVICES: Service[] = [
         { key: "ilicito", label: "Há envolvimento, investigação ou condenação por crime ou ato ilícito?", type: "yesno", required: true },
       ],
       PJ: [
+        ...FX_DEMAND_FIELDS,
         { key: "banco", label: "Banco, agência e conta corrente", type: "text", required: true },
         { key: "volume_mensal", label: "Volume médio mensal em moeda estrangeira", type: "text", required: true },
         { key: "administrador", label: "Telefone e e-mail do administrador ou procurador que assina", type: "text", required: true },
@@ -321,7 +340,14 @@ export const STAGES = [
 ] as const;
 export type StageKey = (typeof STAGES)[number]["key"];
 
-export const DOC_STATUS = ["pendente", "recebido", "conferido", "recusado"] as const;
+/**
+ * Ordem importa: o maior índice prevalece quando há mais de um registro do mesmo item.
+ * "dispensado" é a dispensa expressa do banco, sempre com motivo e evidência na nota.
+ */
+export const DOC_STATUS = ["pendente", "recebido", "em_analise", "conferido", "dispensado", "recusado"] as const;
+/** Status que contam como item atendido no gate de prontidão. */
+export const DOC_DONE: readonly DocStatus[] = ["recebido", "em_analise", "conferido", "dispensado"];
+export const DOC_STATUS_LABEL: Record<DocStatus, string> = { pendente: "Pendente", recebido: "Recebido", em_analise: "Em análise", conferido: "Conferido", dispensado: "Dispensado pelo banco", recusado: "Recusado" };
 export type DocStatus = (typeof DOC_STATUS)[number];
 
 export interface ChecklistItem {

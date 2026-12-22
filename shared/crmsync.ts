@@ -61,7 +61,7 @@ const stageLabel = (stage: string) => STAGES.find((s) => s.key === stage)?.label
 
 const OP_TO_PIPE: Record<string, PipeStage> = {
   proposta_solicitada: "Em análise", proposta_formal: "Em análise", aguardando_confirmacao: "Aprovado",
-  confirmada_cliente: "Formalização", contratada: "Formalização", liquidada: "Finalizado", cancelada: "Encerrado / declinado",
+  confirmada_cliente: "Formalização", nao_executada: "Aprovado", contratada: "Formalização", liquidada: "Finalizado", cancelada: "Encerrado / declinado",
 };
 export const opPipeStage = (status: string | null | undefined): PipeStage => (status ? OP_TO_PIPE[status] ?? "Em análise" : "Pré-cadastro");
 
@@ -125,9 +125,9 @@ export function inquiryToPipe(i: InquiryLike, op?: OperationLike | null): Record
     partner: op?.partnerName, origin: "Hub de câmbio", details: i.manual ? `Pedido de cotação ${i.protocol} enviado à equipe pelo hub de câmbio.` : `Consulta ${i.protocol} aberta no hub de câmbio.`, protocol: i.protocol,
   });
 }
-/** Operação liquidada vira linha em Câmbios Fechados. */
+/** Operação fechada com a instituição (contratada) ou liquidada vira linha em Câmbios Fechados. */
 export function inquiryDealToCambio(i: InquiryLike, op: OperationLike): Record<string, any> | null {
-  if (op.status !== "liquidada") return null;
+  if (op.status !== "contratada" && op.status !== "liquidada") return null;
   const p = i.params ?? {}; const qty = num(p.amountForeign); const rate = num(op.quote?.rate);
   return clean({ date: day(op.updatedAt ?? i.createdAt), name: i.clientName, bank: op.partnerName, origin: "Hub de câmbio", side: p.direction === "entrada" ? "Exportação" : p.direction === "saida" ? "Importação" : null, currency: p.currency, quantity: qty, rate, total: num(op.quote?.finalCost) ?? (qty != null && rate != null ? Math.round(qty * rate * 100) / 100 : null) });
 }

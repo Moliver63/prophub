@@ -148,6 +148,13 @@
       "when": 1797517037134,
       "tag": "0020_email_parceiros",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797520637134,
+      "tag": "0021_cambio_manual_operacional",
+      "breakpoints": true
     }
   ]
 }

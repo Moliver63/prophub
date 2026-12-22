@@ -27,7 +27,7 @@ export async function demandReadiness(demandId: number) {
   if (!d) return null;
   const docs = await db.select().from(demandDocs).where(eq(demandDocs.demandId, demandId));
   const best: Record<string, DocStatus> = {};
-  const rank: Record<string, number> = { pendente: 0, recusado: 1, recebido: 2, conferido: 3 };
+  const rank: Record<string, number> = { pendente: 0, recusado: 1, recebido: 2, em_analise: 3, conferido: 4, dispensado: 4 };
   for (const r of docs) if (r.fileName || r.status !== "pendente") {
     if (!(r.itemId in best) || rank[r.status] > rank[best[r.itemId]]) best[r.itemId] = r.status as DocStatus;
   }

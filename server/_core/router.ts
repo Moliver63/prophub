@@ -465,6 +465,8 @@ const adminRouter = router({
     return { demand: r.demand, view, indicator: ind, assessorName: as?.name ?? null };
   }),
   setDoc: staffProcedure.input(z.object({ demandId: z.number(), itemId: str(80), status: z.enum(DOC_STATUS), note: str(400).optional() })).mutation(async ({ input, ctx }) => {
+    // dispensa só com motivo e evidência do banco (manual operacional de câmbio, item 3.4)
+    if (input.status === "dispensado" && (input.note ?? "").trim().length < 5) throw new TRPCError({ code: "BAD_REQUEST", message: "Para dispensar o documento, registre o motivo e a evidência da dispensa pelo banco." });
     const rows = await db.select().from(demandDocs).where(and(eq(demandDocs.demandId, input.demandId), eq(demandDocs.itemId, input.itemId)));
     if (rows.length) await db.update(demandDocs).set({ status: input.status, note: input.note ?? null, checkedBy: ctx.user.name, updatedAt: new Date() }).where(and(eq(demandDocs.demandId, input.demandId), eq(demandDocs.itemId, input.itemId)));
     else await db.insert(demandDocs).values({ demandId: input.demandId, itemId: input.itemId, status: input.status, note: input.note, checkedBy: ctx.user.name });

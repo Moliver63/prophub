@@ -137,6 +137,7 @@
   "hub.savePartner": "-SS----",
   "hub.saveProposal": "-SS----",
   "hub.saveTaxRate": "-S-----",
+  "hub.setBankReference": "-SS----",
   "hub.setClientReferral": "-S-----",
   "hub.setPreferences": "-SSSSS-",
   "hub.share": "-SSSSS-",

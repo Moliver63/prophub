@@ -60,7 +60,8 @@ async function newManualInquiry() {
 }
 const proposal = (inquiryId: number, o: Record<string, unknown> = {}) => ({
   inquiryId, institutionId: instId, sourceReference: "REF-INTERNA-123", costRate: 5.2, clientRate: 5.25, iofPct: 1.1, irPct: 0 as const,
-  institutionFeesBrl: 80, passedFeesBrl: 50, settlementDays: 1, validUntil: future(120), clientNote: "Observação ao cliente", internalNote: "nota interna secreta", ...o,
+  institutionFeesBrl: 80, passedFeesBrl: 50, settlementDays: 1, validUntil: future(120), clientNote: "Observação ao cliente", internalNote: "nota interna secreta",
+  nature: { code: "46978", usdEquivalent: 10000 }, ...o,
 });
 
 test("propostas iniciais simultâneas criam uma única operação", async () => {
@@ -162,13 +163,15 @@ test("outro cliente não acessa a consulta nem confirma", async () => {
   await assert.rejects(caller(clientUser).hub.saveProposal(proposal(inq.id)), /equipe/);
 });
 
-test("liquidação gera o fechamento da versão confirmada com margem e comissões", async () => {
+test("fechamento confirmado pela instituição gera o fechamento da versão confirmada com margem e comissões", async () => {
   const inq = await newManualInquiry();
   const v = await caller(staff).hub.saveProposal(proposal(inq.id));
   await caller(clientUser).hub.confirm({ inquiryId: inq.id, versionId: v.versionId, accept: true });
-  await caller(staff).hub.advance({ inquiryId: inq.id, to: "contratada" });
-  const r = await caller(master).hub.advance({ inquiryId: inq.id, to: "liquidada", otherDirectCostsBrl: 20 });
+  const r = await caller(master).hub.advance({ inquiryId: inq.id, to: "contratada", otherDirectCostsBrl: 20, bankReference: "CT-778899" });
   assert.ok(r.closingId);
+  // liquidação depois: mesma linha, sem recriar receita
+  const l = await caller(staff).hub.advance({ inquiryId: inq.id, to: "liquidada", note: "Comprovante recebido" });
+  assert.equal(l.closingId, r.closingId);
   const { eq } = await import("drizzle-orm");
   const [c] = await M.db.select().from(M.s.closings).where(eq(M.s.closings.id, r.closingId));
   // spread (5,25 − 5,20) × 10.000 = 500; + 50 repassados = 550 de receita
@@ -199,4 +202,72 @@ test("fechamento manual de indicador com contrato antigo segue o resultado líqu
   await db.insert(commissionRules).values({ partyType: "indicador", indicatorId: ind.id, product: "*", pct: "50", base: "resultado_liquido", createdBy: "migracao:0013" });
   const r = await registerClosing({ product: "Crédito", clientName: "X", gross: "1000", taxes: "100", expenses: "100", indicatorId: ind.id } as any, "teste");
   assert.equal(Number(r.commission!.amount), 400);
+});
+
+/* ---------- manual operacional de câmbio v001 (22/12/2026) ---------- */
+
+test("sem enquadramento cambial válido não há proposta firme", async () => {
+  const inq = await newManualInquiry();
+  await assert.rejects(caller(staff).hub.saveProposal(proposal(inq.id, { nature: { code: "12407", usdEquivalent: 10000 } })), /Anexo III/);
+  await assert.rejects(caller(staff).hub.saveProposal(proposal(inq.id, { nature: { code: "46978", usdEquivalent: 9000 } })), /próprio valor/);
+  const ok = await caller(staff).hub.saveProposal(proposal(inq.id, { nature: { code: "12407", usdEquivalent: 10000, preferIV: true, bankAgreed: true } }));
+  const { eq } = await import("drizzle-orm");
+  const [ver] = await M.db.select().from(M.s.proposalVersions).where(eq(M.s.proposalVersions.id, ok.versionId));
+  assert.equal(ver.nature.annex, "IV"); assert.equal(ver.nature.code, "12407"); assert.ok(ver.nature.catalogVersion);
+  // o cliente vê a natureza, não a subnatureza nem a equivalência interna
+  const cv = await caller(clientUser).hub.inquiry({ id: inq.id });
+  assert.deepEqual(cv.proposal!.nature, { code: "12407", label: ver.nature.label });
+});
+
+test("contratação só depois do aceite; sem número da instituição fica referência provisória, trocada depois sem nova operação", async () => {
+  const { eq } = await import("drizzle-orm");
+  const inq = await newManualInquiry();
+  const v = await caller(staff).hub.saveProposal(proposal(inq.id));
+  await assert.rejects(caller(staff).hub.advance({ inquiryId: inq.id, to: "contratada" }), /confirmação explícita/);
+  await caller(clientUser).hub.confirm({ inquiryId: inq.id, versionId: v.versionId, accept: true });
+  const r = await caller(staff).hub.advance({ inquiryId: inq.id, to: "contratada" });
+  assert.match(r.warning ?? "", /provisória/);
+  let [op] = await M.db.select().from(M.s.operations).where(eq(M.s.operations.inquiryId, inq.id));
+  assert.equal(op.status, "contratada"); assert.equal(op.bankReferenceTemp, true); assert.ok(op.executedAt); assert.equal(op.nature.code, "46978");
+  await caller(staff).hub.setBankReference({ inquiryId: inq.id, reference: "CT-0001" });
+  [op] = await M.db.select().from(M.s.operations).where(eq(M.s.operations.inquiryId, inq.id));
+  assert.equal(op.bankReference, "CT-0001"); assert.equal(op.bankReferenceTemp, false);
+  // a mesma referência na mesma instituição não vira outra operação
+  const inq2 = await newManualInquiry();
+  const v2 = await caller(staff).hub.saveProposal(proposal(inq2.id));
+  await caller(clientUser).hub.confirm({ inquiryId: inq2.id, versionId: v2.versionId, accept: true });
+  await assert.rejects(caller(staff).hub.advance({ inquiryId: inq2.id, to: "contratada", bankReference: "CT-0001" }), /já está em outra operação/);
+  const all = await M.db.select().from(M.s.closings).where(eq(M.s.closings.inquiryId, inq2.id));
+  assert.equal(all.length, 0);
+});
+
+test("instituição não executou: sem fechamento nem receita; nova proposta pede nova confirmação", async () => {
+  const { eq } = await import("drizzle-orm");
+  const inq = await newManualInquiry();
+  const v = await caller(staff).hub.saveProposal(proposal(inq.id));
+  await caller(clientUser).hub.confirm({ inquiryId: inq.id, versionId: v.versionId, accept: true });
+  await assert.rejects(caller(staff).hub.advance({ inquiryId: inq.id, to: "nao_executada" }), /instituição informou/);
+  await caller(staff).hub.advance({ inquiryId: inq.id, to: "nao_executada", note: "Cotação expirou na mesa do banco" });
+  let [op] = await M.db.select().from(M.s.operations).where(eq(M.s.operations.inquiryId, inq.id));
+  assert.equal(op.status, "nao_executada");
+  assert.equal((await M.db.select().from(M.s.closings).where(eq(M.s.closings.inquiryId, inq.id))).length, 0);
+  await assert.rejects(caller(staff).hub.advance({ inquiryId: inq.id, to: "contratada" }), /confirmação explícita/);
+  const v2 = await caller(staff).hub.saveProposal(proposal(inq.id, { clientRate: 5.27 }));
+  [op] = await M.db.select().from(M.s.operations).where(eq(M.s.operations.inquiryId, inq.id));
+  assert.equal(op.status, "aguardando_confirmacao"); assert.equal(op.confirmedVersionId, null, "o aceite anterior não vale");
+  await caller(clientUser).hub.confirm({ inquiryId: inq.id, versionId: v2.versionId, accept: true });
+  const r = await caller(staff).hub.advance({ inquiryId: inq.id, to: "contratada", bankReference: "CT-NOVA-1" });
+  const [c] = await M.db.select().from(M.s.closings).where(eq(M.s.closings.id, r.closingId));
+  assert.equal(Number(c.closingRate), 5.27);
+});
+
+test("o histórico visto pelo cliente não traz a instituição de origem do pedido manual", async () => {
+  const inq = await newManualInquiry();
+  const v = await caller(staff).hub.saveProposal(proposal(inq.id));
+  await caller(clientUser).hub.confirm({ inquiryId: inq.id, versionId: v.versionId, accept: true });
+  await caller(staff).hub.advance({ inquiryId: inq.id, to: "contratada", bankReference: "CT-HIST-1" });
+  const cv = await caller(clientUser).hub.inquiry({ id: inq.id });
+  const text = JSON.stringify(cv);
+  assert.ok(!text.includes("Instituição Teste"));
+  assert.ok(cv.events.some((e: any) => /Fechamento confirmado pela instituição/.test(e.label) && /CT-HIST-1/.test(e.label)));
 });

@@ -59,28 +59,43 @@ async function newInquiry(params: Record<string, unknown> = {}) {
 }
 const proposal = (inquiryId: number, o: Record<string, unknown> = {}) => ({
   inquiryId, institutionId: instId, sourceReference: "REF", costRate: 5.2, clientRate: 5.25, iofPct: 1.1, irPct: 0 as const,
-  institutionFeesBrl: 80, passedFeesBrl: 50, settlementDays: 1, validUntil: future(120), ...o,
+  institutionFeesBrl: 80, passedFeesBrl: 50, settlementDays: 1, validUntil: future(120), nature: { code: "46978", usdEquivalent: 10000 }, ...o,
 });
-async function contracted() {
+async function confirmed() {
   const inq = await newInquiry();
   const v = await caller(staff).hub.saveProposal(proposal(inq.id));
   await caller(clientUser).hub.confirm({ inquiryId: inq.id, versionId: v.versionId, accept: true });
-  await caller(staff).hub.advance({ inquiryId: inq.id, to: "contratada" });
   return { inq, v };
+}
+/** fechada com a instituição: o fechamento já existe (manual operacional, item 8) */
+async function contracted() {
+  const r = await confirmed();
+  await caller(staff).hub.advance({ inquiryId: r.inq.id, to: "contratada", bankReference: `BX-${r.inq.id}` });
+  return r;
 }
 const { eq } = await import("drizzle-orm");
 
-test("cancelar e liquidar ao mesmo tempo: nunca fica cancelada com fechamento e comissões", async () => {
+test("cancelar (estorno) e liquidar ao mesmo tempo: nunca fica cancelada com fechamento valendo nem comissão a pagar", async () => {
   for (let i = 0; i < 8; i++) {
     const { inq } = await contracted();
-    const rs = await Promise.allSettled([caller(staff).hub.advance({ inquiryId: inq.id, to: "liquidada" }), caller(staff2).hub.advance({ inquiryId: inq.id, to: "cancelada" })]);
+    const rs = await Promise.allSettled([caller(staff).hub.advance({ inquiryId: inq.id, to: "liquidada" }), caller(master).hub.advance({ inquiryId: inq.id, to: "cancelada", note: "Cliente desistiu antes da liquidação" })]);
     const [op] = await M.db.select().from(M.s.operations).where(eq(M.s.operations.inquiryId, inq.id));
     const cl = await M.db.select().from(M.s.closings).where(eq(M.s.closings.inquiryId, inq.id));
     const cm = cl.length ? await M.db.select().from(M.s.commissions).where(eq(M.s.commissions.closingId, cl[0].id)) : [];
     assert.equal(rs.filter((r) => r.status === "fulfilled").length, 1, "exatamente uma das duas vence");
-    if (op.status === "cancelada") { assert.equal(cl.length, 0); assert.equal(cm.length, 0); }
-    else { assert.equal(op.status, "liquidada"); assert.equal(cl.length, 1); }
+    assert.equal(cl.length, 1, "o fechamento nasce no fechamento com a instituição e nunca é apagado");
+    if (op.status === "cancelada") { assert.ok(cl[0].reversedAt, "estornado"); assert.ok(cm.every((c: any) => c.status !== "a_pagar")); }
+    else { assert.equal(op.status, "liquidada"); assert.equal(cl[0].reversedAt, null); }
   }
+});
+
+test("cancelar depois do fechamento é estorno: só o Master, com motivo", async () => {
+  const { inq } = await contracted();
+  await assert.rejects(caller(staff).hub.advance({ inquiryId: inq.id, to: "cancelada", note: "qualquer motivo" }), /Master/);
+  await assert.rejects(caller(master).hub.advance({ inquiryId: inq.id, to: "cancelada" }), /motivo/);
+  await caller(master).hub.advance({ inquiryId: inq.id, to: "cancelada", note: "Instituição desfez a operação" });
+  const [c] = await M.db.select().from(M.s.closings).where(eq(M.s.closings.inquiryId, inq.id));
+  assert.ok(c.reversedAt); assert.equal(c.reverseReason, "Instituição desfez a operação");
 });
 
 test("fechamento manual idêntico não duplica fechamento nem comissão", async () => {
@@ -114,7 +129,7 @@ test("limites de sanidade: IOF alto demais e tarifas maiores que o valor", async
   const inq = await newInquiry();
   await assert.rejects(caller(staff).hub.saveProposal(proposal(inq.id, { iofPct: 99.99 })), /IOF acima/);
   const ent = await newInquiry({ direction: "entrada", amountForeign: 10 });
-  await assert.rejects(caller(staff).hub.saveProposal(proposal(ent.id, { clientRate: 5.0, costRate: 4.9, passedFeesBrl: 500, institutionFeesBrl: 0 })), /tarifas repassadas superam/);
+  await assert.rejects(caller(staff).hub.saveProposal(proposal(ent.id, { clientRate: 5.0, costRate: 4.9, passedFeesBrl: 500, institutionFeesBrl: 0, nature: { code: "46978", usdEquivalent: 10 } })), /tarifas repassadas superam/);
 });
 
 test("segregação de funções: analista não altera tributos, origem de comissão nem custos diretos", async () => {
@@ -123,9 +138,9 @@ test("segregação de funções: analista não altera tributos, origem de comiss
   assert.ok((await caller(master).hub.saveTaxRate(tax)).id);
   await assert.rejects(caller(staff).hub.setClientReferral({ clientId, indicatorId, referralPartnerId: refPartnerId }), /restrito ao Master/);
   assert.deepEqual(await caller(master).hub.setClientReferral({ clientId, indicatorId, referralPartnerId: refPartnerId }), { ok: true });
-  const { inq } = await contracted();
-  await assert.rejects(caller(staff).hub.advance({ inquiryId: inq.id, to: "liquidada", otherDirectCostsBrl: 5000 }), /Só o master/);
-  assert.ok((await caller(master).hub.advance({ inquiryId: inq.id, to: "liquidada", otherDirectCostsBrl: 5000 })).ok);
+  const { inq } = await confirmed();
+  await assert.rejects(caller(staff).hub.advance({ inquiryId: inq.id, to: "contratada", otherDirectCostsBrl: 5000 }), /Só o master/);
+  assert.ok((await caller(master).hub.advance({ inquiryId: inq.id, to: "contratada", otherDirectCostsBrl: 5000 })).ok);
 });
 
 test("tabela de alíquotas para o cliente não expõe quem editou nem a nota interna", async () => {
@@ -148,14 +163,14 @@ test("cliente só envia o resumo da oferta para o próprio e-mail", async () => 
   assert.ok(st.status);
 });
 
-test("proposta firme de API sem taxa de custo: liquidar exige o custo e não deixa fechamento sem margem", async () => {
-  const { inq, v } = await contracted();
+test("proposta firme de API sem taxa de custo: o fechamento exige o custo e não fica sem margem", async () => {
+  const { inq, v } = await confirmed();
   await M.db.update(M.s.proposalVersions).set({ costRate: null }).where(eq(M.s.proposalVersions.id, v.versionId));
-  await assert.rejects(caller(master).hub.advance({ inquiryId: inq.id, to: "liquidada" }), /taxa de custo/);
+  await assert.rejects(caller(master).hub.advance({ inquiryId: inq.id, to: "contratada" }), /taxa de custo/);
   const [still] = await M.db.select().from(M.s.operations).where(eq(M.s.operations.inquiryId, inq.id));
-  assert.equal(still.status, "contratada", "a operação continua contratada");
-  await assert.rejects(caller(staff).hub.advance({ inquiryId: inq.id, to: "liquidada", costRate: 5.2 }), /Só o master/);
-  const r = await caller(master).hub.advance({ inquiryId: inq.id, to: "liquidada", costRate: 5.2 });
+  assert.equal(still.status, "confirmada_cliente", "a operação continua aguardando o fechamento");
+  await assert.rejects(caller(staff).hub.advance({ inquiryId: inq.id, to: "contratada", costRate: 5.2 }), /Só o master/);
+  const r = await caller(master).hub.advance({ inquiryId: inq.id, to: "contratada", costRate: 5.2 });
   const [c] = await M.db.select().from(M.s.closings).where(eq(M.s.closings.id, r.closingId));
   assert.ok(c.operatingMargin != null && Number(c.operatingMargin) > 0);
   assert.equal(Number(c.coverRate), 5.2);

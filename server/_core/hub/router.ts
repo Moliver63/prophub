@@ -6,8 +6,9 @@ import { db } from "../../db";
 import { hubClients, partners, inquiries, offers, operations, caseEvents, notifications, alertRules, shares, outbox, dataFlows, users } from "../../schema";
 import { clientAccess, myClients, createFxInquiry, inquiryView, offerSummary, logEvent, notifyCase, isStaff, NoOffersError } from "./service";
 import { createManualRequest, statusMap, displayStatus, isHouse, manualPendingCount } from "./manual";
-import { saveProposal, confirmVersion, settle, moveOperation, requestFormalOp, versionsFor, publicVersion, FlowError } from "./proposals";
-import { ensureClosingGroup } from "./groups";
+import { saveProposal, confirmVersion, settle, moveOperation, closeWithInstitution, setBankReference, requestFormalOp, versionsFor, publicVersion, FlowError } from "./proposals";
+import { ensureClosingGroup, groupOnReversal } from "./groups";
+import { syncClosing } from "../crm/sync";
 import { listTaxRates, saveTaxRate } from "./taxes";
 import { listRules, saveRule } from "./commissionRules";
 import { COMMISSION_BASE_LABEL } from "../../../shared/commission";
@@ -26,6 +27,11 @@ import { FX_CURRENCIES, INTEGRATION_REGISTRY, PRODUCTS, OPERATION_STATUS_LABEL, 
 import { env } from "../../env";
 
 const str = (n: number) => z.string().trim().max(n);
+/** enquadramento cambial informado pela equipe (regras em shared/fxnature.ts) */
+const natureInput = z.object({
+  code: z.string().trim().min(5).max(5), usdEquivalent: z.number().positive().max(1e10), usdSource: z.string().trim().max(120).nullish(),
+  preferIV: z.boolean().optional(), bankAgreed: z.boolean().optional(), subnature: z.string().trim().max(160).nullish(), reviewNote: z.string().trim().max(300).nullish(),
+});
 const fail = (code: "NOT_FOUND" | "FORBIDDEN" | "BAD_REQUEST", message: string): never => { throw new TRPCError({ code, message }); };
 
 async function loadInquiry(user: typeof users.$inferSelect, id: number) {
@@ -52,7 +58,11 @@ async function viewFor(view: FullView, staff: boolean) {
     inquiry: { id: i.id, protocol: i.protocol, product: i.product, params: i.params, referenceRate: i.referenceRate, requestMode: i.requestMode, createdAt: i.createdAt },
     client: { name: view.client.name, type: view.client.type, ...(staff ? { id: view.client.id, email: view.client.email, phone: view.client.phone } : {}) },
     offers: view.offers.map((o) => ({ ...o, reference: staff ? o.reference : null })),
-    operation: op ? { id: op.id, offerId: op.offerId, status: op.status, confirmedAt: op.confirmedAt, confirmedVersionId: op.confirmedVersionId, createdAt: op.createdAt, updatedAt: op.updatedAt, confirmedBy: staff ? op.confirmedBy : null } : null,
+    operation: op ? {
+      id: op.id, offerId: op.offerId, status: op.status, confirmedAt: op.confirmedAt, confirmedVersionId: op.confirmedVersionId, createdAt: op.createdAt, updatedAt: op.updatedAt, confirmedBy: staff ? op.confirmedBy : null,
+      bankReference: op.bankReference, bankReferenceTemp: op.bankReferenceTemp, executedAt: op.executedAt, settledAt: op.settledAt,
+      nature: op.nature ? (staff ? op.nature : { code: (op.nature as any).code, label: (op.nature as any).label }) : null,
+    } : null,
     events: view.events.map((e) => ({ id: e.id, stepKey: e.stepKey, label: e.label, owner: e.owner, mode: e.mode, status: e.status, at: e.at, actor: staff ? e.actor : null })),
     flows: view.flows.map((f) => ({ id: f.id, at: f.at, direction: f.direction, counterparty: f.counterparty, dataset: f.dataset, fields: f.fields, mode: f.mode })),
     shares: view.shares.map((h) => ({ id: h.id, channel: h.channel, status: h.status, kind: h.kind, at: h.at, sharedBy: staff ? h.sharedBy : null, recipient: staff ? h.recipient : null })),
@@ -136,14 +146,14 @@ export const hubRouter = router({
     costRate: z.number().positive().max(1e4).nullish(), clientRate: z.number().positive().max(1e4), iofPct: z.number().min(0).max(99.99),
     irPct: z.union([z.literal(0), z.literal(15), z.literal(25)]), institutionFeesBrl: z.number().min(0).max(1e7), passedFeesBrl: z.number().min(0).max(1e7),
     settlementDays: z.number().int().min(0).max(10), validUntil: z.string().min(10).max(40), clientNote: str(300).nullish(), internalNote: str(500).nullish(),
-    allowLoss: z.boolean().optional(),
+    allowLoss: z.boolean().optional(), nature: natureInput,
   })).mutation(async ({ input, ctx }) => {
     const r = await saveProposal(input, ctx.user).catch(flow);
     const v = r.version;
     await audit(ctx.user.email, v.version > 1 ? "proposal.version_renew" : "proposal.version_create", "proposal_version", v.id, {
       inquiryId: input.inquiryId, version: v.version, institutionId: input.institutionId, sourceReference: input.sourceReference ?? null, costRate: input.costRate ?? null,
       clientRate: input.clientRate, iofPct: input.iofPct, irPct: input.irPct, institutionFeesBrl: input.institutionFeesBrl, passedFeesBrl: input.passedFeesBrl,
-      settlementDays: input.settlementDays, validUntil: input.validUntil, economics: v.economics, allowLoss: !!input.allowLoss,
+      settlementDays: input.settlementDays, validUntil: input.validUntil, economics: v.economics, allowLoss: !!input.allowLoss, nature: v.nature,
     });
     await notifyCase(r.inq.clientId, r.renewed ? "Proposta atualizada" : "Proposta de câmbio disponível", `Protocolo ${r.inq.protocol}. Confira a taxa, o custo total e a validade e confirme se quiser seguir.`, `/hub/consulta/${r.inq.id}`);
     emitEvent("proposal.received", { protocol: r.inq.protocol, version: v.version });
@@ -221,32 +231,70 @@ export const hubRouter = router({
     return { ok: true };
   }),
 
-  /** Equipe avança a operação conforme o parceiro responde. Contratada só depois da confirmação do cliente. */
-  advance: staffProcedure.input(z.object({ inquiryId: z.number(), to: z.enum(["contratada", "liquidada", "cancelada"]), note: str(300).optional(), otherDirectCostsBrl: z.number().min(0).max(1e7).optional(), costRate: z.number().positive().max(1e4).optional() })).mutation(async ({ input, ctx }) => {
+  /**
+   * Equipe avança a operação conforme a instituição responde (manual operacional de câmbio v001):
+   * contratada = fechamento confirmado pela instituição, com referência e enquadramento; gera o fechamento.
+   * nao_executada = a instituição não executou; sem receita, nova proposta e nova confirmação.
+   * liquidada = liquidação confirmada; não recria receita. cancelada depois do fechamento = estorno (Master, com motivo).
+   */
+  advance: staffProcedure.input(z.object({
+    inquiryId: z.number(), to: z.enum(["contratada", "nao_executada", "liquidada", "cancelada"]), note: str(300).optional(),
+    otherDirectCostsBrl: z.number().min(0).max(1e7).optional(), costRate: z.number().positive().max(1e4).optional(),
+    bankReference: str(80).optional(), nature: natureInput.optional(),
+  })).mutation(async ({ input, ctx }) => {
     if ((input.otherDirectCostsBrl ?? 0) > 0 && ctx.user.role !== "master") return fail("FORBIDDEN", "Só o master informa outros custos diretos, porque eles reduzem a base das comissões.");
-    if (input.costRate && ctx.user.role !== "master") return fail("FORBIDDEN", "Só o master informa a taxa de custo na liquidação.");
+    if (input.costRate && ctx.user.role !== "master") return fail("FORBIDDEN", "Só o master informa a taxa de custo no fechamento.");
     const view = await inquiryView(input.inquiryId); if (!view?.operation) return fail("BAD_REQUEST", "Não há operação nesta consulta.");
     const op = view.operation;
+    const link = `/hub/consulta/${input.inquiryId}`;
+    if (input.to === "contratada") {
+      const r = await closeWithInstitution(input.inquiryId, ctx.user, { bankReference: input.bankReference, nature: input.nature, otherDirectCostsBrl: input.otherDirectCostsBrl ?? 0, costRateOverride: input.costRate, note: input.note }).catch(flow);
+      await audit(ctx.user.email, "operation.contratada", "operation", op.id, { bankReference: r.bankReference, provisoria: r.bankReferenceTemp, closingId: r.closing?.id ?? null, otherDirectCostsBrl: input.otherDirectCostsBrl ?? 0, note: r.reason });
+      if (r.closing) await audit(ctx.user.email, "closing.auto_create", "closing", r.closing.id, { inquiryId: input.inquiryId, versionId: r.closing.versionId, revenue: r.closing.revenue, operatingMargin: r.closing.operatingMargin, commissionsTotal: r.closing.commissionsTotal, evento: "CAMBIO_FECHADO" });
+      if (r.closing) await ensureClosingGroup(r.closing.id, ctx.user.email);
+      await notifyCase(view.inquiry.clientId, "Câmbio fechado com a instituição", `Protocolo ${view.inquiry.protocol}. A operação foi fechada nas condições que você confirmou e segue para formalização e liquidação.${input.note ? " " + input.note : ""}`, link);
+      emitEvent("operation.contratada", { protocol: view.inquiry.protocol });
+      void syncInquiry(input.inquiryId);
+      const warn = [r.reason, r.bankReferenceTemp ? `Referência provisória ${r.bankReference}: registre o número da instituição assim que ele chegar.` : null].filter(Boolean).join(" ");
+      return { ok: true, closingId: r.closing?.id ?? null, warning: warn || null };
+    }
     if (input.to === "liquidada") {
       const r = await settle(input.inquiryId, ctx.user, input.otherDirectCostsBrl ?? 0, input.note, input.costRate).catch(flow);
       await audit(ctx.user.email, "operation.liquidada", "operation", op.id, { closingId: r.closing?.id ?? null, otherDirectCostsBrl: input.otherDirectCostsBrl ?? 0, note: r.reason });
-      if (r.closing) await audit(ctx.user.email, "closing.auto_create", "closing", r.closing.id, { inquiryId: input.inquiryId, versionId: r.closing.versionId, revenue: r.closing.revenue, operatingMargin: r.closing.operatingMargin, commissionsTotal: r.closing.commissionsTotal });
+      if (r.closing && r.created) await audit(ctx.user.email, "closing.auto_create", "closing", r.closing.id, { inquiryId: input.inquiryId, versionId: r.closing.versionId, revenue: r.closing.revenue, operatingMargin: r.closing.operatingMargin, commissionsTotal: r.closing.commissionsTotal, evento: "liquidacao (legado)" });
       if (r.closing) await ensureClosingGroup(r.closing.id, ctx.user.email);
-      await notifyCase(view.inquiry.clientId, "Operação liquidada", `Protocolo ${view.inquiry.protocol}.${input.note ? " " + input.note : ""}`, `/hub/consulta/${input.inquiryId}`);
+      await notifyCase(view.inquiry.clientId, "Operação liquidada", `Protocolo ${view.inquiry.protocol}.${input.note ? " " + input.note : ""}`, link);
       emitEvent("operation.liquidada", { protocol: view.inquiry.protocol });
       void syncInquiry(input.inquiryId);
       return { ok: true, closingId: r.closing?.id ?? null, warning: r.reason };
     }
-    await moveOperation(input.inquiryId, input.to).catch(flow);
-    const o = view.offers.find((x) => x.id === op.offerId)!;
-    const step = { contratada: ["contratacao", `${o.partnerName} efetivou a contratação`], liquidada: ["liquidacao", `Operação liquidada por ${o.partnerName}`], cancelada: ["cancelamento", "Operação cancelada"] }[input.to];
-    await db.update(caseEvents).set({ status: "feito", at: new Date() }).where(and(eq(caseEvents.inquiryId, input.inquiryId), eq(caseEvents.stepKey, step[0]), eq(caseEvents.status, "pendente")));
-    await logEvent({ inquiryId: input.inquiryId, operationId: op.id, stepKey: step[0], label: step[1] + (input.note ? `. ${input.note}` : ""), owner: "parceiro", mode: "manual", actor: ctx.user.email });
-    if (input.to === "contratada") await logEvent({ inquiryId: input.inquiryId, operationId: op.id, stepKey: "liquidacao", label: "Aguardando liquidação e comprovante", owner: "parceiro", mode: "manual", status: "pendente", actor: "hub" });
-    await notifyCase(view.inquiry.clientId, `Operação ${OPERATION_STATUS_LABEL[input.to as OperationStatus].toLowerCase()}`, `Protocolo ${view.inquiry.protocol}.${input.note ? " " + input.note : ""}`, `/hub/consulta/${input.inquiryId}`);
-    emitEvent(`operation.${input.to}`, { protocol: view.inquiry.protocol, partner: o.partnerName });
-    await audit(ctx.user.email, `operation.${input.to}`, "operation", op.id);
+    if (input.to === "cancelada" && op.status === "contratada" && ctx.user.role !== "master") return fail("FORBIDDEN", "A operação já foi fechada com a instituição. Cancelar agora é estorno e fica com o Master.");
+    if (input.to === "nao_executada" && !(input.note ?? "").trim()) return fail("BAD_REQUEST", "Explique o que a instituição informou (ex.: cotação expirou, limite, recusa).");
+    const r = await moveOperation(input.inquiryId, input.to, { actor: ctx.user.email, reason: input.note }).catch(flow);
+    await db.update(caseEvents).set({ status: "feito", at: new Date() }).where(and(eq(caseEvents.inquiryId, input.inquiryId), eq(caseEvents.stepKey, input.to === "cancelada" ? "cancelamento" : "contratacao"), eq(caseEvents.status, "pendente")));
+    if (input.to === "nao_executada") {
+      await logEvent({ inquiryId: input.inquiryId, operationId: op.id, stepKey: "contratacao", label: `A instituição não executou a operação: ${input.note}. Sem fechamento e sem receita; nova proposta e nova confirmação`, owner: "parceiro", mode: "manual", actor: ctx.user.email });
+      await notifyCase(view.inquiry.clientId, "Operação não executada pela instituição", `Protocolo ${view.inquiry.protocol}. A instituição não executou nas condições confirmadas. A equipe vai enviar uma nova proposta para você confirmar.`, link);
+    } else {
+      await logEvent({ inquiryId: input.inquiryId, operationId: op.id, stepKey: "cancelamento", label: "Operação cancelada" + (input.note ? `. ${input.note}` : "") + (r.reversedClosingId ? ". Fechamento estornado" : ""), owner: "hub", mode: "manual", actor: ctx.user.email });
+      await notifyCase(view.inquiry.clientId, "Operação cancelada", `Protocolo ${view.inquiry.protocol}.${input.note ? " " + input.note : ""}`, link);
+    }
+    if (r.reversedClosingId) {
+      await audit(ctx.user.email, "closing.reverse", "closing", r.reversedClosingId, { motivo: input.note, origem: "cancelamento da operação", comissoesCanceladas: r.cancelledCommissions, comissoesPagas: r.paid.length });
+      await syncClosing(r.reversedClosingId);
+      await groupOnReversal(r.reversedClosingId);
+    }
+    emitEvent(`operation.${input.to}`, { protocol: view.inquiry.protocol });
+    await audit(ctx.user.email, `operation.${input.to}`, "operation", op.id, { note: input.note ?? null });
     void syncInquiry(input.inquiryId);
+    const paidNote = r.paid.length ? `Há ${r.paid.length} comissão já paga. Ela não foi alterada: combine o acerto.` : null;
+    return { ok: true, warning: paidNote };
+  }),
+
+  /** Troca a referência provisória pelo número que a instituição informou (sem criar outra operação). */
+  setBankReference: staffProcedure.input(z.object({ inquiryId: z.number(), reference: str(80) })).mutation(async ({ input, ctx }) => {
+    const r = await setBankReference(input.inquiryId, input.reference).catch(flow);
+    await audit(ctx.user.email, "operation.bank_reference", "inquiry", input.inquiryId, r);
     return { ok: true };
   }),
 

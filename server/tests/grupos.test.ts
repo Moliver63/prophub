@@ -29,7 +29,7 @@ before(async () => {
 let seq = 0;
 async function liquidated() {
   const [inq] = await M.db.insert(M.s.inquiries).values({ protocol: `CB-${++seq}`, product: "cambio", clientId, createdBy: clientUser.id, requestMode: "manual", requestKey: `g${seq}`, params: { direction: "saida", currency: "USD", amountForeign: 1000, purpose: "Teste" }, prefsSnapshot: {}, sharedWithClient: true }).returning();
-  await caller(staff).hub.saveProposal({ inquiryId: inq.id, institutionId: offerPartner, costRate: 5, clientRate: 5.2, iofPct: 1, irPct: 0, institutionFeesBrl: 10, passedFeesBrl: 20, settlementDays: 1, validUntil: new Date(Date.now() + 3600_000).toISOString() });
+  await caller(staff).hub.saveProposal({ inquiryId: inq.id, institutionId: offerPartner, costRate: 5, clientRate: 5.2, iofPct: 1, irPct: 0, institutionFeesBrl: 10, passedFeesBrl: 20, settlementDays: 1, validUntil: new Date(Date.now() + 3600_000).toISOString(), nature: { code: "46978", usdEquivalent: 1000 } });
   const [v] = (await M.db.select().from(M.s.proposalVersions)).filter((x: any) => x.inquiryId === inq.id);
   await caller(clientUser).hub.confirm({ inquiryId: inq.id, offerId: v.offerId, versionId: v.id, accept: true });
   await caller(staff).hub.advance({ inquiryId: inq.id, to: "contratada" });

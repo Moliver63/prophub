@@ -120,5 +120,7 @@ export function summaryText(o: { kind: "simulacao" | "proposta" | "contratada"; 
     `Prazo: D+${o.q.settlementDays}`,
   ];
   if (o.expiresAt && o.kind !== "contratada") lines.push(`Válida até ${new Date(o.expiresAt).toLocaleString("pt-BR")}`);
+  // manual operacional, item 7.2: cotação não é promessa de taxa
+  if (o.kind !== "contratada") lines.push("Sujeita a alteração até a confirmação da instituição.");
   return lines.join("\n");
 }

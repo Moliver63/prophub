@@ -23,7 +23,7 @@ export function DynamicField({ f, value, onChange }: { f: FieldDef; value: strin
   return <Field label={label} hint={f.hint}><input id={id} inputMode={f.type === "money" || mask ? "numeric" : undefined} placeholder={f.type === "money" ? "0,00" : undefined} value={value} onChange={(e) => onChange(mask ? mask(e.target.value) : e.target.value)} /></Field>;
 }
 
-const STATUS: Record<string, [string, string]> = { pendente: ["Pendente", "warn"], recebido: ["Recebido", ""], conferido: ["Conferido", "ok"], recusado: ["Recusado", "bad"] };
+const STATUS: Record<string, [string, string]> = { pendente: ["Pendente", "warn"], recebido: ["Recebido", ""], em_analise: ["Em análise", ""], conferido: ["Conferido", "ok"], dispensado: ["Dispensado pelo banco", "ok"], recusado: ["Recusado", "bad"] };
 export const DocPill = ({ status }: { status: string }) => { const [t, c] = STATUS[status] ?? [status, ""]; return <span className={`pill ${c}`}>{t}</span>; };
 
 export function useToast() {

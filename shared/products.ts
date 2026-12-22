@@ -28,11 +28,18 @@ export const OFFER_KIND_HELP: Record<OfferKind, string> = {
   contratada: "Operação confirmada por você e pelo parceiro.",
 };
 
-export const OPERATION_STATUS = ["proposta_solicitada", "proposta_formal", "aguardando_confirmacao", "confirmada_cliente", "contratada", "liquidada", "cancelada"] as const;
+/**
+ * Estados da operação de câmbio (manual operacional v001, itens 7 a 9):
+ * contratada = fechamento confirmado pela instituição (taxa firme e referência); é o evento CAMBIO_FECHADO.
+ * nao_executada = a instituição não executou ou a cotação expirou: sem fechamento nem receita, exige nova confirmação.
+ * liquidada = liquidação conciliada; não encerra pendências documentais.
+ */
+export const OPERATION_STATUS = ["proposta_solicitada", "proposta_formal", "aguardando_confirmacao", "confirmada_cliente", "nao_executada", "contratada", "liquidada", "cancelada"] as const;
 export type OperationStatus = (typeof OPERATION_STATUS)[number];
 export const OPERATION_STATUS_LABEL: Record<OperationStatus, string> = {
   proposta_solicitada: "Proposta solicitada", proposta_formal: "Proposta formal recebida", aguardando_confirmacao: "Aguardando sua confirmação", confirmada_cliente: "Confirmada por você, aguardando o parceiro",
-  contratada: "Contratada", liquidada: "Liquidada", cancelada: "Cancelada",
+  nao_executada: "Não executada pela instituição: nova confirmação necessária",
+  contratada: "Fechada com a instituição, aguardando liquidação", liquidada: "Liquidada", cancelada: "Cancelada",
 };
 /** Rótulo de natureza do valor exibido, derivado do status. */
 export const kindOfStatus = (s: OperationStatus): OfferKind => (s === "contratada" || s === "liquidada" ? "contratada" : s === "proposta_formal" || s === "aguardando_confirmacao" || s === "confirmada_cliente" ? "proposta" : "simulacao");

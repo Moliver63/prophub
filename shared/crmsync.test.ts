@@ -31,7 +31,7 @@ test("cliente do fechamento leva CNPJ e contato da demanda", () => {
   const c = closingToClient({ id: 1, product: "Crédito", closedAt: "2026-12-05", clientName: "Outro" }, demand);
   assert.equal(c.name, "Acme Ltda"); assert.equal(c.doc, "12.345.678/0001-90"); assert.equal(c.email, "ana@x.com"); assert.equal(c.status, "Ativo");
 });
-test("consulta de câmbio acompanha a operação e só vira câmbio fechado quando liquidada", () => {
+test("consulta de câmbio acompanha a operação e vira câmbio fechado quando a instituição confirma o fechamento", () => {
   const i = { id: 3, protocol: "FX-1", createdAt: "2026-12-02", params: { direction: "saida", currency: "USD", amountForeign: 2000 }, clientName: "Beto" };
   assert.equal(inquiryToPipe(i).workflowStage, "Pré-cadastro");
   assert.equal(inquiryToPipe(i, { status: "contratada" }).workflowStage, "Formalização");
@@ -39,7 +39,8 @@ test("consulta de câmbio acompanha a operação e só vira câmbio fechado quan
   const m = inquiryToPipe({ ...i, manual: true, stageLabel: "Aguardando cotação" });
   assert.equal(m.stage, "Aguardando cotação");
   assert.match(m.details, /enviado à equipe/);
-  assert.equal(inquiryDealToCambio(i, { status: "contratada" }), null);
+  assert.equal(inquiryDealToCambio(i, { status: "confirmada_cliente" }), null);
+  assert.ok(inquiryDealToCambio(i, { status: "contratada", partnerName: "Banco Y", quote: { rate: 5 }, updatedAt: "2026-12-04" }), "fechamento confirmado pela instituição já é câmbio fechado");
   const c = inquiryDealToCambio(i, { status: "liquidada", partnerName: "Banco Y", quote: { rate: 5 }, updatedAt: "2026-12-04" })!;
   assert.equal(c.total, 10000); assert.equal(c.side, "Importação"); assert.equal(c.bank, "Banco Y");
 });

@@ -1,6 +1,8 @@
 /**
  * Propostas de câmbio com versões, confirmação presa à versão, uma operação por consulta
- * e fechamento automático na liquidação (receita, margens e comissões).
+ * e fechamento quando a instituição confirma a execução (receita prevista, margens e comissões).
+ * Segue o manual operacional de câmbio v001 (22/12/2026): o fechamento nunca nasce da cotação ou do
+ * aceite sozinhos; a liquidação é uma trilha separada e não recria receita.
  *
  * Concorrência: toda escrita que mexe em proposta, operação ou fechamento de uma consulta
  * roda numa transação que trava a linha da consulta (SELECT … FOR UPDATE). Duas pessoas
@@ -10,6 +12,7 @@
 import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { inquiries, offers, operations, caseEvents, dataFlows, partners, proposalVersions, closings, commissions, commissionRules, hubClients, users } from "../../schema";
+import { natureError, natureRecord, type NatureInput } from "../../../shared/fxnature";
 import { proposalError, proposalEconomics, proposalQuote, validityError } from "../../../shared/fxmanual";
 import { computeCommissions, type Party } from "../../../shared/commission";
 import type { IrPct } from "../../../shared/fxengine";
@@ -43,6 +46,17 @@ export interface ProposalSave {
   internalNote?: string | null;
   /** só o master: aceitar proposta com margem operacional negativa */
   allowLoss?: boolean;
+  /** enquadramento cambial (código BCB e equivalente em USD). Obrigatório: sem ele não há proposta firme. */
+  nature?: NatureInput | null;
+}
+
+/** Valida o enquadramento contra o pedido. Em operação em dólar, o equivalente é o próprio valor (sem fracionar). */
+function checkNature(n: NatureInput | null | undefined, params: any) {
+  const err = natureError(n);
+  if (err) throw new FlowError(err);
+  if (String(params?.currency ?? "").toUpperCase() === "USD" && Math.abs(Number(n!.usdEquivalent) - Number(params.amountForeign)) > 0.01)
+    throw new FlowError("Em operação em dólar, o equivalente em USD é o próprio valor da operação.");
+  return natureRecord(n!);
 }
 
 /** Grava uma nova versão de proposta. Nunca sobrescreve: a anterior fica registrada como substituída. */
@@ -54,7 +68,8 @@ export async function saveProposal(inp: ProposalSave, user: User) {
     const p = inq.params as any;
     const manual = inq.requestMode === "manual";
     const [op] = await tx.select().from(operations).where(eq(operations.inquiryId, inq.id)).limit(1);
-    if (op && !["proposta_solicitada", "aguardando_confirmacao"].includes(op.status)) throw new FlowError("O cliente já seguiu com a proposta. Não é possível trocar os valores agora.");
+    if (op && !["proposta_solicitada", "aguardando_confirmacao", "nao_executada"].includes(op.status)) throw new FlowError("O cliente já seguiu com a proposta. Não é possível trocar os valores agora.");
+    const nature = checkNature(inp.nature, p);
 
     // oferta que recebe a proposta
     let offer: typeof offers.$inferSelect | undefined;
@@ -96,7 +111,7 @@ export async function saveProposal(inp: ProposalSave, user: User) {
       costRate: pin.costRate != null ? String(pin.costRate) : null, clientRate: String(inp.clientRate), iofPct: String(inp.iofPct), irPct: inp.irPct,
       institutionFeesBrl: String(inp.institutionFeesBrl), passedFeesBrl: String(inp.passedFeesBrl), settlementDays: inp.settlementDays, validUntil,
       quote: quote as any, economics: economics as any, clientNote: inp.clientNote ?? null, internalNote: inp.internalNote ?? null,
-      createdById: user.id, createdBy: user.email,
+      nature: nature as any, createdById: user.id, createdBy: user.email,
     }).returning();
     await tx.update(offers).set({
       kind: "proposta", status: op ? "escolhida" : offer.status === "aguardando_parceiro" ? "valida" : offer.status,
@@ -109,7 +124,9 @@ export async function saveProposal(inp: ProposalSave, user: User) {
       const [nop] = await tx.insert(operations).values({ inquiryId: inq.id, offerId: offer.id, clientId: inq.clientId, product: "cambio", status: "aguardando_confirmacao" }).returning();
       opId = nop.id;
     } else if (op) {
-      await tx.update(operations).set({ status: "aguardando_confirmacao", updatedAt: now }).where(eq(operations.id, op.id));
+      // depois de uma não execução pela instituição, o aceite anterior não vale: o cliente confirma de novo
+      const reset = op.status === "nao_executada" ? { confirmedAt: null, confirmedBy: null, confirmationIp: null, confirmedVersionId: null } : {};
+      await tx.update(operations).set({ status: "aguardando_confirmacao", ...reset, updatedAt: now }).where(eq(operations.id, op.id));
     }
     await tx.update(caseEvents).set({ status: "feito", at: now }).where(and(eq(caseEvents.inquiryId, inq.id), eq(caseEvents.stepKey, "proposta"), eq(caseEvents.status, "pendente")));
     await tx.insert(caseEvents).values({ inquiryId: inq.id, operationId: opId, stepKey: "proposta", label: `Proposta versão ${ver.version} enviada: taxa ${fmtRate(inp.clientRate)}, válida até ${fmtDate(validUntil)}`, owner: manual ? "hub" : "parceiro", mode: "manual", actor: user.email });
@@ -158,71 +175,170 @@ export async function confirmVersion(inquiryId: number, versionId: number, user:
   });
 }
 
+/** Gera o fechamento da versão confirmada dentro da transação (receita prevista, margens e comissões). */
+async function createClosingTx(tx: Tx, a: { inquiryId: number; op: typeof operations.$inferSelect; user: User; otherDirectCostsBrl: number; costRateOverride?: number; extra?: Record<string, unknown> }) {
+  const { inquiryId, op, user, otherDirectCostsBrl, costRateOverride } = a;
+  const [v] = await tx.select().from(proposalVersions).where(eq(proposalVersions.id, op.confirmedVersionId!)).limit(1);
+  const [inq] = await tx.select().from(inquiries).where(eq(inquiries.id, inquiryId)).limit(1);
+  const [cli] = await tx.select().from(hubClients).where(eq(hubClients.id, inq.clientId)).limit(1);
+  const [inst] = v.partnerId ? await tx.select().from(partners).where(eq(partners.id, v.partnerId)).limit(1) : [];
+  const p = inq.params as any; const q = v.quote as any;
+  const pin = { direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: Number(v.clientRate), costRate: num(v.costRate) ?? costRateOverride ?? null, iofPct: Number(v.iofPct), irPct: v.irPct, institutionFeesBrl: Number(v.institutionFeesBrl), passedFeesBrl: Number(v.passedFeesBrl), settlementDays: v.settlementDays };
+  const eco = proposalEconomics(pin, otherDirectCostsBrl);
+  const parties: Party[] = [];
+  if (cli?.indicatorId) parties.push({ partyType: "indicador", partyId: cli.indicatorId });
+  if (cli?.referralPartnerId) parties.push({ partyType: "parceiro", partyId: cli.referralPartnerId });
+  const rules = (await tx.select().from(commissionRules)).map((r) => ({ ...r, pct: Number(r.pct) }));
+  const figures = eco ? { gross: eco.revenue, taxes: 0, expenses: eco.directCosts, operatingMargin: eco.operatingMargin } : null;
+  const comm = figures ? computeCommissions(parties, rules, "cambio", figures) : { lines: [], missing: parties, total: 0 };
+  const [c] = await tx.insert(closings).values({
+    product: "Câmbio", bank: inst?.name ?? null, partnerId: inst?.id ?? null, inquiryId, versionId: v.id, originator: "Hub de câmbio", clientName: cli?.name ?? "",
+    currency: p.currency, quantity: String(p.amountForeign), closingRate: String(v.clientRate), coverRate: v.costRate ?? (costRateOverride != null ? String(costRateOverride) : null), totalBrl: String(q.finalCost),
+    gross: String(eco?.revenue ?? 0), taxes: "0", expenses: String(eco?.directCosts ?? 0),
+    revenue: eco ? String(eco.revenue) : null, grossMargin: eco ? String(eco.grossMargin) : null, directCosts: eco ? String(eco.directCosts) : null,
+    operatingMargin: eco ? String(eco.operatingMargin) : null, commissionsTotal: String(comm.total), resultAfterCommissions: eco ? String(Math.round((eco.operatingMargin - comm.total) * 100) / 100) : null,
+    // receita prevista: o fechamento não é receita recebida (manual, itens 8 e 12)
+    economics: { ...(eco ?? {}), clientQuote: q, version: v.version, commissions: comm.lines, missingRules: comm.missing, revenueStatus: "prevista", ...(a.extra ?? {}) } as any, createdBy: user.email,
+  }).returning();
+  for (const l of comm.lines) {
+    await tx.insert(commissions).values({ partyType: l.partyType, indicatorId: l.partyType === "indicador" ? l.partyId : null, partnerId: l.partyType === "parceiro" ? l.partyId : null, ruleId: l.ruleId, closingId: c.id, pct: String(l.pct), base: l.base, baseAmount: String(l.baseAmount), netResult: String(l.baseAmount), amount: String(l.amount) });
+  }
+  await tx.insert(caseEvents).values({ inquiryId, operationId: op.id, stepKey: "fechamento", label: eco ? `Fechamento gerado da versão ${v.version}` : `Fechamento gerado da versão ${v.version}, sem taxa de custo: margem não calculada`, owner: "hub", actor: user.email });
+  return { closing: c, reason: comm.missing.length ? `Sem regra de comissão para ${comm.missing.length} parte(s).` : null };
+}
+
+/** Sem taxa de custo não há margem nem comissão: pede o custo antes de gerar o fechamento. */
+async function requireCost(tx: Tx, op: typeof operations.$inferSelect, costRateOverride?: number) {
+  if (!op.confirmedVersionId) return;
+  const [cv] = await tx.select().from(proposalVersions).where(eq(proposalVersions.id, op.confirmedVersionId)).limit(1);
+  if (cv && cv.costRate == null && !(costRateOverride && costRateOverride > 0)) throw new FlowError("A proposta confirmada não tem taxa de custo. Informe a taxa de custo da instituição para registrar o fechamento e gerar a margem e as comissões.");
+}
+
+export interface CloseInput {
+  /** número do contrato ou da boleta na instituição. Vazio: identificador interno provisório, a trocar quando o banco informar. */
+  bankReference?: string | null;
+  /** enquadramento, quando a versão confirmada não trouxe (proposta firme vinda da API da instituição) */
+  nature?: NatureInput | null;
+  otherDirectCostsBrl?: number;
+  costRateOverride?: number;
+  note?: string;
+}
+
 /**
- * Liquidação: marca a operação e gera o fechamento a partir da versão confirmada,
- * com receita, margens e comissões. Um fechamento por consulta (índice único).
+ * Fechamento confirmado pela instituição (evento CAMBIO_FECHADO do manual): exige o aceite do cliente na versão
+ * vigente, a referência da contratação e o enquadramento. Gera o fechamento (Câmbios Fechados, receita prevista
+ * e comissões) uma vez só. A liquidação vem depois, em trilha própria.
+ */
+export async function closeWithInstitution(inquiryId: number, user: User, a: CloseInput = {}) {
+  const other = a.otherDirectCostsBrl ?? 0;
+  if (!(other >= 0)) throw new FlowError("Outros custos diretos não podem ser negativos.");
+  return db.transaction(async (tx) => {
+    await lockInquiry(tx, inquiryId);
+    const [op] = await tx.select().from(operations).where(eq(operations.inquiryId, inquiryId)).limit(1);
+    if (!op) throw new FlowError("Não há operação nesta consulta.");
+    if (op.status === "liquidada" || op.status === "cancelada") throw new FlowError("Operação já encerrada.");
+    if (!(op.status === "confirmada_cliente" && op.confirmedAt)) throw new FlowError("O fechamento exige a confirmação explícita do cliente na proposta vigente.");
+    if (!op.confirmedVersionId) throw new FlowError("Operação sem versão confirmada.");
+    await requireCost(tx, op, a.costRateOverride);
+    const [inq] = await tx.select().from(inquiries).where(eq(inquiries.id, inquiryId)).limit(1);
+    const [v] = await tx.select().from(proposalVersions).where(eq(proposalVersions.id, op.confirmedVersionId)).limit(1);
+    const nature = (v.nature as Record<string, any> | null) ?? checkNature(a.nature, inq.params);
+    const typed = (a.bankReference ?? "").trim();
+    if (typed && v.partnerId) {
+      // chave de idempotência: instituição + referência da contratação
+      const dup = await tx.select({ id: operations.id }).from(operations).innerJoin(proposalVersions, eq(proposalVersions.id, operations.confirmedVersionId))
+        .where(and(eq(operations.bankReference, typed), eq(operations.bankReferenceTemp, false), eq(proposalVersions.partnerId, v.partnerId))).limit(1);
+      if (dup.length && dup[0].id !== op.id) throw new FlowError(`A referência ${typed} já está em outra operação desta instituição. Confira o número informado pelo banco.`);
+    }
+    const bankReference = typed || `PP-${inq.protocol}`;
+    const now = new Date();
+    const done = await tx.update(operations).set({ status: "contratada", bankReference, bankReferenceTemp: !typed, executedAt: now, nature: nature as any, updatedAt: now })
+      .where(and(eq(operations.id, op.id), eq(operations.status, "confirmada_cliente"))).returning({ id: operations.id });
+    if (!done.length) throw new FlowError("A operação mudou de estado enquanto você agia. Recarregue e tente de novo.");
+    await tx.update(caseEvents).set({ status: "feito", at: now }).where(and(eq(caseEvents.inquiryId, inquiryId), eq(caseEvents.stepKey, "contratacao"), eq(caseEvents.status, "pendente")));
+    // o histórico é visto pelo cliente: sem o nome da instituição de origem (pedido manual) nem custos
+    await tx.insert(caseEvents).values({ inquiryId, operationId: op.id, stepKey: "contratacao", label: `Fechamento confirmado pela instituição: taxa ${fmtRate(Number(v.clientRate))}, ref. ${bankReference}${typed ? "" : " (provisória)"}` + (a.note ? `. ${a.note}` : ""), owner: "parceiro", mode: "manual", actor: user.email });
+    await tx.insert(caseEvents).values({ inquiryId, operationId: op.id, stepKey: "liquidacao", label: "Aguardando formalização, liquidação e comprovante", owner: "parceiro", mode: "manual", status: "pendente", actor: "hub" });
+    const [exists] = await tx.select().from(closings).where(eq(closings.inquiryId, inquiryId)).limit(1);
+    if (exists) return { closing: exists, reason: "Fechamento já existia.", bankReference, bankReferenceTemp: !typed };
+    const r = await createClosingTx(tx, { inquiryId, op: { ...op, status: "contratada" }, user, otherDirectCostsBrl: other, costRateOverride: a.costRateOverride, extra: { bankReference, bankReferenceTemp: !typed, nature } });
+    return { ...r, bankReference, bankReferenceTemp: !typed };
+  });
+}
+
+/** Troca a referência provisória pelo número definitivo informado pela instituição. Nunca gera outra operação. */
+export async function setBankReference(inquiryId: number, reference: string) {
+  const ref = reference.trim();
+  if (ref.length < 3) throw new FlowError("Informe o número da contratação na instituição.");
+  return db.transaction(async (tx) => {
+    await lockInquiry(tx, inquiryId);
+    const [op] = await tx.select().from(operations).where(eq(operations.inquiryId, inquiryId)).limit(1);
+    if (!op || !["contratada", "liquidada"].includes(op.status)) throw new FlowError("Só uma operação fechada recebe a referência da instituição.");
+    const [v] = op.confirmedVersionId ? await tx.select().from(proposalVersions).where(eq(proposalVersions.id, op.confirmedVersionId)).limit(1) : [];
+    if (v?.partnerId) {
+      const dup = await tx.select({ id: operations.id }).from(operations).innerJoin(proposalVersions, eq(proposalVersions.id, operations.confirmedVersionId))
+        .where(and(eq(operations.bankReference, ref), eq(operations.bankReferenceTemp, false), eq(proposalVersions.partnerId, v.partnerId))).limit(1);
+      if (dup.length && dup[0].id !== op.id) throw new FlowError(`A referência ${ref} já está em outra operação desta instituição.`);
+    }
+    await tx.update(operations).set({ bankReference: ref, bankReferenceTemp: false, updatedAt: new Date() }).where(eq(operations.id, op.id));
+    await tx.insert(caseEvents).values({ inquiryId, operationId: op.id, stepKey: "contratacao", label: `Referência da instituição registrada: ${ref}${op.bankReference ? ` (antes ${op.bankReference})` : ""}`, owner: "hub", actor: "equipe" });
+    return { before: op.bankReference, after: ref };
+  });
+}
+
+/**
+ * Liquidação (Gate 3 do manual): marca a operação como liquidada e registra a data. Não recria receita.
+ * Operações fechadas antes desta regra, ainda sem fechamento, recebem o fechamento aqui, como antes.
  */
 export async function settle(inquiryId: number, user: User, otherDirectCostsBrl = 0, note?: string, costRateOverride?: number) {
   if (!(otherDirectCostsBrl >= 0)) throw new FlowError("Outros custos diretos não podem ser negativos.");
   return db.transaction(async (tx) => {
     await lockInquiry(tx, inquiryId);
     const [op] = await tx.select().from(operations).where(eq(operations.inquiryId, inquiryId)).limit(1);
-    if (!op || op.status !== "contratada") throw new FlowError("Só uma operação contratada pode ser liquidada.");
-    // sem taxa de custo não há margem nem comissão: pede o custo antes de liquidar, para não gerar fechamento incompleto
-    if (op.confirmedVersionId) {
-      const [cv] = await tx.select().from(proposalVersions).where(eq(proposalVersions.id, op.confirmedVersionId)).limit(1);
-      if (cv && cv.costRate == null && !(costRateOverride && costRateOverride > 0)) throw new FlowError("A proposta confirmada não tem taxa de custo. Informe a taxa de custo da instituição para liquidar e gerar a margem e as comissões.");
-    }
+    if (!op || op.status !== "contratada") throw new FlowError("Só uma operação fechada com a instituição pode ser liquidada.");
+    const [exists] = await tx.select().from(closings).where(eq(closings.inquiryId, inquiryId)).limit(1);
+    if (!exists) await requireCost(tx, op, costRateOverride);
     const now = new Date();
-    await tx.update(operations).set({ status: "liquidada", updatedAt: now }).where(eq(operations.id, op.id));
+    await tx.update(operations).set({ status: "liquidada", settledAt: now, updatedAt: now }).where(eq(operations.id, op.id));
     await tx.update(caseEvents).set({ status: "feito", at: now }).where(and(eq(caseEvents.inquiryId, inquiryId), eq(caseEvents.stepKey, "liquidacao"), eq(caseEvents.status, "pendente")));
     await tx.insert(caseEvents).values({ inquiryId, operationId: op.id, stepKey: "liquidacao", label: "Operação liquidada" + (note ? `. ${note}` : ""), owner: "parceiro", mode: "manual", actor: user.email });
-    if (!op.confirmedVersionId) return { closing: null, reason: "Operação sem versão confirmada: fechamento não gerado automaticamente." };
-    const [exists] = await tx.select().from(closings).where(eq(closings.inquiryId, inquiryId)).limit(1);
-    if (exists) return { closing: exists, reason: "Fechamento já existia." };
-    const [v] = await tx.select().from(proposalVersions).where(eq(proposalVersions.id, op.confirmedVersionId)).limit(1);
-    const [inq] = await tx.select().from(inquiries).where(eq(inquiries.id, inquiryId)).limit(1);
-    const [cli] = await tx.select().from(hubClients).where(eq(hubClients.id, inq.clientId)).limit(1);
-    const [inst] = v.partnerId ? await tx.select().from(partners).where(eq(partners.id, v.partnerId)).limit(1) : [];
-    const p = inq.params as any; const q = v.quote as any;
-    const pin = { direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: Number(v.clientRate), costRate: num(v.costRate) ?? costRateOverride ?? null, iofPct: Number(v.iofPct), irPct: v.irPct, institutionFeesBrl: Number(v.institutionFeesBrl), passedFeesBrl: Number(v.passedFeesBrl), settlementDays: v.settlementDays };
-    const eco = proposalEconomics(pin, otherDirectCostsBrl);
-    const parties: Party[] = [];
-    if (cli?.indicatorId) parties.push({ partyType: "indicador", partyId: cli.indicatorId });
-    if (cli?.referralPartnerId) parties.push({ partyType: "parceiro", partyId: cli.referralPartnerId });
-    const rules = (await tx.select().from(commissionRules)).map((r) => ({ ...r, pct: Number(r.pct) }));
-    const figures = eco ? { gross: eco.revenue, taxes: 0, expenses: eco.directCosts, operatingMargin: eco.operatingMargin } : null;
-    const comm = figures ? computeCommissions(parties, rules, "cambio", figures) : { lines: [], missing: parties, total: 0 };
-    const [c] = await tx.insert(closings).values({
-      product: "Câmbio", bank: inst?.name ?? null, partnerId: inst?.id ?? null, inquiryId, versionId: v.id, originator: "Hub de câmbio", clientName: cli?.name ?? "",
-      currency: p.currency, quantity: String(p.amountForeign), closingRate: String(v.clientRate), coverRate: v.costRate ?? (costRateOverride != null ? String(costRateOverride) : null), totalBrl: String(q.finalCost),
-      gross: String(eco?.revenue ?? 0), taxes: "0", expenses: String(eco?.directCosts ?? 0),
-      revenue: eco ? String(eco.revenue) : null, grossMargin: eco ? String(eco.grossMargin) : null, directCosts: eco ? String(eco.directCosts) : null,
-      operatingMargin: eco ? String(eco.operatingMargin) : null, commissionsTotal: String(comm.total), resultAfterCommissions: eco ? String(Math.round((eco.operatingMargin - comm.total) * 100) / 100) : null,
-      economics: { ...(eco ?? {}), clientQuote: q, version: v.version, commissions: comm.lines, missingRules: comm.missing } as any, createdBy: user.email,
-    }).returning();
-    for (const l of comm.lines) {
-      await tx.insert(commissions).values({ partyType: l.partyType, indicatorId: l.partyType === "indicador" ? l.partyId : null, partnerId: l.partyType === "parceiro" ? l.partyId : null, ruleId: l.ruleId, closingId: c.id, pct: String(l.pct), base: l.base, baseAmount: String(l.baseAmount), netResult: String(l.baseAmount), amount: String(l.amount) });
+    if (exists) {
+      await tx.update(closings).set({ economics: { ...((exists.economics as any) ?? {}), settledAt: now.toISOString() } as any }).where(eq(closings.id, exists.id));
+      return { closing: exists, reason: null as string | null, created: false };
     }
-    await tx.insert(caseEvents).values({ inquiryId, operationId: op.id, stepKey: "fechamento", label: eco ? `Fechamento gerado da versão ${v.version}` : `Fechamento gerado da versão ${v.version}, sem taxa de custo: margem não calculada`, owner: "hub", actor: user.email });
-    return { closing: c, reason: comm.missing.length ? `Sem regra de comissão para ${comm.missing.length} parte(s).` : null };
+    if (!op.confirmedVersionId) return { closing: null, reason: "Operação sem versão confirmada: fechamento não gerado automaticamente.", created: false };
+    return { created: true, ...(await createClosingTx(tx, { inquiryId, op, user, otherDirectCostsBrl, costRateOverride, extra: { settledAt: now.toISOString(), legacy: "fechamento gerado na liquidação (operação fechada antes da regra do manual)" } })) };
   });
 }
 
 /**
- * Contratar ou cancelar. Relê a operação com a consulta travada e só grava se o estado ainda for o lido,
- * para não competir com a liquidação (que também trava a consulta).
+ * Cancelar ou registrar que a instituição não executou. Relê a operação com a consulta travada e só grava
+ * se o estado ainda for o lido, para não competir com a liquidação (que também trava a consulta).
+ * Cancelar depois do fechamento é estorno: o fechamento fica registrado, sai do faturamento e as comissões
+ * ainda não pagas são canceladas (evento compensatório, manual item 11.2). Exige motivo.
  */
-export async function moveOperation(inquiryId: number, to: "contratada" | "cancelada") {
+export async function moveOperation(inquiryId: number, to: "cancelada" | "nao_executada", a: { actor?: string; reason?: string } = {}) {
   return db.transaction(async (tx) => {
     await lockInquiry(tx, inquiryId);
     const [op] = await tx.select().from(operations).where(eq(operations.inquiryId, inquiryId)).limit(1);
     if (!op) throw new FlowError("Não há operação nesta consulta.");
     if (op.status === "liquidada" || op.status === "cancelada") throw new FlowError("Operação já encerrada.");
-    if (to === "contratada" && !(op.status === "confirmada_cliente" && op.confirmedAt)) throw new FlowError("A contratação exige a confirmação explícita do cliente.");
+    if (to === "nao_executada" && op.status !== "confirmada_cliente") throw new FlowError("Só uma operação confirmada pelo cliente e ainda não fechada pode ser marcada como não executada.");
+    const reason = (a.reason ?? "").trim();
+    if (op.status === "contratada" && reason.length < 5) throw new FlowError("A operação já foi fechada com a instituição. Cancelar é estorno: explique o motivo (mínimo de 5 caracteres).");
     const done = await tx.update(operations).set({ status: to, updatedAt: new Date() }).where(and(eq(operations.id, op.id), eq(operations.status, op.status))).returning({ id: operations.id });
     if (!done.length) throw new FlowError("A operação mudou de estado enquanto você agia. Recarregue e tente de novo.");
-    return op;
+    let reversedClosingId: number | null = null; let paid: { id: number; amount: number }[] = []; let cancelledCommissions = 0;
+    if (to === "cancelada") {
+      const [c] = await tx.select().from(closings).where(eq(closings.inquiryId, inquiryId)).limit(1);
+      if (c && !c.reversedAt) {
+        await tx.update(closings).set({ reversedAt: new Date(), reversedBy: a.actor ?? "equipe", reverseReason: reason || "Operação cancelada" }).where(eq(closings.id, c.id));
+        cancelledCommissions = (await tx.update(commissions).set({ status: "cancelado" }).where(and(eq(commissions.closingId, c.id), eq(commissions.status, "a_pagar"))).returning({ id: commissions.id })).length;
+        paid = (await tx.select({ id: commissions.id, amount: commissions.amount }).from(commissions).where(and(eq(commissions.closingId, c.id), eq(commissions.status, "pago")))).map((x) => ({ id: x.id, amount: Number(x.amount) }));
+        reversedClosingId = c.id;
+      }
+    }
+    return { op, reversedClosingId, cancelledCommissions, paid };
   });
 }
 
@@ -285,12 +401,12 @@ export async function versionsFor(inquiryId: number) {
     id: v.id, version: v.version, offerId: v.offerId, institutionId: v.partnerId, institution: inst, sourceReference: v.sourceReference,
     costRate: num(v.costRate), clientRate: Number(v.clientRate), iofPct: Number(v.iofPct), irPct: v.irPct, institutionFeesBrl: Number(v.institutionFeesBrl), passedFeesBrl: Number(v.passedFeesBrl),
     settlementDays: v.settlementDays, validUntil: new Date(v.validUntil).toISOString(), quote: v.quote as any, economics: v.economics as any,
-    clientNote: v.clientNote, internalNote: v.internalNote, createdBy: v.createdBy, createdAt: new Date(v.createdAt).toISOString(),
+    clientNote: v.clientNote, internalNote: v.internalNote, nature: (v.nature as Record<string, any> | null) ?? null, createdBy: v.createdBy, createdAt: new Date(v.createdAt).toISOString(),
     supersededAt: v.supersededAt ? new Date(v.supersededAt).toISOString() : null, current: !v.supersededAt,
   }));
 }
 
 /** O que o cliente pode ver de uma versão: preço dele, tributos, tarifas repassadas, prazo e validade. Nada de custo, margem ou origem. */
 export function publicVersion(v: Awaited<ReturnType<typeof versionsFor>>[number]) {
-  return { id: v.id, version: v.version, offerId: v.offerId, clientRate: v.clientRate, iofPct: v.iofPct, irPct: v.irPct, passedFeesBrl: v.passedFeesBrl, settlementDays: v.settlementDays, validUntil: v.validUntil, quote: v.quote, clientNote: v.clientNote };
+  return { id: v.id, version: v.version, offerId: v.offerId, clientRate: v.clientRate, iofPct: v.iofPct, irPct: v.irPct, passedFeesBrl: v.passedFeesBrl, settlementDays: v.settlementDays, validUntil: v.validUntil, quote: v.quote, clientNote: v.clientNote, nature: v.nature ? { code: v.nature.code as string, label: v.nature.label as string } : null };
 }

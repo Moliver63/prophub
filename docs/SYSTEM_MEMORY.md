@@ -173,3 +173,13 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Para valer: cadastrar o callback novo no Google Cloud, trocar `APP_URL` para `https://propositohub.com.br` e deixar `GOOGLE_CALLBACK_URL` vazio ou no domínio, depois publicar. E-mails já enviados com link do onrender.com continuam funcionando pelo redirecionamento.
 
 - **Publicado em 19/12/2026** com autorização do Michel: `APP_URL=https://propositohub.com.br` e `GOOGLE_CALLBACK_URL=https://propositohub.com.br/api/auth/google/callback` no Render, main em cd0eeee, deploy dep-dcj5i1ek1f9s73a5gsu0 live (disparado pela API: o push não iniciou sozinho). Conferido no log de requisições: onrender.com e www respondem 301 para o domínio, e `/api/auth/google` manda o Google voltar para o domínio. O Google aceita os dois endereços de retorno (o novo já estava cadastrado). Login com Google ponta a ponta não testado (precisa de conta real).
+
+## Sessão 25 (22/12/2026): câmbio PF e PJ alinhado ao manual operacional v001 (ramo cambio-manual-operacional)
+- Fonte: Manual Operacional e de Governança · Câmbio PF e PJ, versão 001, minuta em validação. Comparação etapa por etapa e o que ficou de fora em FLUXO_CAMBIO.md.
+- Fechamento passa a nascer quando a instituição confirma a execução (`hub.advance` → `contratada`, `closeWithInstitution`): referência da contratação (provisória se faltar, `hub.setBankReference` troca), enquadramento obrigatório, receita prevista, comissões e grupo. Liquidação só registra a data. Novo estado `nao_executada`. Cancelar depois do fechamento é estorno (Master, motivo).
+- Enquadramento: `shared/fxnature.ts` (Anexos III, IV, VI e VII, regra dos US$ 50 mil, versão do catálogo). Proposta firme sem enquadramento é recusada.
+- Checklist PF/PJ do manual em `shared/catalog.ts`; status de documento "em análise" e "dispensado pelo banco" (motivo obrigatório).
+- Migração 0021 (aditiva). Testes novos em `server/tests/cambio.test.ts` e `shared/fxnature.test.ts`; `auditoria`, `grupos` e `crmsync` ajustados ao novo momento do fechamento; `permissoes.snapshot.json` com `hub.setBankReference`.
+- Verificação: testes puros rodados com node strip-types (fxnature, core, crmsync, fxengine, fxmanual, commission, modules, legal, staff) e checagem de tipos das regras puras com tsc. `npm ci`, `npm run check`, `npm test` (inclui os testes de banco) e `npm run build` não rodados: instalar os pacotes pede o sim do Michel. Sem deploy.
+- Se o ramo partnership-contrato-2026-12 entrar antes, este arquivo terá conflito só no fim (as duas sessões acrescentam texto aqui); manter as duas.
+

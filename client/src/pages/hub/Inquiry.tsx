@@ -44,7 +44,8 @@ export default function Inquiry({ id }: { id: number }) {
       {v.manual && <ManualRequest v={v} />}
       {op && op.status === "aguardando_confirmacao" && v.display !== "proposta_expirada" && <ConfirmPanel v={v} as={as} onDone={() => { refresh(); toast.show("Confirmação registrada."); }} />}
       {op && op.status === "confirmada_cliente" && <div className="banner ok"><b>Você confirmou em {dt(op.confirmedAt as any)}.</b> Agora o parceiro precisa efetivar a contratação nas condições dele. Você será avisado a cada etapa.</div>}
-      {(op?.status === "contratada" || op?.status === "liquidada") && <div className="banner ok"><b>{OPERATION_STATUS_LABEL[op.status as OperationStatus]}.</b> Compartilhe o comprovante por e-mail ou WhatsApp abaixo.</div>}
+      {op && op.status === "nao_executada" && <div className="banner warn"><b>A instituição não executou a operação nas condições confirmadas.</b> Nada foi contratado. A equipe vai enviar uma nova proposta para você confirmar.</div>}
+      {(op?.status === "contratada" || op?.status === "liquidada") && <div className="banner ok"><b>{OPERATION_STATUS_LABEL[op.status as OperationStatus]}.</b>{op.bankReference && !op.bankReferenceTemp ? ` Referência da instituição: ${op.bankReference}.` : ""}{op.nature ? ` Natureza ${(op.nature as any).code} (${(op.nature as any).label}).` : ""} Compartilhe o comprovante por e-mail ou WhatsApp abaixo.</div>}
 
       {!v.manual && <>
       <div className="row between" style={{ margin: "28px 0 12px" }}>
@@ -83,8 +84,8 @@ export default function Inquiry({ id }: { id: number }) {
 }
 
 function Tracker({ status, manual }: { status: string; manual?: boolean }) {
-  const steps = manual ? ["Pedido", "Proposta da equipe", "Confirmação", "Contratação", "Liquidação"] : ["Consulta", "Proposta formal", "Confirmação", "Contratação", "Liquidação"];
-  const now = { consulta: 1, proposta_solicitada: 1, aguardando_confirmacao: 2, confirmada_cliente: 3, contratada: 4, liquidada: 5, cancelada: -1 }[status] ?? 1;
+  const steps = manual ? ["Pedido", "Proposta da equipe", "Confirmação", "Fechamento com a instituição", "Liquidação"] : ["Consulta", "Proposta formal", "Confirmação", "Fechamento com a instituição", "Liquidação"];
+  const now = { consulta: 1, proposta_solicitada: 1, aguardando_confirmacao: 2, nao_executada: 1, confirmada_cliente: 3, contratada: 4, liquidada: 5, cancelada: -1 }[status] ?? 1;
   if (status === "cancelada") return <div className="banner bad">Operação cancelada.</div>;
   return <div className="timeline" aria-label="Etapas">{steps.map((s, i) => <div key={s} className={i < now ? "done" : i === now ? "now" : ""}>{s}</div>)}</div>;
 }
@@ -137,6 +138,7 @@ function ConfirmPanel({ v, as, onDone }: { v: View; as: string; onDone: () => vo
     <section className="card confirm">
       <h3>Confirme para seguir com {who}</h3>
       <p>Proposta nº {pr.version} com custo final de <b>{brl(pr.quote.finalCost)}</b>, válida por <b><Countdown to={pr.validUntil} /></b>. A contratação depende desta confirmação.</p>
+      {pr.nature && <p className="small" style={{ marginTop: 0 }}>Natureza da operação no Banco Central: <b>{pr.nature.code}</b> · {pr.nature.label}. A taxa só fica firme quando a instituição confirma a execução.</p>}
       <label className={`check ${ok ? "on" : ""}`}><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /><span>Li as condições da proposta nº {pr.version} e confirmo que quero contratar. Entendo que a operação ainda precisa ser efetivada.</span></label>
       {err && <p className="err" role="alert">{err}</p>}
       <button className="btn primary" style={{ marginTop: 14 }} disabled={!ok || m.isPending || expired} onClick={() => m.mutate({ inquiryId: v.inquiry.id, versionId: pr.id, accept: true })}>Confirmar contratação</button>
@@ -149,7 +151,7 @@ function StaffBar({ v, onDone, toast }: { v: View; onDone: () => void; toast: (m
   const priced = v.offers.filter((o) => o.status !== "recusada");
   const [open, setOpen] = useState(false);
   const [offerId, setOfferId] = useState<number>(op?.offerId ?? priced[0]?.id ?? 0);
-  const canPropose = !op || ["proposta_solicitada", "aguardando_confirmacao"].includes(op.status);
+  const canPropose = !op || ["proposta_solicitada", "aguardando_confirmacao", "nao_executada"].includes(op.status);
   return (
     <section className="card staff">
       <div className="row between"><h3 style={{ margin: 0 }}>Equipe</h3><span className="pill brass">Visível só para a equipe</span></div>

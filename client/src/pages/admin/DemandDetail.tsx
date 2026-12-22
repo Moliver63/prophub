@@ -25,6 +25,7 @@ export default function DemandDetail({ id }: { id: number }) {
   const { demand: d, view, indicator } = q.data;
   const payload = d.payload as any;
   const refuse = (itemId: string) => { const note = prompt("Motivo da recusa (o cliente vê esta mensagem):"); if (note) setDoc.mutate({ demandId: id, itemId, status: "recusado", note }); };
+  const waive = (itemId: string) => { const note = prompt("Motivo e evidência da dispensa pelo banco (ex.: e-mail do banco de 22/12 dispensando o item):"); if (note && note.trim().length >= 5) setDoc.mutate({ demandId: id, itemId, status: "dispensado", note: note.trim() }); else if (note != null) alert("Descreva o motivo e a evidência da dispensa."); };
   const groups = Object.entries(view.docs.reduce((m: Record<string, any[]>, x: any) => ((m[x.groupLabel] ||= []).push(x), m), {} as Record<string, any[]>)) as [string, any[]][];
   const extras = extraFieldsFor(d.profile as Profile, d.services as ServiceKey[]);
   return (
@@ -47,8 +48,11 @@ export default function DemandDetail({ id }: { id: number }) {
         {items.map((x: any) => <div className="doc" key={x.id}><div><div className="t">{x.label}{x.required ? "" : " · opcional"}</div>
           {x.files.map((f: any, i: number) => <div key={i} className="small"><a href={f.url} target="_blank" rel="noreferrer">{f.name}</a></div>)}{x.note && <div className="small muted">Nota: {x.note}</div>}</div>
           <div className="row"><DocPill status={x.status} />
+            <button className="btn sm" disabled={x.status === "pendente" || x.status === "em_analise"} onClick={() => setDoc.mutate({ demandId: id, itemId: x.id, status: "em_analise" })}>Em análise</button>
             <button className="btn sm" disabled={x.status === "pendente"} onClick={() => setDoc.mutate({ demandId: id, itemId: x.id, status: "conferido" })}>Conferir</button>
-            <button className="btn sm" disabled={x.status === "pendente"} onClick={() => refuse(x.id)}>Recusar</button></div></div>)}</div>)}</div>}
+            <button className="btn sm" disabled={x.status === "pendente"} onClick={() => refuse(x.id)}>Recusar</button>
+            {x.required && <button className="btn sm" disabled={x.status === "dispensado"} title="Só com dispensa expressa do banco, com motivo e evidência" onClick={() => waive(x.id)}>Dispensar</button>}</div></div>)}</div>)}
+        <p className="small muted" style={{ margin: 0 }}>Item obrigatório pendente segura a demanda. Dispensar só com dispensa expressa do banco, registrando o motivo e a evidência.</p></div>}
 
       {tab === "dados" && <div className="stack">
         <div className="card"><h3>Contato</h3><p style={{ margin: 0 }}>{d.contactName}{d.contactRole ? `, ${d.contactRole}` : ""}<br />{d.contactEmail}{d.contactPhone ? ` · ${d.contactPhone}` : ""}</p></div>

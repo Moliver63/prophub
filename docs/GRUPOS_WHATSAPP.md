@@ -1,6 +1,6 @@
 # Grupo de WhatsApp no fechamento de câmbio
 
-Ao liquidar um câmbio no hub (ou lançar um fechamento de produto "Câmbio" à mão), o sistema grava um registro em `closing_groups` (um por fechamento, índice único) com cliente e assessor. Tela: Painel > Grupos de câmbio (Master e Analista).
+Quando a instituição confirma o fechamento de um câmbio no hub (desde 22/12/2026, regra do manual operacional; antes era na liquidação) ou quando se lança um fechamento de produto "Câmbio" à mão, o sistema grava um registro em `closing_groups` (um por fechamento, índice único) com cliente e assessor. Tela: Painel > Grupos de câmbio (Master e Analista).
 
 ## Modo manual (padrão)
 1. Criar o grupo no celular com o nome e a descrição copiados da tela.

@@ -1,0 +1,41 @@
+# Fluxo de câmbio PF e PJ × manual operacional
+
+Referência: *Manual Operacional e de Governança · Câmbio PF e PJ*, versão 001, data-base 22/12/2026, **minuta em validação** (Head de Câmbio, Backoffice, Compliance, Financeiro, Sistema e Gestão ainda não deram parecer). O manual pede homologação antes de automatizar (item 14). Por isso este ramo trata o manual como regra de operação, mas tudo que depende de banco, contrato ou parecer fiscal fica parametrizável ou fora, com o motivo abaixo.
+
+## Etapa por etapa
+
+| Etapa do manual | Antes | Agora |
+|---|---|---|
+| 01 Demanda (3.2) | Perfil PF/PJ e serviços; nada sobre a operação em si | Câmbio pede sentido (ingresso ou remessa), **finalidade real (obrigatória)**, moeda e volume, país e contraparte, data prevista; PF informa residência fiscal se não for o Brasil |
+| 02 Checklist PF (3.3) | Conta de energia, RG/CNH, procurações, DIRPF, CBE, KYC | Comprovante de residência ou equivalente aceito pelo banco, DIRPF do exercício pertinente, origem patrimonial conforme risco, complementos por finalidade; CBE sem a limitação antiga (EUA e 2023) |
+| 02 Checklist PJ (3.4) | Contrato social, endereços, RG, faturamento, BP/DRE, KYC | Estatuto, atas e beneficiários finais, organograma quando pedido, procurações e poderes, BP/DRE do último exercício, complementos por natureza (invoice, BL/AWB, DI/DUIMP, DU-E, NBS, SCE…) |
+| Status do item (3.4) | Pendente, recebido, conferido, recusado | + **Em análise** e **Dispensado pelo banco** (só com motivo e evidência; o servidor recusa sem). Item obrigatório pendente continua tirando a demanda de "pronta" |
+| 03 Aprovação bancária (3.5, Gate 1) | Não existe | **Fora**: ver "Ficou de fora" |
+| 04 Instruções bancárias | Não existe | **Fora** |
+| 05 Grupo de WhatsApp | Criado na liquidação | Criado no fechamento com a instituição, junto com Câmbios Fechados (pedido de 17/12: grupo no fechamento). O manual cria o grupo antes da cotação, para assessoria: em aberto |
+| 06 Cotação e aceite (7.1 a 7.3) | Versões, validade, custo e margem ocultos do cliente, confirmação só pelo cliente | Já batia. Agora a proposta firme exige o **enquadramento** (código BCB, anexo, versão do catálogo) e o resumo diz "sujeita a alteração até a confirmação da instituição" |
+| 05 Enquadramento (5.1 a 5.4) | Só "finalidade" em texto livre | Catálogo em `shared/fxnature.ts`: Anexo III (10 códigos, até US$ 50 mil inclusive), Anexo IV (95 códigos, acima), Anexos VI e VII. Anexo IV abaixo do limite só com pedido do cliente e concordância do banco. Em dólar, o equivalente é o próprio valor. Casos especiais (91992, 12186, 46150) pedem a validação registrada |
+| 07 Fechamento confirmado (8) | "Marcar contratada" sem referência; fechamento só na liquidação | **Registrar fechamento da instituição**: exige o aceite do cliente na versão vigente, a referência da contratação (ou provisória, trocada depois) e o enquadramento. Gera nesse momento a linha em Câmbios Fechados, a receita prevista, as comissões e o grupo. Chave instituição + referência impede duplicar |
+| Não executada (7.3) | Só cancelar | **Instituição não executou**: sem fechamento nem receita; nova proposta e nova confirmação do cliente |
+| 08 E-mail formal | Não existe | **Fora** de propósito: o manual proíbe envio automático antes da homologação |
+| 09 Liquidação (Gate 3) | Gerava o fechamento | Trilha própria: grava a data, não recria receita e avisa que não encerra pendências de DI/DUIMP/DU-E. Operações fechadas antes desta versão (sem data de execução) ainda recebem o fechamento na liquidação |
+| Cancelamento (11.2) | Cancelava; depois da liquidação não podia | Depois do fechamento, cancelar é **estorno**: só o Master, com motivo; o fechamento fica registrado, sai do faturamento e as comissões não pagas são canceladas |
+| 10 DI/DUIMP/DU-E | Não existe | **Fora** |
+| 11 Câmbios Fechados | Uma linha por fechamento | Já batia; a linha entra no fechamento com a instituição |
+| 12 Financeiro | Receita = spread + tarifas repassadas | Mantido e marcado como **receita prevista**. A regra do manual (receita pelo acordo e demonstrativo do banco, repasses por contrato) está em aberto |
+
+## Ficou de fora (e por quê)
+- **Aprovação bancária por instituição** (estados, protocolo, limite, validade, Gate 1): a lista de bancos da planilha não é relação ativa certificada (manual 15.1). Precisa da lista validada pelo Head e pelo Backoffice antes de virar tabela e trava.
+- **Instruções bancárias** (beneficiário, IBAN, SWIFT, OUR/SHA/BEN): dado bancário sensível; o manual pede canal seguro e não replicar em relatórios. Definir onde ficam antes de construir.
+- **Controle de DI/DUIMP/DU-E com vinculação N:N e saldo** (10.3): estrutura nova (4 tabelas), prazos e protocolo por banco ainda não definidos (15.1).
+- **E-mail formal automático** no fechamento: proibido antes da homologação (8).
+- **Receita pelo demonstrativo do banco, repasses por contrato congelados e conciliação** (12): depende do Financeiro e da base de comissão (resultado líquido × margem operacional), que segue em aberto.
+- **Tributação com norma, artigo e vigência por regra** (6): as alíquotas já vivem em tabela editável por finalidade; falta o parecer do fiscal para o catálogo completo.
+- **Regra interna de simplificação abaixo de US$ 10 mil** (9): depende do procedimento de cada banco.
+- **Pipeline com os 12 status do manual** (11.1): a Base CRM usa as etapas da planilha antiga; trocar mexe nos relatórios.
+
+## Onde está no código
+- Regras puras: `shared/fxnature.ts` (testes em `shared/fxnature.test.ts`), checklist e status em `shared/catalog.ts`, estados em `shared/products.ts`.
+- Fluxo: `server/_core/hub/proposals.ts` (`closeWithInstitution`, `setBankReference`, `settle`, `moveOperation`), rotas em `server/_core/hub/router.ts` (`hub.advance`, `hub.setBankReference`).
+- Telas: `client/src/pages/hub/Manual.tsx` (enquadramento, fechamento, liquidação, estorno), `client/src/pages/admin/DemandDetail.tsx` (em análise, dispensa).
+- Migração 0021 (aditiva): `operations.bank_reference`, `bank_reference_temp`, `executed_at`, `settled_at`, `nature`; `proposal_versions.nature`.

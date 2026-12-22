@@ -4,6 +4,7 @@ import { Field } from "../../components/ui";
 import { Countdown, StatusPill } from "./parts";
 import { brl, fx, num, parseNum } from "@shared/format";
 import { proposalEconomics, proposalError, proposalQuote, validityError, vsTarget } from "@shared/fxmanual";
+import { ANNEX_III, ANNEX_IV, ANNEX_III_LIMIT_USD, annexFor, codesOf, findNature, natureError, type NatureInput } from "@shared/fxnature";
 
 type View = Out["hub"]["inquiry"];
 type Version = NonNullable<View["versions"]>[number];
@@ -66,25 +67,135 @@ export function ManualRequest({ v }: { v: View }) {
   );
 }
 
-/** Botões de etapa da equipe: contratada, liquidada (com outros custos diretos) e cancelada. */
-export function StageButtons({ v, onDone, toast }: { v: View; onDone: () => void; toast: (m: string) => void }) {
-  const op = v.operation; const [other, setOther] = useState("0"); const [cost, setCost] = useState("");
-  const isMaster = trpc.auth.me.useQuery().data?.role === "master";
-  const adv = trpc.hub.advance.useMutation({ onSuccess: (r: any) => { onDone(); toast(r?.warning ? `Etapa registrada. ${r.warning}` : r?.closingId ? "Liquidada. Fechamento gerado no Financeiro." : "Etapa registrada."); }, onError: (e) => toast(errMsg(e)) });
-  if (!op) return null;
+/** Rascunho do enquadramento cambial na tela (regras em shared/fxnature.ts). */
+type NatureDraft = { code: string; usd: string; usdSource: string; preferIV: boolean; bankAgreed: boolean; subnature: string; reviewNote: string };
+const isUsd = (p: any) => String(p?.currency ?? "").toUpperCase() === "USD";
+const natureDraft = (p: any, prev?: any): NatureDraft => ({
+  code: prev?.code ?? "", usd: prev?.usdEquivalent != null ? num(prev.usdEquivalent, 2) : isUsd(p) ? num(Number(p.amountForeign), 2) : "",
+  usdSource: prev?.usdSource ?? (isUsd(p) ? "Moeda já em USD" : ""), preferIV: !!prev?.preferIV, bankAgreed: !!prev?.bankAgreed, subnature: prev?.subnature ?? "", reviewNote: prev?.reviewNote ?? "",
+});
+const toNature = (d: NatureDraft): NatureInput => ({
+  code: d.code.trim(), usdEquivalent: d.usd.trim() === "" ? NaN : parseNum(d.usd), usdSource: d.usdSource.trim() || null, preferIV: d.preferIV, bankAgreed: d.bankAgreed,
+  subnature: d.subnature.trim() || null, reviewNote: d.reviewNote.trim() || null,
+});
+/** Erro do enquadramento na tela, com a mesma regra do servidor. */
+const natureProblem = (d: NatureDraft, p: any) => {
+  const n = toNature(d); const e = natureError(n); if (e) return e;
+  if (isUsd(p) && Math.abs(n.usdEquivalent - Number(p.amountForeign)) > 0.01) return "Em operação em dólar, o equivalente em USD é o próprio valor da operação.";
+  return null;
+};
+
+/** Enquadramento cambial: valor em USD define o anexo; a equipe escolhe a natureza da lista vigente. */
+function NatureFields({ p, d, set }: { p: any; d: NatureDraft; set: (d: NatureDraft) => void }) {
+  const usd = d.usd.trim() === "" ? NaN : parseNum(d.usd);
+  const annex = usd > 0 ? annexFor(usd, d) : null;
+  const list = annex ? codesOf(annex) : [];
+  const groups = [...new Set(list.map((c) => c.group))];
+  const picked = annex ? findNature(annex, d.code) : undefined;
+  const upd = (k: keyof NatureDraft) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => set({ ...d, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value });
   return (
     <>
-      {op.status === "confirmada_cliente" && <button className="btn sm primary" onClick={() => adv.mutate({ inquiryId: v.inquiry.id, to: "contratada" })}>Marcar contratada</button>}
+      <p className="eyebrow" style={{ margin: "16px 0 8px" }}>Enquadramento no Banco Central</p>
+      <div className="grid3">
+        <Field label="Equivalente em US$" hint={isUsd(p) ? "Operação em dólar: é o próprio valor." : "Use a equivalência e a fonte da instituição."}><input inputMode="decimal" value={d.usd} onChange={upd("usd")} readOnly={isUsd(p)} /></Field>
+        <Field label="Fonte da equivalência"><input value={d.usdSource} onChange={upd("usdSource")} maxLength={120} placeholder="Ex.: paridade do banco em 22/12" /></Field>
+        <Field label="Anexo" hint={`Até US$ ${ANNEX_III_LIMIT_USD.toLocaleString("pt-BR")} (inclusive): Anexo III. Acima: Anexo IV.`}><input readOnly value={annex ? `Anexo ${annex} (${annex === "III" ? ANNEX_III.length : ANNEX_IV.length} códigos)` : "Informe o valor em US$"} /></Field>
+        <Field label="Natureza (código BCB)" className="full" hint={picked?.hint ?? picked?.review ?? "A finalidade real define o código, nunca a menor alíquota. Confirme o código com o banco."}>
+          <select value={d.code} onChange={upd("code")} disabled={!annex}>
+            <option value="">Escolha…</option>
+            {groups.map((g) => <optgroup key={g} label={g}>{list.filter((c) => c.group === g).map((c) => <option key={c.code} value={c.code}>{c.code} · {c.label}</option>)}</optgroup>)}
+          </select>
+        </Field>
+        <Field label="Subnatureza interna (opcional)" className="full" hint="Detalhe que não pode se perder mesmo com código genérico. Ex.: importação antecipada até 180 dias."><input value={d.subnature} onChange={upd("subnature")} maxLength={160} /></Field>
+        {picked?.review && <Field label="Validação do banco ou da Compliance" className="full" hint={picked.review}><input value={d.reviewNote} onChange={upd("reviewNote")} maxLength={300} placeholder="Quem validou, quando e como" /></Field>}
+      </div>
+      {usd > 0 && usd <= ANNEX_III_LIMIT_USD && <div className="row" style={{ gap: 16 }}>
+        <label className="check"><input type="checkbox" checked={d.preferIV} onChange={upd("preferIV")} /><span>Cliente pediu o Anexo IV</span></label>
+        {d.preferIV && <label className="check"><input type="checkbox" checked={d.bankAgreed} onChange={upd("bankAgreed")} /><span>Banco concordou com o Anexo IV</span></label>}
+      </div>}
+    </>
+  );
+}
+
+/** Registro do fechamento: só depois que a instituição confirma a execução (taxa firme e referência). */
+function CloseForm({ v, needsNature, isMaster, bankRef, setBankRef, other, setOther, cost, setCost, busy, onCancel, onSubmit }: {
+  v: View; needsNature: boolean; isMaster: boolean; bankRef: string; setBankRef: (s: string) => void; other: string; setOther: (s: string) => void; cost: string; setCost: (s: string) => void;
+  busy: boolean; onCancel: () => void; onSubmit: (nature: NatureInput | null) => void;
+}) {
+  const p = v.inquiry.params as any;
+  const [nat, setNat] = useState<NatureDraft>(() => natureDraft(p));
+  const [err, setErr] = useState("");
+  const submit = () => {
+    if (needsNature) { const e = natureProblem(nat, p); if (e) return setErr(e); }
+    setErr(""); onSubmit(needsNature ? toNature(nat) : null);
+  };
+  return (
+    <div className="staffform" style={{ display: "block", width: "100%" }}>
+      <p className="small" style={{ margin: "0 0 8px" }}>Registre só depois que a instituição confirmar a execução, com a taxa firme e a referência da contratação. A cotação ou o aceite sozinhos não fecham a operação. O fechamento gera a linha em Câmbios Fechados, a receita prevista e as comissões.</p>
+      <div className="grid3">
+        <Field label="Referência da instituição" hint="Número do contrato ou da boleta. Sem número ainda, deixe vazio: o sistema usa uma referência provisória para trocar depois."><input value={bankRef} onChange={(e) => setBankRef(e.target.value)} maxLength={80} /></Field>
+        {isMaster && <Field label="Outros custos diretos (R$)" hint="Reduzem a base das comissões."><input inputMode="decimal" value={other} onChange={(e) => setOther(e.target.value)} /></Field>}
+        {isMaster && <Field label="Taxa de custo (só se a proposta não tiver)"><input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="5,2000" /></Field>}
+      </div>
+      {needsNature && <NatureFields p={p} d={nat} set={setNat} />}
+      {err && <p className="err" role="alert">{err}</p>}
+      <div className="row" style={{ marginTop: 12 }}>
+        <button type="button" className="btn primary sm" disabled={busy} onClick={submit}>{busy ? "Registrando…" : "Confirmar fechamento"}</button>
+        <button type="button" className="btn sm" disabled={busy} onClick={onCancel}>Voltar</button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Botões de etapa da equipe (manual operacional de câmbio v001):
+ * fechamento confirmado pela instituição (referência, enquadramento e custos), não executada, liquidação e cancelamento.
+ */
+export function StageButtons({ v, onDone, toast }: { v: View; onDone: () => void; toast: (m: string) => void }) {
+  const op = v.operation; const [other, setOther] = useState("0"); const [cost, setCost] = useState("");
+  const [closing, setClosing] = useState(false); const [bankRef, setBankRef] = useState(""); const [newRef, setNewRef] = useState("");
+  const isMaster = trpc.auth.me.useQuery().data?.role === "master";
+  const adv = trpc.hub.advance.useMutation({ onSuccess: (r: any) => { setClosing(false); onDone(); toast(r?.warning ? `Etapa registrada. ${r.warning}` : r?.closingId ? "Fechamento registrado em Câmbios Fechados e no Financeiro (receita prevista)." : "Etapa registrada."); }, onError: (e) => toast(errMsg(e)) });
+  const setRef = trpc.hub.setBankReference.useMutation({ onSuccess: () => { setNewRef(""); onDone(); toast("Referência da instituição registrada."); }, onError: (e) => toast(errMsg(e)) });
+  if (!op) return null;
+  const current = (v.versions ?? []).find((x) => x.id === op.confirmedVersionId);
+  const needsNature = op.status === "confirmada_cliente" && current && !current.nature;
+  const costs = () => { const n = other.trim() === "" ? 0 : parseNum(other); const c = cost.trim() === "" ? undefined : parseNum(cost); return { n, c }; };
+  return (
+    <>
+      {op.status === "confirmada_cliente" && !closing && <>
+        <button className="btn sm primary" onClick={() => setClosing(true)}>Registrar fechamento da instituição</button>
+        <button className="btn sm" onClick={() => { const why = prompt("O que a instituição informou? (ex.: cotação expirou, limite, recusa)"); if (why && why.trim()) adv.mutate({ inquiryId: v.inquiry.id, to: "nao_executada", note: why.trim() }); }}>Instituição não executou</button>
+      </>}
+      {op.status === "confirmada_cliente" && closing && <CloseForm v={v} needsNature={!!needsNature} isMaster={isMaster} bankRef={bankRef} setBankRef={setBankRef} other={other} setOther={setOther} cost={cost} setCost={setCost} busy={adv.isPending}
+        onCancel={() => setClosing(false)} onSubmit={(nature) => { const { n, c } = costs(); if (!(n >= 0)) return toast("Outros custos precisam ser zero ou mais."); if (c !== undefined && !(c > 0)) return toast("Informe uma taxa de custo válida.");
+          adv.mutate({ inquiryId: v.inquiry.id, to: "contratada", bankReference: bankRef.trim() || undefined, nature: nature ?? undefined, otherDirectCostsBrl: isMaster ? n : undefined, costRate: isMaster ? c : undefined }); }} />}
+      {(op.status === "contratada" || op.status === "liquidada") && op.bankReferenceTemp && <span className="row" style={{ gap: 8 }}>
+        <label className="small muted" htmlFor="nref">Referência provisória {op.bankReference}. Número da instituição</label>
+        <input id="nref" className="sel" style={{ width: 150 }} value={newRef} onChange={(e) => setNewRef(e.target.value)} maxLength={80} />
+        <button className="btn sm" disabled={setRef.isPending || newRef.trim().length < 3} onClick={() => setRef.mutate({ inquiryId: v.inquiry.id, reference: newRef.trim() })}>Salvar referência</button>
+      </span>}
       {op.status === "contratada" && <span className="row" style={{ gap: 8 }}>
-        {isMaster && <>
+        {/* operação fechada antes da regra do manual (sem data de execução): o fechamento ainda nasce na liquidação */}
+        {isMaster && !op.executedAt && <>
           <label className="small muted" htmlFor="oc">Outros custos diretos (R$)</label>
           <input id="oc" className="sel" style={{ width: 110 }} inputMode="decimal" value={other} onChange={(e) => setOther(e.target.value)} />
           <label className="small muted" htmlFor="oct">Taxa de custo (só se a proposta não tiver)</label>
           <input id="oct" className="sel" style={{ width: 90 }} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="5,2000" />
         </>}
-        <button className="btn sm primary" disabled={adv.isPending} onClick={() => { const n = other.trim() === "" ? 0 : parseNum(other); if (!(n >= 0)) return toast("Outros custos precisam ser zero ou mais."); const c = cost.trim() === "" ? undefined : parseNum(cost); if (c !== undefined && !(c > 0)) return toast("Informe uma taxa de custo maior que zero."); adv.mutate({ inquiryId: v.inquiry.id, to: "liquidada", ...(isMaster ? { otherDirectCostsBrl: n, ...(c ? { costRate: c } : {}) } : {}) }); }}>Marcar liquidada e gerar fechamento</button>
+        <button className="btn sm primary" disabled={adv.isPending} onClick={() => {
+          const legacy = isMaster && !op.executedAt; const { n, c } = costs();
+          if (legacy && !(n >= 0)) return toast("Outros custos precisam ser zero ou mais."); if (legacy && c !== undefined && !(c > 0)) return toast("Informe uma taxa de custo maior que zero.");
+          const note = prompt("Liquidação confirmada pela instituição. Observação (ex.: comprovante SWIFT recebido em 22/12), opcional:");
+          if (note === null) return;
+          adv.mutate({ inquiryId: v.inquiry.id, to: "liquidada", note: note.trim() || undefined, otherDirectCostsBrl: legacy ? n : undefined, costRate: legacy ? c : undefined });
+        }}>Confirmar liquidação</button>
+        <span className="small muted">Liquidar não encerra pendências de documentos (DI, DUIMP, DU-E).</span>
       </span>}
-      {!["liquidada", "cancelada"].includes(op.status) && <button className="btn sm" onClick={() => adv.mutate({ inquiryId: v.inquiry.id, to: "cancelada" })}>Cancelar operação</button>}
+      {!["liquidada", "cancelada"].includes(op.status) && (op.status !== "contratada" || isMaster) && <button className="btn sm" onClick={() => {
+        if (op.status === "contratada") { const why = prompt("A operação já foi fechada com a instituição. Cancelar é estorno: o fechamento fica registrado, sai do faturamento e as comissões não pagas são canceladas. Motivo:"); if (why && why.trim().length >= 5) adv.mutate({ inquiryId: v.inquiry.id, to: "cancelada", note: why.trim() }); else if (why != null) toast("Explique o motivo do estorno (mínimo de 5 caracteres)."); }
+        else adv.mutate({ inquiryId: v.inquiry.id, to: "cancelada" });
+      }}>{op.status === "contratada" ? "Cancelar com estorno" : "Cancelar operação"}</button>}
     </>
   );
 }
@@ -92,7 +203,7 @@ export function StageButtons({ v, onDone, toast }: { v: View; onDone: () => void
 /** Painel da equipe num pedido manual: enviar e renovar a proposta, ver as versões e avançar a operação. */
 export function ManualStaff({ v, onDone, toast }: { v: View; onDone: () => void; toast: (m: string) => void }) {
   const op = v.operation;
-  const canPropose = !op || op.status === "aguardando_confirmacao";
+  const canPropose = !op || op.status === "aguardando_confirmacao" || op.status === "nao_executada";
   const [open, setOpen] = useState(!op);
   return (
     <section className="card staff">
@@ -161,6 +272,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
   const [step, setStep] = useState<"form" | "preview">("form");
   const [err, setErr] = useState("");
   const [allowLoss, setAllowLoss] = useState(false);
+  const [nat, setNat] = useState<NatureDraft>(() => natureDraft(p, last?.nature));
   const isMaster = trpc.auth.me.useQuery().data?.role === "master";
   const send = trpc.hub.saveProposal.useMutation({ onSuccess: (r) => onSent(r.renewed), onError: (e) => { setErr(errMsg(e)); setStep("form"); } });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => { setF({ ...f, [k]: e.target.value }); setErr(""); };
@@ -172,9 +284,10 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
   };
   const validIso = f.until ? new Date(f.until).toISOString() : "";
   const manual = v.manual;
-  const problem = (!f.inst ? "Escolha a instituição de origem da cotação." : null) ?? (manual && vals.costRate == null ? "Informe a taxa de custo da instituição." : null) ?? proposalError(vals) ?? validityError(validIso || null);
-  const q = useMemo(() => (problem ? null : proposalQuote(vals)), [problem, f, iofVal, irVal]);
-  const eco = useMemo(() => (problem ? null : proposalEconomics(vals)), [problem, f, iofVal, irVal]);
+  const problem = (!f.inst ? "Escolha a instituição de origem da cotação." : null) ?? (manual && vals.costRate == null ? "Informe a taxa de custo da instituição." : null) ?? proposalError(vals) ?? validityError(validIso || null) ?? natureProblem(nat, p);
+  const q = useMemo(() => (problem ? null : proposalQuote(vals)), [problem, f, iofVal, irVal, nat]);
+  const eco = useMemo(() => (problem ? null : proposalEconomics(vals)), [problem, f, iofVal, irVal, nat]);
+  const natPicked = !problem ? (() => { const n = toNature(nat); return findNature(annexFor(n.usdEquivalent, n), n.code); })() : undefined;
   const review = (e: React.FormEvent) => { e.preventDefault(); if (problem) return setErr(problem); setStep("preview"); };
   const instOptions = (insts.data ?? []).filter((i) => i.active || String(i.id) === f.inst);
   return (
@@ -207,6 +320,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
             <Field label="Proposta válida até"><input type="datetime-local" value={f.until} onChange={set("until")} /></Field>
             <Field label="Observação ao cliente (opcional)" className="full"><input value={f.note} onChange={set("note")} maxLength={300} /></Field>
           </div>
+          <NatureFields p={p} d={nat} set={(d) => { setNat(d); setErr(""); }} />
         </>
       )}
       {q && (
@@ -214,7 +328,8 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
           <div>
             <p className="eyebrow" style={{ margin: "16px 0 6px" }}>{step === "preview" ? "Prévia final: é isto que o cliente vai ver" : "O que o cliente vê"}</p>
             <ClientBreakdown q={q} iofPct={vals.iofPct} irPct={vals.irPct} currency={p.currency} out={out} />
-            <p className="muted small">Custo efetivo {rate4(q.effectiveRate)} por {p.currency} · liquidação D+{vals.settlementDays} · válida até {fullDate(validIso)}{f.note ? ` · observação: ${f.note}` : ""}</p>
+            <p className="muted small">Custo efetivo {rate4(q.effectiveRate)} por {p.currency} · liquidação D+{vals.settlementDays} · válida até {fullDate(validIso)}{natPicked ? ` · natureza ${natPicked.code} (${natPicked.label})` : ""}{f.note ? ` · observação: ${f.note}` : ""}</p>
+            <p className="muted small" style={{ marginTop: 0 }}>Sujeita a alteração até a confirmação da instituição. O cliente não vê custo, spread nem comissão.</p>
           </div>
           <div>
             <p className="eyebrow" style={{ margin: "16px 0 6px" }}>Resultado interno</p>
@@ -241,7 +356,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
           <button type="button" className="btn primary sm" disabled={send.isPending} onClick={() => send.mutate({
             inquiryId: v.inquiry.id, offerId, institutionId: Number(f.inst), sourceReference: f.sref || null, costRate: vals.costRate, clientRate: vals.clientRate,
             iofPct: vals.iofPct, irPct: vals.irPct, institutionFeesBrl: vals.institutionFeesBrl, passedFeesBrl: vals.passedFeesBrl, settlementDays: vals.settlementDays,
-            validUntil: validIso, clientNote: f.note || null, internalNote: f.internal || null, allowLoss: allowLoss || undefined,
+            validUntil: validIso, clientNote: f.note || null, internalNote: f.internal || null, allowLoss: allowLoss || undefined, nature: toNature(nat),
           })}>{send.isPending ? "Enviando…" : last ? "Enviar nova versão" : "Enviar proposta"}</button>
           <button type="button" className="btn sm" disabled={send.isPending} onClick={() => setStep("form")}>Voltar e ajustar</button>
         </>}

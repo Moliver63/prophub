@@ -328,6 +328,15 @@ export const operations = pgTable("operations", {
   confirmationIp: text("confirmation_ip"),
   /** versão exata da proposta que o cliente confirmou */
   confirmedVersionId: integer("confirmed_version_id"),
+  /** referência da contratação na instituição (número do contrato ou da boleta). Sem número imediato, identificador interno provisório. */
+  bankReference: text("bank_reference"),
+  bankReferenceTemp: boolean("bank_reference_temp").notNull().default(false),
+  /** quando a instituição confirmou a execução (fechamento) */
+  executedAt: timestamp("executed_at"),
+  /** quando a liquidação foi confirmada */
+  settledAt: timestamp("settled_at"),
+  /** enquadramento usado no fechamento (código BCB, anexo, versão do catálogo) */
+  nature: jsonb("nature").$type<Record<string, any>>(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (t) => ({ inqIdx: uniqueIndex("operations_offer_idx").on(t.offerId), oneOpIdx: uniqueIndex("operations_inquiry_uq").on(t.inquiryId) }));
@@ -358,6 +367,8 @@ export const proposalVersions = pgTable("proposal_versions", {
   economics: jsonb("economics").$type<Record<string, any>>(),
   clientNote: text("client_note"),
   internalNote: text("internal_note"),
+  /** enquadramento cambial desta versão (shared/fxnature.ts): sem ele não há proposta firme */
+  nature: jsonb("nature").$type<Record<string, any>>(),
   createdById: integer("created_by_id").references(() => users.id),
   createdBy: text("created_by").notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),

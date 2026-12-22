@@ -12,7 +12,7 @@ export function DemandView({ protocol, email, onChanged, data }: { protocol: str
   const idx = STAGES.findIndex((s) => s.key === data.stage);
   const groups = Object.entries((data.docs as any[]).reduce((m: Record<string, any[]>, d: any) => ((m[d.groupLabel] ||= []).push(d), m), {} as Record<string, any[]>)) as [string, any[]][];
   const req = (data.docs as any[]).filter((d) => d.required);
-  const done = req.filter((d) => d.status === "recebido" || d.status === "conferido").length;
+  const done = req.filter((d) => ["recebido", "em_analise", "conferido", "dispensado"].includes(d.status)).length;
 
   const pick = (itemId: string) => { target.current = itemId; fileRef.current?.click(); };
   const send = async (file: File) => {
