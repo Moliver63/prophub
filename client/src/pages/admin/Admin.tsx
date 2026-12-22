@@ -18,6 +18,7 @@ import Crm from "./Crm";
 import Mercado from "./Mercado";
 import Inicio from "./Inicio";
 import Manutencao from "./Manutencao";
+import Partnership from "./Partnership";
 import { useModules } from "../../lib/modules";
 import { isOpen, moduleForAdminPath } from "@shared/modules";
 
@@ -34,6 +35,7 @@ const MAIN: Item[] = [
   { mod: "crm_outras", to: "/admin/crm/outras", label: "Demais operações", icon: "briefcase" },
   { mod: "crm_mfo", to: "/admin/crm/mfo", label: "MFO Clientes", icon: "fidc" },
   { mod: "crm_financeiro", to: "/admin/crm/financeiro", label: "Financeiro", icon: "credito" },
+  { mod: "partnership", to: "/admin/partnership", label: "Partnership", icon: "briefcase", master: true },
   { mod: "crm_parceiros", to: "/admin/crm/parceiros", label: "Parceiros", icon: "nav_inst" },
   { mod: "crm_leads", to: "/admin/crm/leads", label: "Leads", icon: "consorcio" },
   { mod: "crm_importar", to: "/admin/crm/importar", label: "Base e revisão", icon: "nav_plug" },
@@ -107,6 +109,7 @@ export default function Admin() {
     case "/admin/integracoes": page = isMaster ? <Integrations /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     case "/admin/emails": page = isMaster ? <Inbox /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     case "/admin/usuarios": page = isMaster ? <Users /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
+    case "/admin/partnership": page = isMaster ? <Partnership /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     case "/admin/manutencao": page = isMaster ? <Manutencao /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     default: page = <Inicio waiting={waiting} fxWaiting={fxWaiting} />;
   }

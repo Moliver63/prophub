@@ -1,14 +1,16 @@
 # Pendências do contrato de indicador (para o jurídico)
 
+9. **Base da comissão (em aberto).** O modelo de 22/12/2026 mantém "resultado líquido (valor bruto − impostos − despesas)". O cálculo do sistema (commission_rules, padrão novo) usa margem operacional antes de comissões; indicadores antigos foram migrados com resultado líquido. Decisão do Michel pendente.
+
 O contrato digital em `shared/contract.ts` parte do modelo em docx. Antes de produção:
 
 1. **Nomenclatura.** O título diz "contrato", o corpo diz "convênio". Padronizei em "contrato". Confirmar.
 2. **Percentual em branco.** O modelo traz "00,00%". No hub, o percentual é definido pelo Master na aprovação e aparece na cláusula 3.3 do contrato mostrado ao indicador. O aceite hoje registra o texto com 0%. Decidir se o aceite deve ocorrer depois da definição do percentual (recomendado).
-3. **Pagamento em conta PF.** A cláusula 3.3 original manda pagar "na conta PF do sócio", e a cláusula 3.2 exige Nota Fiscal. Rever a coerência fiscal. O hub usa "chave PIX informada".
+3. **Pagamento em conta PJ (atualizado em 22/12/2026).** O modelo recebido em 22/12/2026 passou a pagar "na conta PJ" por PIX, coerente com a Nota Fiscal da cláusula 3.2, e descreve a PARTE1 como pessoa jurídica com CNPJ. O cadastro do Hub ainda aceita CPF: o contrato digital usa a redação de pessoa jurídica quando o documento é CNPJ e a genérica quando é CPF. Decidir se o programa de indicadores passa a aceitar só CNPJ.
 4. **Normas citadas.** Resolução 2.202/1995, Resolução 3.568/2008, Circular 3.691/2013 e Circular 3.461/2009 podem ter sido substituídas por normas mais novas (marco cambial, regras de correspondentes e de PLD/FT). Confirmar a lista vigente.
 5. **Afirmação regulatória.** O considerando (b) afirma credenciamento como correspondente no Banco Central. Conferir a redação exata, já que o site público não repete essa afirmação.
 6. **Assinatura eletrônica.** O hub guarda nome digitado, documento, IP, user agent, data e hash SHA-256 do texto. Avaliar se basta ou se exige certificado ICP-Brasil / plataforma de assinatura.
-7. **Contraparte.** Registrada quando o Master ativa o indicador. Texto sobre quem assina pela Propósito deve estar claro.
+7. **Contraparte.** Registrada quando o Master ativa o indicador. Desde a versão 2026.12-digital, o fecho do contrato nomeia quem assina pela Propósito conforme o modelo: Rodrigo Ribeiro Madke (CEO) e Luis Eduardo Pires Valente.
 8. **Cláusula 2.3.** Digitação no Sisbacen: o texto não cabe a indicador que apenas indica clientes. Rever o escopo.
 
 # Termos de Uso, Política de Privacidade e Política de Uso (para o jurídico)
