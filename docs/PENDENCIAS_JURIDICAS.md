@@ -1,7 +1,5 @@
 # Pendências do contrato de indicador (para o jurídico)
 
-9. **Base da comissão (em aberto).** O modelo de 22/12/2026 mantém "resultado líquido (valor bruto − impostos − despesas)". O cálculo do sistema (commission_rules, padrão novo) usa margem operacional antes de comissões; indicadores antigos foram migrados com resultado líquido. Decisão do Michel pendente.
-
 O contrato digital em `shared/contract.ts` parte do modelo em docx. Antes de produção:
 
 1. **Nomenclatura.** O título diz "contrato", o corpo diz "convênio". Padronizei em "contrato". Confirmar.
@@ -12,6 +10,7 @@ O contrato digital em `shared/contract.ts` parte do modelo em docx. Antes de pro
 6. **Assinatura eletrônica.** O hub guarda nome digitado, documento, IP, user agent, data e hash SHA-256 do texto. Avaliar se basta ou se exige certificado ICP-Brasil / plataforma de assinatura.
 7. **Contraparte.** Registrada quando o Master ativa o indicador. Desde a versão 2026.12-digital, o fecho do contrato nomeia quem assina pela Propósito conforme o modelo: Rodrigo Ribeiro Madke (CEO) e Luis Eduardo Pires Valente.
 8. **Cláusula 2.3.** Digitação no Sisbacen: o texto não cabe a indicador que apenas indica clientes. Rever o escopo.
+9. **Base da comissão (em aberto).** O modelo de 22/12/2026 mantém "resultado líquido (valor bruto − impostos − despesas)". O cálculo do sistema (commission_rules, padrão novo) usa margem operacional antes de comissões; indicadores antigos foram migrados com resultado líquido. Decisão do Michel pendente.
 
 # Termos de Uso, Política de Privacidade e Política de Uso (para o jurídico)
 
