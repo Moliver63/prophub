@@ -27,10 +27,10 @@ before(async () => {
   demandId = await mkD("1"); otherDemandId = await mkD("2");
 });
 
-test("só o Master atribui, e só a assessor ou analista ativo", async () => {
+test("só o Master atribui, e só a pessoa ativa da equipe", async () => {
   await assert.rejects(() => caller(U.ana).admin.assignDemand({ id: demandId, assessorId: U.ass.id }), /restrito ao Master/);
-  await assert.rejects(() => caller(U.master).admin.assignDemand({ id: demandId, assessorId: U.cli.id }), /assessor ou analista ativo/);
-  await assert.rejects(() => caller(U.master).admin.assignDemand({ id: demandId, assessorId: U.off.id }), /assessor ou analista ativo/);
+  await assert.rejects(() => caller(U.master).admin.assignDemand({ id: demandId, assessorId: U.cli.id }), /pessoa ativa da equipe/);
+  await assert.rejects(() => caller(U.master).admin.assignDemand({ id: demandId, assessorId: U.off.id }), /pessoa ativa da equipe/);
   await assert.rejects(() => caller(U.master).admin.assignDemand({ id: 99999, assessorId: U.ass.id }), /não encontrada/);
   const r = await caller(U.master).admin.assignDemand({ id: demandId, assessorId: U.ass.id });
   assert.equal(r.changed, true);

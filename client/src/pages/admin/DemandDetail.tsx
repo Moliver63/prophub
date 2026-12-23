@@ -4,6 +4,7 @@ import { trpc, errMsg } from "../../lib/trpc";
 import { Field, DocPill, useToast } from "../../components/ui";
 import { STAGES, SERVICE_BY_KEY, KYC_PJ_SECTIONS, FIDC_FIELDS, extraFieldsFor, type Profile, type ServiceKey } from "@shared/catalog";
 import { brl, dateBR } from "@shared/format";
+import { ROLE_SHORT } from "@shared/staff";
 
 export default function DemandDetail({ id }: { id: number }) {
   const q = trpc.admin.demand.useQuery({ id });
@@ -68,7 +69,7 @@ export default function DemandDetail({ id }: { id: number }) {
             {isMaster ? (
               <select value={q.data.demand.assessorId ?? ""} disabled={assign.isPending} onChange={(e) => { const chosen = e.target.value ? Number(e.target.value) : null; assign.mutate({ id, assessorId: chosen }, { onSuccess: (r) => t.show(r.changed ? (chosen ? "Atribuída. A pessoa foi avisada por e-mail." : "Atribuição removida.") : "Sem mudança."), onError: (x) => t.show(x.message) }); }}>
                 <option value="">Sem atribuição</option>
-                {(staff.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.role === "assessor" ? "assessor" : "analista"})</option>)}
+                {(staff.data ?? []).map((u) => <option key={u.id} value={u.id}>{u.name} ({(ROLE_SHORT[u.role] ?? u.role).toLowerCase()})</option>)}
               </select>
             ) : <input readOnly value={q.data.assessorName ?? "Sem atribuição"} />}
           </Field></div>

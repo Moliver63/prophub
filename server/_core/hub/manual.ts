@@ -9,6 +9,7 @@ import { logEvent, notifyCase } from "./service";
 import { manualStatus, MANUAL_STATUS_LABEL } from "../../../shared/fxmanual";
 import { OPERATION_STATUS_LABEL, type OperationStatus } from "../../../shared/products";
 import { env } from "../../env";
+import { TEAM_ROLES } from "../../../shared/staff";
 import crypto from "node:crypto";
 
 export const HOUSE_NAME = "Mesa de câmbio Propósito";
@@ -89,7 +90,7 @@ export async function createManualRequest(inp: ManualRequestInput) {
 
 /** Avisa a equipe (master e analistas ativos) no app e por e-mail. */
 async function notifyTeam(title: string, body: string, link: string) {
-  const team = await db.select().from(users).where(and(inArray(users.role, ["master", "analista"]), eq(users.active, true)));
+  const team = await db.select().from(users).where(and(inArray(users.role, [...TEAM_ROLES]), eq(users.active, true)));
   for (const u of team) {
     const r = await sendMail(u.email, title, mailLayout(title, `<p>${body}</p><p><a href="${env.appUrl}${link}">Abrir o pedido</a></p>`)).catch(() => ({ ok: false }));
     await db.insert(notifications).values({ userId: u.id, title, body, link, channelStatus: { app: "entregue", email: (r as any).dev ? "nao_configurado" : r.ok ? "enviado" : "falhou" } });

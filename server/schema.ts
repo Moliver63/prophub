@@ -7,7 +7,7 @@ export const users = pgTable("users", {
   username: text("username"),
   name: text("name").notNull(),
   passwordHash: text("password_hash").notNull(),
-  /** master | analista | cliente | indicador */
+  /** master | socio | analista (na tela: Assistente) | assessor | correspondente | indicador | cliente. Regras em shared/staff.ts. */
   role: text("role").notNull().default("cliente"),
   phone: text("phone"),
   active: boolean("active").notNull().default(true),

@@ -18,8 +18,11 @@ import Crm from "./Crm";
 import Mercado from "./Mercado";
 import Inicio from "./Inicio";
 import Manutencao from "./Manutencao";
+import Partnership from "./Partnership";
 import { useModules } from "../../lib/modules";
 import { isOpen, moduleForAdminPath } from "@shared/modules";
+import { isTeamRole, ROLE_SHORT } from "@shared/staff";
+import Hierarquia from "./Hierarquia";
 
 type Item = { to: string; label: string; icon: string; mod: string; master?: boolean; match?: (loc: string) => boolean };
 /** Mesma ordem e mesmos nomes das abas do CRM de origem. */
@@ -34,10 +37,12 @@ const MAIN: Item[] = [
   { mod: "crm_outras", to: "/admin/crm/outras", label: "Demais operações", icon: "briefcase" },
   { mod: "crm_mfo", to: "/admin/crm/mfo", label: "MFO Clientes", icon: "fidc" },
   { mod: "crm_financeiro", to: "/admin/crm/financeiro", label: "Financeiro", icon: "credito" },
+  { mod: "partnership", to: "/admin/partnership", label: "Partnership", icon: "briefcase", master: true },
   { mod: "crm_parceiros", to: "/admin/crm/parceiros", label: "Parceiros", icon: "nav_inst" },
   { mod: "crm_leads", to: "/admin/crm/leads", label: "Leads", icon: "consorcio" },
   { mod: "crm_importar", to: "/admin/crm/importar", label: "Base e revisão", icon: "nav_plug" },
   { mod: "usuarios", to: "/admin/usuarios", label: "Usuários", icon: "nav_lock", master: true },
+  { mod: "hierarquia", to: "/admin/hierarquia", label: "Hierarquia e vínculos", icon: "user", master: true },
   { mod: "manutencao", to: "/admin/manutencao", label: "Manutenção", icon: "nav_plug", master: true },
 ];
 /** Telas do hub financeiro, mantidas num grupo à parte. */
@@ -72,18 +77,18 @@ export default function Admin() {
   const mods = useModules();
   const team = trpc.admin.users.useQuery(undefined, { enabled: me.data?.role === "master", refetchInterval: 60_000 });
   const waiting = (team.data ?? []).filter((u) => u.role === "cliente" && !u.approved && u.active).length;
-  const fxq = trpc.hub.manualPending.useQuery(undefined, { enabled: !!me.data && ["master", "analista"].includes(me.data.role), refetchInterval: 60_000 });
+  const fxq = trpc.hub.manualPending.useQuery(undefined, { enabled: !!me.data && isTeamRole(me.data.role), refetchInterval: 60_000 });
   const fxWaiting = fxq.data ?? 0;
   const mailq = trpc.admin.emailsCountUnread.useQuery(undefined, { enabled: me.data?.role === "master", refetchInterval: 60_000 });
   const unreadMail = mailq.data ?? 0;
-  const grq = trpc.groups.pending.useQuery(undefined, { enabled: !!me.data && ["master", "analista"].includes(me.data.role), refetchInterval: 60_000 });
+  const grq = trpc.groups.pending.useQuery(undefined, { enabled: !!me.data && isTeamRole(me.data.role), refetchInterval: 60_000 });
   const groupsWaiting = grq.data ?? 0;
   /** Pedido de cotação à equipe aparece no menu mesmo com a aba de câmbio oculta. */
   const shows = (i: Item) => mods.show(i.mod) || (i.mod === "hub_cambio" && fxWaiting > 0);
   const utils = trpc.useUtils();
   const logout = trpc.auth.logout.useMutation({ onSuccess: async () => { await utils.auth.me.invalidate(); go("/entrar"); } });
   if (me.isLoading) return null;
-  if (!me.data || !["master", "analista"].includes(me.data.role)) return <div className="login"><div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito</h1><p className="muted">Entre com uma conta da equipe.</p><Link href="/entrar" className="btn primary">Entrar</Link></div></div>;
+  if (!me.data || !isTeamRole(me.data.role)) return <div className="login"><div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito</h1><p className="muted">Entre com uma conta da equipe.</p><Link href="/entrar" className="btn primary">Entrar</Link></div></div>;
   const isMaster = me.data.role === "master";
   const demandMatch = loc.match(/^\/admin\/demanda\/(\d+)/);
   let page;
@@ -107,6 +112,8 @@ export default function Admin() {
     case "/admin/integracoes": page = isMaster ? <Integrations /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     case "/admin/emails": page = isMaster ? <Inbox /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     case "/admin/usuarios": page = isMaster ? <Users /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
+    case "/admin/hierarquia": page = isMaster ? <Hierarquia /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
+    case "/admin/partnership": page = isMaster ? <Partnership /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     case "/admin/manutencao": page = isMaster ? <Manutencao /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito ao Master</h1><p className="muted">Esta área é só do perfil Master.</p></div>; break;
     default: page = <Inicio waiting={waiting} fxWaiting={fxWaiting} />;
   }
@@ -116,7 +123,7 @@ export default function Admin() {
     <div className="adm">
       <header className="adm-head">
         <div className="adm-brand"><Link href="/" aria-label="Propósito Partners. Ir ao site"><Logo /></Link><h1>Plataforma Propósito Partners</h1></div>
-        <div className="adm-user"><span>{me.data.email} · {isMaster ? "Master" : "Analista"}</span><Link href="/conta" className="adm-btn">Minha conta</Link><button type="button" className="adm-btn" onClick={() => logout.mutate()}>Sair</button></div>
+        <div className="adm-user"><span>{me.data.email} · {ROLE_SHORT[me.data.role] ?? me.data.role}</span><Link href="/conta" className="adm-btn">Minha conta</Link><button type="button" className="adm-btn" onClick={() => logout.mutate()}>Sair</button></div>
       </header>
       {mods.show("site_ticker") && <div className="adm-bar"><MarketStrip /></div>}
       <div className={`adm-layout ${collapsed ? "collapsed" : ""}`}>

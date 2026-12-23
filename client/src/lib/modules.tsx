@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { trpc } from "./trpc";
 import { DEFAULT_SETTINGS, MAINTENANCE_DEFAULT_MESSAGE, isOpen, isShown, moduleByKey } from "@shared/modules";
+import { isTeamRole } from "@shared/staff";
 
 /** Estado das abas. Enquanto carrega, tudo conta como ligado, para o site nunca piscar vazio. */
 export function useModules() {
@@ -9,7 +10,7 @@ export function useModules() {
   const me = trpc.auth.me.useQuery();
   const s = q.data ?? DEFAULT_SETTINGS;
   const role = me.data?.role;
-  const staff = role === "master" || role === "analista";
+  const staff = isTeamRole(role);
   return {
     settings: s,
     staff,

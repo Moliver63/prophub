@@ -18,7 +18,7 @@ export default function HubHome() {
   if (me.isLoading) return null;
   if (!me.data) return <div className="narrow page-head"><h1 className="page-title">Hub financeiro</h1><p className="muted">Entre para consultar, comparar e acompanhar suas operações.</p><Link href="/entrar" className="btn primary">Entrar</Link></div>;
   const d = ov.data; const unread = (notes.data ?? []).filter((n) => !n.readAt);
-  const isPro = !!d && ["assessor", "master", "analista"].includes(d.role);
+  const isPro = !!d && ["assessor", "correspondente", "master", "socio", "analista"].includes(d.role);
   return (
     <div className="wrap hub">
       <div className="page-head row between">

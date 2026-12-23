@@ -8,7 +8,8 @@ import { users, authIdentities, staffInvites, passwordResets, emailVerifications
 import { router, publicProcedure, authed, authedAny, staffProcedure, masterProcedure, audit } from "./trpc";
 import { hashPassword, verifyPassword, signSession, setSession, COOKIE } from "./auth";
 import { normalizeUsername, usernameError } from "../../shared/username";
-import { INVITE_DAYS, STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, PASSWORD_MIN, canChangeRole, canDecide, canReconsider, inactiveLoginMessage, inviteState, ROLE_LABEL } from "../../shared/staff";
+import { INVITE_DAYS, STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, PASSWORD_MIN, canChangeRole, canDecide, canReconsider, inactiveLoginMessage, inviteState, ROLE_LABEL, isStaffRole, isImportRole } from "../../shared/staff";
+import { hierarchyRouter, linkUserToAdvisor, eligibleAdvisors } from "./hierarchy";
 import { googleEnabled, readPending, clearPending, linkIdentity, tooManyTries, resetTries, homeFor } from "./google";
 import { ensureChecklistRows, demandReadiness, newProtocol, newIndicatorCode, registerClosing, DuplicateClosingError, stageCounts, reverseClosing, ReverseError, generateMissingCommissions, moveDemandStage } from "./services";
 import { getQuotes, getQuote, getPanel, getOnDate, getTicker, SYMBOLS } from "./integrations/ptax";
@@ -25,6 +26,7 @@ import { partners as hubPartners } from "../schema";
 import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
 import { commissionFor } from "../../shared/commission";
 import { crmRouter } from "./crm/router";
+import { partnershipRouter } from "./partnership";
 import { syncDemand, syncClosing } from "./crm/sync";
 import { canImportCrm } from "../../shared/staff";
 import { getModuleSettings, saveModuleSettings, moduleUsage } from "./modules";
@@ -41,6 +43,8 @@ const flat = z.record(z.string(), z.string().max(4000));
 
 const sha256 = (x: string) => crypto.createHash("sha256").update(x).digest("hex");
 const baseUrl = () => env.appUrl.replace(/\/$/, "");
+/** Quem pode receber demandas do Master: carteira (assessor, correspondente) e operação (assistente, sócio). */
+const ASSIGNABLE_ROLES = ["assessor", "correspondente", "analista", "socio"] as const;
 const escHtml = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 /** Cria um link de nova senha de uso único. Links anteriores ainda não usados da mesma pessoa deixam de valer. */
 async function issuePasswordReset(userId: number, ms: number, requestedBy: number | null) {
@@ -234,7 +238,7 @@ const authRouter = router({
   /** Conta criada pelo Google ainda sem senha: define uma para poder entrar também por e-mail. */
   /** Troca de e-mail de login da equipe. Exige a senha atual. Clientes ficam de fora: as demandas deles são ligadas ao e-mail de contato. */
   changeEmail: authedAny.input(z.object({ password: z.string().min(1).max(200), email: str(160).email() })).mutation(async ({ input, ctx }) => {
-    if (!["master", "analista", "assessor"].includes(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "A troca de e-mail é só para a equipe." });
+    if (!isStaffRole(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "A troca de e-mail é só para a equipe." });
     if (!ctx.user.passwordSet) throw new TRPCError({ code: "BAD_REQUEST", message: "Crie uma senha antes de trocar o e-mail." });
     if (tooManyTries(`email:${ctx.user.id}`)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Muitas tentativas. Aguarde alguns minutos." });
     if (!verifyPassword(input.password, ctx.user.passwordHash)) throw new TRPCError({ code: "UNAUTHORIZED", message: "Senha incorreta." });
@@ -418,7 +422,7 @@ const adminRouter = router({
   }),
   pipeline: staffProcedure.query(async () => db.select({ id: demands.id, protocol: demands.protocol, stage: demands.stage, services: demands.services, profile: demands.profile, name: demands.companyOrPerson, contact: demands.contactName, amount: demands.amount, assignee: demands.assignee, createdAt: demands.createdAt, indicatorId: demands.indicatorId, assessorId: demands.assessorId, assessorName: users.name }).from(demands).leftJoin(users, eq(users.id, demands.assessorId)).orderBy(desc(demands.updatedAt)).limit(500)),
   /** Pessoas que podem receber demandas. */
-  assignableStaff: masterProcedure.query(() => db.select({ id: users.id, name: users.name, email: users.email, role: users.role }).from(users).where(and(inArray(users.role, ["assessor", "analista"]), eq(users.active, true), eq(users.approved, true))).orderBy(users.name)),
+  assignableStaff: masterProcedure.query(() => db.select({ id: users.id, name: users.name, email: users.email, role: users.role }).from(users).where(and(inArray(users.role, [...ASSIGNABLE_ROLES]), eq(users.active, true), eq(users.approved, true))).orderBy(users.name)),
   /** O Master define quem atende a demanda. A pessoa é avisada por e-mail. */
   assignDemand: masterProcedure.input(z.object({ id: z.number(), assessorId: z.number().nullable() })).mutation(async ({ input, ctx }) => {
     const [d] = await db.select().from(demands).where(eq(demands.id, input.id)).limit(1);
@@ -426,7 +430,7 @@ const adminRouter = router({
     let target: { id: number; name: string; email: string; role: string } | null = null;
     if (input.assessorId != null) {
       const [u] = await db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, approved: users.approved }).from(users).where(eq(users.id, input.assessorId)).limit(1);
-      if (!u || !u.active || !u.approved || !["assessor", "analista"].includes(u.role)) throw new TRPCError({ code: "BAD_REQUEST", message: "Escolha um assessor ou analista ativo da equipe." });
+      if (!u || !u.active || !u.approved || !(ASSIGNABLE_ROLES as readonly string[]).includes(u.role)) throw new TRPCError({ code: "BAD_REQUEST", message: "Escolha uma pessoa ativa da equipe (assessor, correspondente, assistente ou sócio)." });
       target = u;
     }
     if ((d.assessorId ?? null) === (input.assessorId ?? null)) return { ok: true, changed: false };
@@ -440,11 +444,11 @@ const adminRouter = router({
   }),
   /** Demandas sob a responsabilidade de quem está logado (assessor, analista ou master). Dados de contato e escopo, sem KYC nem documentos. */
   myDemands: authed.query(async ({ ctx }) => {
-    if (!["assessor", "analista", "master"].includes(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito à equipe." });
+    if (!isStaffRole(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito à equipe." });
     return db.select({ id: demands.id, protocol: demands.protocol, stage: demands.stage, services: demands.services, name: demands.companyOrPerson, contact: demands.contactName, amount: demands.amount, assignedAt: demands.assignedAt, createdAt: demands.createdAt }).from(demands).where(eq(demands.assessorId, ctx.user.id)).orderBy(desc(demands.assignedAt)).limit(200);
   }),
   myDemand: authed.input(z.object({ id: z.number() })).query(async ({ input, ctx }) => {
-    if (!["assessor", "analista", "master"].includes(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito à equipe." });
+    if (!isStaffRole(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito à equipe." });
     const [d] = await db.select().from(demands).where(and(eq(demands.id, input.id), eq(demands.assessorId, ctx.user.id))).limit(1);
     if (!d) throw new TRPCError({ code: "NOT_FOUND", message: "Demanda não encontrada para você." });
     const note = (d.payload as any)?.notes;
@@ -560,7 +564,7 @@ const adminRouter = router({
     return { ok: true };
   }),
   users: masterProcedure.query(async () => db.select({ id: users.id, name: users.name, email: users.email, role: users.role, active: users.active, approved: users.approved, emailVerifiedAt: users.emailVerifiedAt, canImport: users.canImport, rejectedAt: users.rejectedAt, rejectReason: users.rejectReason, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt)).limit(300)),
-  createStaff: masterProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(10).max(200), role: z.enum(["analista", "master", "assessor"]), mustChange: z.boolean().default(true) })).mutation(async ({ input, ctx }) => {
+  createStaff: masterProcedure.input(z.object({ name: str(120).min(2), email: str(160).email(), password: z.string().min(10).max(200), role: z.enum(STAFF_ROLES), mustChange: z.boolean().default(true) })).mutation(async ({ input, ctx }) => {
     const [dupe] = await db.select({ id: users.id }).from(users).where(eq(users.email, input.email.toLowerCase())).limit(1);
     if (dupe) throw new TRPCError({ code: "CONFLICT", message: "Esse e-mail já tem conta. Em Equipe e acessos, mude o perfil dela." });
     await db.insert(users).values({ name: input.name, email: input.email.toLowerCase(), role: input.role, passwordHash: hashPassword(input.password), mustChangePassword: input.mustChange });
@@ -675,18 +679,25 @@ const adminRouter = router({
   /** O Master libera ou retira a importação da Base CRM para um analista. */
   setCanImport: masterProcedure.input(z.object({ id: z.number(), allow: z.boolean() })).mutation(async ({ input, ctx }) => {
     const [t] = await db.select().from(users).where(eq(users.id, input.id)).limit(1);
-    if (!t || t.role !== "analista") throw new TRPCError({ code: "BAD_REQUEST", message: "A permissão vale só para analistas. O Master já pode importar." });
+    if (!t || !isImportRole(t.role)) throw new TRPCError({ code: "BAD_REQUEST", message: "A permissão vale só para Assistente e Sócio. O Master já pode importar." });
     await db.update(users).set({ canImport: input.allow }).where(eq(users.id, t.id));
     await audit(ctx.user.email, input.allow ? "user.import.grant" : "user.import.revoke", "user", t.id);
     return { ok: true };
   }),
-  /** Aprova um cadastro próprio. O Master escolhe o perfil que a pessoa recebe: cliente (padrão), assessor ou analista (com ou sem importação da Base CRM). */
-  approveUser: masterProcedure.input(z.object({ id: z.number(), role: z.enum(APPROVAL_ROLES).default("cliente"), canImport: z.boolean().default(false) })).mutation(async ({ input, ctx }) => {
+  /**
+   * Aprova um cadastro próprio. O Master escolhe o perfil que a pessoa recebe: cliente (padrão), assessor, correspondente,
+   * assistente ou sócio (os dois últimos com ou sem importação da Base CRM). Cliente aprovado sai vinculado a um assessor
+   * escolhido pelo Master, sempre que houver assessor ativo.
+   */
+  approveUser: masterProcedure.input(z.object({ id: z.number(), role: z.enum(APPROVAL_ROLES).default("cliente"), canImport: z.boolean().default(false), advisorId: z.number().int().positive().nullable().optional() })).mutation(async ({ input, ctx }) => {
     const [t] = await db.select().from(users).where(eq(users.id, input.id)).limit(1);
     if (!t) throw new TRPCError({ code: "NOT_FOUND", message: "Cadastro não encontrado." });
     const why = canDecide(t); if (why) throw new TRPCError({ code: "BAD_REQUEST", message: why });
-    await db.update(users).set({ approved: true, approvedAt: new Date(), role: input.role, canImport: input.role === "analista" && input.canImport }).where(eq(users.id, t.id));
-    await audit(ctx.user.email, "admin.approve", "user", t.id, { role: input.role, ...(input.role === "analista" ? { canImport: input.canImport } : {}) });
+    if (input.role === "cliente" && input.advisorId == null && (await eligibleAdvisors()).length > 0) throw new TRPCError({ code: "BAD_REQUEST", message: "Escolha o assessor que vai atender este cliente." });
+    // vincula antes de aprovar: se o assessor não servir, nada muda no cadastro
+    if (input.role === "cliente" && input.advisorId != null) await linkUserToAdvisor(t.id, input.advisorId, ctx.user.email);
+    await db.update(users).set({ approved: true, approvedAt: new Date(), role: input.role, canImport: isImportRole(input.role) && input.canImport }).where(eq(users.id, t.id));
+    await audit(ctx.user.email, "admin.approve", "user", t.id, { role: input.role, ...(isImportRole(input.role) ? { canImport: input.canImport } : {}), ...(input.role === "cliente" && input.advisorId ? { assessor: input.advisorId } : {}) });
     const first = t.name.split(" ")[0];
     const body = input.role === "cliente" ? "A equipe aprovou o seu cadastro. Já é possível consultar câmbio, acompanhar suas demandas e criar alertas." : `A equipe aprovou o seu cadastro com o perfil <b>${ROLE_LABEL[input.role]}</b>.`;
     await sendMail(t.email, "Seu acesso ao Propósito Hub foi liberado", mailLayout("Acesso liberado", `<p>Olá, ${first}. ${body}</p><p><a href="${env.appUrl.replace(/\/$/, "")}/entrar">Entrar no Propósito Hub</a></p>`)).catch(() => null);
@@ -740,7 +751,7 @@ const adminRouter = router({
     if (!t) throw new TRPCError({ code: "NOT_FOUND" });
     const why = canChangeRole(ctx.user.id, t, input.role);
     if (why) throw new TRPCError({ code: "BAD_REQUEST", message: why });
-    await db.update(users).set({ role: input.role, sessionVersion: sql`${users.sessionVersion} + 1`, ...(input.role === "analista" ? {} : { canImport: false }), ...(t.role === "cliente" && !t.approved ? { approved: true, approvedAt: new Date() } : {}) }).where(eq(users.id, t.id));
+    await db.update(users).set({ role: input.role, sessionVersion: sql`${users.sessionVersion} + 1`, ...(isImportRole(input.role) ? {} : { canImport: false }), ...(t.role === "cliente" && !t.approved ? { approved: true, approvedAt: new Date() } : {}) }).where(eq(users.id, t.id));
     await audit(ctx.user.email, "admin.role", "user", t.id, { from: t.role, to: input.role });
     return { ok: true };
   }),
@@ -783,6 +794,6 @@ const toolsRouter = router({
 });
 
 import { hubRouter } from "./hub/router";
-export const appRouter = router({ partnerMail: partnerMailRouter, connectors: connectorsRouter, groups: groupsRouter, hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter, crm: crmRouter });
+export const appRouter = router({ hierarchy: hierarchyRouter, partnership: partnershipRouter, partnerMail: partnerMailRouter, connectors: connectorsRouter, groups: groupsRouter, hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter, crm: crmRouter });
 export type AppRouter = typeof appRouter;
 void ilike;

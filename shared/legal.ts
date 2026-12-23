@@ -52,7 +52,7 @@ export function legalDocs(c: LegalCtx = {}): LegalDoc[] {
         "Informações de simulação, cotação e prontidão são indicativas e podem mudar até a contratação. A análise de crédito, de cadastro e de prevenção à lavagem de dinheiro cabe a cada instituição e à própria Propósito, conforme a legislação aplicável.",
       ] },
       { id: "cadastro", title: "4. Cadastro, conta e acesso", paras: [
-        "Para acompanhar suas demandas em área restrita, você cria uma conta com e-mail e senha ou entra com sua conta Google. O Google apenas identifica você. Os perfis e permissões no Hub (cliente, indicador, assessor, parceiro, analista e administrador) são definidos pela Propósito.",
+        "Para acompanhar suas demandas em área restrita, você cria uma conta com e-mail e senha ou entra com sua conta Google. O Google apenas identifica você. Os perfis e permissões no Hub (cliente, indicador, correspondente, assessor, parceiro, assistente, sócio e administrador) são definidos pela Propósito.",
         "Cadastros feitos por conta própria ficam aguardando a aprovação da equipe antes de liberar o acesso completo. Perfis de equipe, assessor e parceiro entram por convite pessoal e intransferível.",
         "Você é responsável por informar dados verdadeiros e atualizados, por manter sua senha em segredo e por tudo o que for feito na sua conta. Se perceber uso indevido, avise a equipe imediatamente.",
         "Podemos recusar, suspender ou encerrar contas que descumpram estes Termos, a Política de Uso ou a lei, ou quando houver risco de fraude ou de segurança.",

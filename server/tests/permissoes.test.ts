@@ -10,7 +10,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prophub-perm-"));
 process.env.PGLITE_PATH = path.join(dir, "db"); process.env.JWT_SECRET ??= "test-secret-test-secret-1234567890";
 delete process.env.DATABASE_URL; delete process.env.RESEND_API_KEY;
 const SNAP = path.resolve("server/tests/permissoes.snapshot.json");
-const WHO = ["anonimo", "master", "analista", "assessor", "indicador", "cliente", "cliente_pendente"] as const;
+const WHO = ["anonimo", "master", "socio", "analista", "assessor", "correspondente", "indicador", "cliente", "cliente_pendente"] as const;
 
 test("matriz de permissões igual à aprovada", async () => {
   const dbm = await import("../db"); await dbm.initDb();

@@ -9,6 +9,7 @@ import { db } from "../db";
 import { auditLog } from "../schema";
 import { getModuleSettings } from "./modules";
 import { blockedModule, blockedMessage } from "../../shared/modules";
+import { isTeamRole } from "../../shared/staff";
 
 export async function createContext({ req, res }: CreateExpressContextOptions) {
   return { req, res, user: await userFromRequest(req) };
@@ -38,7 +39,7 @@ export const authed = authedAny.use(({ ctx, next }) => {
   return next();
 });
 export const staffProcedure = authed.use(({ ctx, next }) => {
-  if (!["master", "analista"].includes(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito à equipe." });
+  if (!isTeamRole(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "Acesso restrito à equipe." });
   return next();
 });
 export const masterProcedure = authed.use(({ ctx, next }) => {

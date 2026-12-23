@@ -2,7 +2,8 @@
 export type AreaLink = { to: string; label: string };
 type Who = { role: string; approved?: boolean | null };
 
-export const isTeam = (role: string) => role === "master" || role === "analista";
+import { isTeamRole } from "@shared/staff";
+export const isTeam = (role: string) => isTeamRole(role);
 
 /** Página inicial de cada perfil depois do login. */
 export function homeOf(u: Who, hubOn = true): string {
@@ -17,7 +18,7 @@ export function areaLinks(u: Who, hubOn = true): AreaLink[] {
   if (u.role === "indicador") return [{ to: "/portal", label: "Painel do indicador" }];
   if (u.role === "cliente" && !u.approved) return [{ to: "/portal", label: "Situação do cadastro" }];
   const out: AreaLink[] = [];
-  if (hubOn) out.push({ to: "/hub", label: u.role === "assessor" ? "Área do assessor" : "Hub financeiro" });
+  if (hubOn) out.push({ to: "/hub", label: u.role === "assessor" ? "Área do assessor" : u.role === "correspondente" ? "Área do correspondente" : "Hub financeiro" });
   out.push({ to: "/portal", label: "Minhas demandas" });
   return out;
 }

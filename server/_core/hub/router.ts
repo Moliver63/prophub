@@ -21,6 +21,8 @@ import { evaluateAlerts, checkRule } from "./alerts";
 import { DEFAULT_PRICING } from "./connectors";
 import { activationBlock } from "./connectorsAdmin";
 import { getHistory, getQuote } from "../integrations/ptax";
+import { isPortfolioRole } from "../../../shared/staff";
+import { canReceiveClients } from "../../../shared/hierarchy";
 import { sendMail, mailLayout, emitEvent, processOutbox } from "../integrations/notify";
 import { forecastFx, impactBrl } from "../../../shared/forecast";
 import { syncInquiry } from "../crm/sync";
@@ -82,7 +84,7 @@ export const hubRouter = router({
     const cl = await myClients(ctx.user);
     const ids = cl.map((c) => c.id);
     const inqs = ids.length ? await db.select().from(inquiries).where(inArray(inquiries.clientId, ids)).orderBy(desc(inquiries.createdAt)).limit(100) : [];
-    const visible = isStaff(ctx.user) || ctx.user.role === "assessor" ? inqs : inqs.filter((i) => i.sharedWithClient);
+    const visible = isStaff(ctx.user) || isPortfolioRole(ctx.user.role) ? inqs : inqs.filter((i) => i.sharedWithClient);
     const st = await statusMap(visible);
     return {
       role: ctx.user.role, clients: cl.map((c) => ({ id: c.id, name: c.name, type: c.type, email: c.email, preferences: c.preferences })),
@@ -93,8 +95,8 @@ export const hubRouter = router({
   }),
 
   createClient: authed.input(z.object({ type: z.enum(["PF", "PJ"]), name: str(160).min(2), email: str(160).email(), phone: str(40).optional(), document: str(30).optional() })).mutation(async ({ input, ctx }) => {
-    if (!(isStaff(ctx.user) || ctx.user.role === "assessor")) fail("FORBIDDEN", "Somente assessor ou equipe cadastra clientes.");
-    const [c] = await db.insert(hubClients).values({ ...input, email: input.email.toLowerCase(), advisorId: ctx.user.role === "assessor" ? ctx.user.id : null }).returning();
+    if (!(isStaff(ctx.user) || isPortfolioRole(ctx.user.role))) fail("FORBIDDEN", "Somente assessor, correspondente ou equipe cadastra clientes.");
+    const [c] = await db.insert(hubClients).values({ ...input, email: input.email.toLowerCase(), advisorId: isPortfolioRole(ctx.user.role) ? ctx.user.id : null }).returning();
     await audit(ctx.user.email, "hubclient.create", "hub_client", c.id);
     return c;
   }),
@@ -345,7 +347,7 @@ export const hubRouter = router({
     let status = "manual", link: string | null = null;
     if (input.channel === "email") {
       const to = input.recipient ?? view.client.email; if (!/^\S+@\S+\.\S+$/.test(to)) return fail("BAD_REQUEST", "E-mail inválido.");
-      if (!(isStaff(ctx.user) || ctx.user.role === "assessor") && to.toLowerCase() !== view.client.email.toLowerCase()) return fail("FORBIDDEN", "O cliente só pode enviar o resumo para o próprio e-mail.");
+      if (!(isStaff(ctx.user) || isPortfolioRole(ctx.user.role)) && to.toLowerCase() !== view.client.email.toLowerCase()) return fail("FORBIDDEN", "O cliente só pode enviar o resumo para o próprio e-mail.");
       const html = mailLayout(sum.kind === "contratada" ? "Comprovante da operação" : "Resumo da oferta de câmbio", `<pre style="font-family:inherit;white-space:pre-wrap">${sum.text.replace(/</g, "&lt;")}</pre>`);
       const r = await sendMail(to, `Câmbio · ${view.inquiry.protocol}`, html);
       const sent = r.ok && !(r as any).dev; status = sent ? "enviado" : "falhou";
@@ -446,7 +448,15 @@ export const hubRouter = router({
     return { ok: true, id: row.id };
   }),
   assessors: staffProcedure.query(() => db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(eq(users.role, "assessor"))),
-  assignAdvisor: staffProcedure.input(z.object({ clientId: z.number(), advisorId: z.number().nullable() })).mutation(async ({ input }) => { await db.update(hubClients).set({ advisorId: input.advisorId }).where(eq(hubClients.id, input.clientId)); return { ok: true }; }),
+  /** Vínculo cliente → assessor: só o Master (pedido de 23/12/2026), e só para assessor ativo. A tela é Hierarquia e vínculos. */
+  assignAdvisor: masterProcedure.input(z.object({ clientId: z.number(), advisorId: z.number().nullable() })).mutation(async ({ input, ctx }) => {
+    const [c] = await db.select().from(hubClients).where(eq(hubClients.id, input.clientId)).limit(1);
+    if (!c) fail("NOT_FOUND", "Cliente não encontrado.");
+    if (input.advisorId != null) { const [a] = await db.select().from(users).where(eq(users.id, input.advisorId)).limit(1); const w = canReceiveClients(a); if (w) fail("BAD_REQUEST", w); }
+    await db.update(hubClients).set({ advisorId: input.advisorId }).where(eq(hubClients.id, input.clientId));
+    await audit(ctx.user.email, input.advisorId == null ? "client.advisor.unlink" : "client.advisor.link", "hub_client", input.clientId, { de: c!.advisorId, para: input.advisorId });
+    return { ok: true };
+  }),
   outbox: staffProcedure.query(async () => ({ rows: await db.select().from(outbox).orderBy(desc(outbox.id)).limit(60), registry: INTEGRATION_REGISTRY, email: !!env.resendKey })),
   processOutbox: staffProcedure.mutation(() => processOutbox()),
   retryOutbox: staffProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => { await db.update(outbox).set({ status: "pendente", attempts: 0, nextAttemptAt: new Date() }).where(eq(outbox.id, input.id)); return processOutbox(); }),

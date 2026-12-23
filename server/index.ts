@@ -22,6 +22,7 @@ import { RateLimiter, APP_RULES } from "../shared/ratelimit";
 import { verifyUpload, KIND_EXT, SAFE_NAME } from "../shared/uploadcheck";
 import { initStorage, putFile, openFile, contentTypeOf, storageDriver } from "./_core/storage";
 import { canonicalRedirect } from "../shared/canonical";
+import { isTeamRole } from "../shared/staff";
 
 async function bootstrap() {
   await initDb();
@@ -158,7 +159,7 @@ async function bootstrap() {
   app.get("/uploads/:f", async (req, res) => {
     const { userFromRequest } = await import("./_core/auth");
     const u = await userFromRequest(req);
-    if (!u || !["master", "analista"].includes(u.role)) return res.status(403).end();
+    if (!u || !isTeamRole(u.role)) return res.status(403).end();
     const f = path.basename(req.params.f);
     try {
       const file = await openFile(f);

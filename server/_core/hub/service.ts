@@ -10,6 +10,7 @@ import { env } from "../../env";
 import crypto from "node:crypto";
 import { MANUAL_UNAVAILABLE } from "../../../shared/fxmanual";
 import { taxFor } from "./taxes";
+import { isTeamRole, isPortfolioRole } from "../../../shared/staff";
 
 /** A consulta automática não trouxe nenhuma oferta. Nada foi gravado; o cliente pode pedir cotação à equipe. */
 export class NoOffersError extends Error {
@@ -17,14 +18,14 @@ export class NoOffersError extends Error {
 }
 
 type User = typeof users.$inferSelect;
-export const isStaff = (u: User) => u.role === "master" || u.role === "analista";
+export const isStaff = (u: User) => isTeamRole(u.role);
 
 /** Quem pode ver/operar um cliente: equipe, o assessor responsável ou o próprio cliente. */
 export async function clientAccess(u: User, clientId: number) {
   const [c] = await db.select().from(hubClients).where(eq(hubClients.id, clientId)).limit(1);
   if (!c) return null;
   if (isStaff(u)) return { client: c, as: "equipe" as const };
-  if (u.role === "assessor" && c.advisorId === u.id) return { client: c, as: "assessor" as const };
+  if (isPortfolioRole(u.role) && c.advisorId === u.id) return { client: c, as: "assessor" as const };
   // vínculo pelo e-mail só com e-mail confirmado: quem se cadastra com e-mail alheio não assume o cliente
   if (c.userId === u.id || (c.userId == null && !!u.emailVerifiedAt && c.email.toLowerCase() === u.email.toLowerCase())) {
     if (c.userId == null) await db.update(hubClients).set({ userId: u.id }).where(eq(hubClients.id, c.id));
@@ -35,7 +36,7 @@ export async function clientAccess(u: User, clientId: number) {
 
 export async function myClients(u: User) {
   if (isStaff(u)) return db.select().from(hubClients).orderBy(desc(hubClients.createdAt)).limit(300);
-  if (u.role === "assessor") return db.select().from(hubClients).where(eq(hubClients.advisorId, u.id)).orderBy(desc(hubClients.createdAt));
+  if (isPortfolioRole(u.role)) return db.select().from(hubClients).where(eq(hubClients.advisorId, u.id)).orderBy(desc(hubClients.createdAt));
   let rows = u.emailVerifiedAt
     ? await db.select().from(hubClients).where(sql`${hubClients.userId} = ${u.id} or (${hubClients.userId} is null and lower(${hubClients.email}) = ${u.email.toLowerCase()})`)
     : await db.select().from(hubClients).where(eq(hubClients.userId, u.id));

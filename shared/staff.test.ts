@@ -49,3 +49,24 @@ test("reconsiderar só recusado", () => {
   assert.ok(canReconsider({ role: "cliente", active: true, approved: false, rejectedAt: new Date() }));
 });
 test("aprovação nunca entrega Master", () => assert.ok(!(APPROVAL_ROLES as readonly string[]).includes("master")));
+
+test("perfis de 23/12/2026: Analista aparece como Assistente; Sócio e Correspondente existem", async () => {
+  const { ROLE_LABEL, STAFF_ROLES, TEAM_ROLES, PORTFOLIO_ROLES } = await import("./staff");
+  assert.equal(ROLE_LABEL.analista, "Assistente");
+  assert.equal(ROLE_LABEL.socio, "Sócio");
+  assert.equal(ROLE_LABEL.correspondente, "Correspondente");
+  for (const r of ["socio", "correspondente"]) assert.ok((STAFF_ROLES as readonly string[]).includes(r));
+  // Sócio copia o Assistente (painel); Correspondente copia o Assessor (carteira)
+  assert.deepEqual([...TEAM_ROLES], ["master", "socio", "analista"]);
+  assert.deepEqual([...PORTFOLIO_ROLES], ["assessor", "correspondente"]);
+});
+test("promover a Master pela troca de perfil é permitido (nunca a si mesmo)", () => {
+  assert.equal(canChangeRole(1, { id: 2, role: "assessor" }, "master"), null);
+  assert.ok(canChangeRole(2, { id: 2, role: "assessor" }, "master"));
+});
+test("Sócio importa a Base CRM só com liberação, como o Assistente; Correspondente nunca", async () => {
+  const { canImportCrm } = await import("./staff");
+  assert.equal(canImportCrm({ role: "socio", canImport: true, active: true }), true);
+  assert.equal(canImportCrm({ role: "socio", canImport: false }), false);
+  assert.equal(canImportCrm({ role: "correspondente", canImport: true, active: true }), false);
+});

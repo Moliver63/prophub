@@ -91,7 +91,7 @@ export default function Manutencao() {
 
     {(Object.keys(AREA_LABEL) as ModuleArea[]).map((area) => <section key={area} aria-label={AREA_LABEL[area]}>
       <h3 style={{ margin: "20px 0 8px" }}>{AREA_LABEL[area]}</h3>
-      {area !== "site" && <p className="small muted" style={{ margin: "0 0 8px" }}>Desligada aqui some para os analistas. Você, como Master, ainda abre pelo endereço para conferir.</p>}
+      {area !== "site" && <p className="small muted" style={{ margin: "0 0 8px" }}>Desligada aqui some para Assistentes e Sócios. Você, como Master, ainda abre pelo endereço para conferir.</p>}
       {area === "site" && <p className="small muted" style={{ margin: "0 0 8px" }}>Desligada aqui o servidor também recusa a ação, não é só esconder o botão. A equipe logada continua vendo, para testar.</p>}
       <div className="tablewrap"><table><thead><tr><th>Aba</th><th>Uso</th><th>Estado</th></tr></thead><tbody>
         {MODULES.filter((m) => m.area === area).map((m) => <tr key={m.key}>

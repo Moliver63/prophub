@@ -52,7 +52,7 @@ export default function IndicatorLanding() {
             <Field label="Razão social ou nome completo"><input value={f.legalName} onChange={set("legalName")} /></Field>
             <Field label="CNPJ ou CPF"><input inputMode="numeric" value={f.document} onChange={(e) => setF({ ...f, document: maskDoc(e.target.value) })} /></Field>
             <Field label="Endereço completo" className="full"><input value={f.address} onChange={set("address")} /></Field>
-            <Field label="Chave PIX para recebimento" className="full" hint="O contrato prevê pagamento por PIX na chave informada aqui."><input value={f.pixKey} onChange={set("pixKey")} /></Field></div></div>
+            <Field label="Chave PIX para recebimento" className="full" hint="O contrato prevê pagamento por PIX, em conta PJ, na chave informada aqui."><input value={f.pixKey} onChange={set("pixKey")} /></Field></div></div>
           <div className="card"><h3>Contrato</h3>
             <p className="small muted">O percentual da sua comissão é definido na aprovação e fica registrado no seu painel. O texto abaixo é o que você aceita.</p>
             <div className="contract" tabIndex={0} role="region" aria-label="Texto do contrato">{preview.data?.text}</div>
