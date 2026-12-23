@@ -20,3 +20,8 @@ Pedido do Michel em 23/12/2026: perfis novos (correspondente e sócio), analista
 ## Rodízio automático (catraca)
 - Pronto em `shared/hierarchy.ts` (`nextInRotation`: próximo assessor por ordem de cadastro, voltando ao primeiro) e desligado (`ROTATION_AVAILABLE = false`). Mesmo gravado como rodízio, o modo lido é manual.
 - Para ligar: decidir com o Michel quando o rodízio age (aprovação, primeiro acesso), virar a chave e mostrar a opção na tela.
+
+## O que o Sócio não vê (pedido do Michel em 23/12/2026)
+- O Sócio tem o acesso do Assistente e nada do Master. Toda rota exclusiva do Master usa `masterProcedure` (perfil `master`), e o menu esconde as abas do Master (`isMaster`).
+- Fica de fora para o Sócio: Usuários e aprovações, Hierarquia e vínculos, Manutenção, Partnership, Caixa de e-mails, Integrações e chaves, conexão de instituições por API, configuração dos grupos de WhatsApp, e-mail para parceiros, pagamento de comissões e exclusão na Base CRM. São 69 rotas, conferidas na matriz `server/tests/permissoes.snapshot.json` (coluna do sócio igual à do assistente).
+- Ao juntar o ramo cambio-manual-operacional, conferir que as partes exclusivas do Master dele também recusam o Sócio.
