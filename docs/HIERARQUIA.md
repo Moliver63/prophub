@@ -5,7 +5,7 @@ Pedido do Michel em 23/12/2026: perfis novos (correspondente e sócio), analista
 ## Mapa da hierarquia
 - `/admin/hierarquia`. Níveis numerados do Master para baixo, com as pessoas de cada nível e, para assessor e correspondente, o tamanho da carteira. Cliente e indicador aparecem só com a contagem.
 - A ordem abaixo do Master é configurável e fica em `app_settings` (chave `hierarquia`). Duas ordens prontas em `shared/hierarchy.ts` (`HIERARCHY_PRESETS`):
-  - Comercial (padrão): Master > Sócio > Assessor > Assistente > Correspondente > Indicador > Cliente.
+  - Comercial (padrão, escolhida pelo Michel em 23/12/2026): Master > Sócio > Assessor > Assistente > Correspondente > Indicador > Cliente.
   - Pelo acesso no sistema: Master > Sócio > Assistente > Assessor > Correspondente > Indicador > Cliente.
 - A ordem organiza o mapa. Ela não muda permissões: o acesso continua vindo do perfil de cada pessoa.
 - Auditoria: `admin.hierarchy.order`.

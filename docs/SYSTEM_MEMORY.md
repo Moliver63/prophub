@@ -188,3 +188,4 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Aprovação de cliente pede o assessor quando há assessor ativo. Promoção a Master pede confirmação na tela. `hub.assignAdvisor` agora é só Master.
 - Matriz de permissões (`server/tests/permissoes.*`) ganhou sócio e correspondente, preenchidos como cópia de assistente e assessor, mais as rotas `hierarchy.*` (só Master). Precisa rodar `npm test` para confirmar.
 - Verificação: testes puros (staff, hierarchy, modules, legal, passwordreset) rodados com node strip-types numa cópia, checagem de tipos dos módulos puros. `npm ci`, check, testes de banco e build não rodados (instalar pacotes pede o sim do Michel). Sem deploy.
+- Ordem da hierarquia: o Michel escolheu a Comercial (Master > Sócio > Assessor > Assistente > Correspondente > Indicador > Cliente), que já é o padrão em `shared/hierarchy.ts`.
