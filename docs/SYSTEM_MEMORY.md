@@ -180,6 +180,7 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Enquadramento: `shared/fxnature.ts` (Anexos III, IV, VI e VII, regra dos US$ 50 mil, versão do catálogo). Proposta firme sem enquadramento é recusada.
 - Checklist PF/PJ do manual em `shared/catalog.ts`; status de documento "em análise" e "dispensado pelo banco" (motivo obrigatório).
 - Migração 0021 (aditiva). Testes novos em `server/tests/cambio.test.ts` e `shared/fxnature.test.ts`; `auditoria`, `grupos` e `crmsync` ajustados ao novo momento do fechamento; `permissoes.snapshot.json` com `hub.setBankReference`.
-- Verificação: testes puros rodados com node strip-types (fxnature, core, crmsync, fxengine, fxmanual, commission, modules, legal, staff) e checagem de tipos das regras puras com tsc. `npm ci`, `npm run check`, `npm test` (inclui os testes de banco) e `npm run build` não rodados: instalar os pacotes pede o sim do Michel. Sem deploy.
+- 23/12, a pedido do Michel ("colocar o que está faltando"): cadastro do cliente por instituição (Gate 1) e instruções bancárias, preenchidos pelo Master, com travas do fechamento que o Master liga (desligadas por padrão). `shared/fxbank.ts`, `server/_core/hub/bank.ts`, `BankPanel`, migração 0022 (aditiva, gerada com drizzle-kit), `server/tests/banco.test.ts`, snapshot de permissões atualizado (6 procedimentos novos).
+- Verificação em 23/12 com os pacotes instalados (sim do Michel): `npm run check`, `npm test` e `npm run build` no ramo. Sem deploy.
 - Se o ramo partnership-contrato-2026-12 entrar antes, este arquivo terá conflito só no fim (as duas sessões acrescentam texto aqui); manter as duas.
 

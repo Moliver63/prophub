@@ -17,6 +17,7 @@ import { proposalError, proposalEconomics, proposalQuote, validityError } from "
 import { computeCommissions, type Party } from "../../../shared/commission";
 import type { IrPct } from "../../../shared/fxengine";
 import { HOUSE_NAME, isHouse } from "./manual";
+import { closingGateError } from "./bank";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type User = typeof users.$inferSelect;
@@ -243,6 +244,9 @@ export async function closeWithInstitution(inquiryId: number, user: User, a: Clo
     const [inq] = await tx.select().from(inquiries).where(eq(inquiries.id, inquiryId)).limit(1);
     const [v] = await tx.select().from(proposalVersions).where(eq(proposalVersions.id, op.confirmedVersionId)).limit(1);
     const nature = (v.nature as Record<string, any> | null) ?? checkNature(a.nature, inq.params);
+    // travas ligadas pelo Master: cadastro aprovado na instituição e instrução bancária confirmada
+    const gate = await closingGateError(tx, { clientId: inq.clientId, partnerId: v.partnerId, direction: (inq.params as any).direction, amountForeign: Number((inq.params as any).amountForeign), currency: String((inq.params as any).currency) });
+    if (gate) throw new FlowError(gate);
     const typed = (a.bankReference ?? "").trim();
     if (typed && v.partnerId) {
       // chave de idempotência: instituição + referência da contratação

@@ -9,6 +9,8 @@ import { createManualRequest, statusMap, displayStatus, isHouse, manualPendingCo
 import { saveProposal, confirmVersion, settle, moveOperation, closeWithInstitution, setBankReference, requestFormalOp, versionsFor, publicVersion, FlowError } from "./proposals";
 import { ensureClosingGroup, groupOnReversal } from "./groups";
 import { syncClosing } from "../crm/sync";
+import { bankPanel, saveApproval, addInstruction, confirmInstruction, discardInstruction, saveFxRules, BankError } from "./bank";
+import { BANK_APPROVAL_STATUS, CHARGES } from "../../../shared/fxbank";
 import { listTaxRates, saveTaxRate } from "./taxes";
 import { listRules, saveRule } from "./commissionRules";
 import { COMMISSION_BASE_LABEL } from "../../../shared/commission";
@@ -42,6 +44,7 @@ async function loadInquiry(user: typeof users.$inferSelect, id: number) {
 }
 
 /** Erros de regra de negócio viram 400 com a mensagem; o resto sobe como erro interno. */
+const bankFail = (e: unknown): never => { if (e instanceof BankError) return fail("BAD_REQUEST", e.message); throw e; };
 const flow = (e: unknown): never => { if (e instanceof FlowError) return fail("BAD_REQUEST", e.message); throw e; };
 
 type FullView = NonNullable<Awaited<ReturnType<typeof inquiryView>>>;
@@ -289,6 +292,43 @@ export const hubRouter = router({
     void syncInquiry(input.inquiryId);
     const paidNote = r.paid.length ? `Há ${r.paid.length} comissão já paga. Ela não foi alterada: combine o acerto.` : null;
     return { ok: true, warning: paidNote };
+  }),
+
+  /* ---------- cadastro na instituição (Gate 1) e instruções bancárias, manual de câmbio itens 3.5 e 4 ---------- */
+  bankPanel: staffProcedure.input(z.object({ clientId: z.number() })).query(async ({ input, ctx }) => bankPanel(input.clientId, ctx.user)),
+  saveBankApproval: masterProcedure.input(z.object({
+    clientId: z.number(), partnerId: z.number(), status: z.enum(BANK_APPROVAL_STATUS), protocol: str(80).nullish(), submittedAt: str(40).nullish(),
+    limitAmount: z.number().positive().max(1e11).nullish(), limitCurrency: str(3).nullish(), validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+    purposes: str(300).nullish(), representative: str(160).nullish(), note: str(500).nullish(),
+  })).mutation(async ({ input, ctx }) => {
+    const r = await saveApproval(input, ctx.user).catch(bankFail);
+    await audit(ctx.user.email, "bank_approval.save", "hub_client", input.clientId, { partnerId: input.partnerId, status: input.status, validUntil: input.validUntil ?? null, limit: input.limitAmount ?? null, before: r.before });
+    return { ok: true, id: r.row.id };
+  }),
+  addBankInstruction: staffProcedure.input(z.object({
+    clientId: z.number(), partnerId: z.number(), direction: z.enum(["saida", "entrada"]), counterpartyName: str(160), country: str(80), bankName: str(160).nullish(),
+    account: str(60).nullish(), swift: str(20).nullish(), routing: str(40).nullish(), intermediary: str(200).nullish(), charges: z.enum(CHARGES).nullish(), details: str(500).nullish(),
+  })).mutation(async ({ input, ctx }) => {
+    const { clientId, partnerId, ...i } = input;
+    const row = await addInstruction(clientId, partnerId, i, ctx.user).catch(bankFail);
+    // auditoria sem dado bancário (manual: não replicar dados bancários)
+    await audit(ctx.user.email, "bank_instruction.add", "hub_client", clientId, { id: row.id, partnerId, direction: i.direction });
+    return { ok: true, id: row.id };
+  }),
+  confirmBankInstruction: masterProcedure.input(z.object({ id: z.number(), channel: str(200) })).mutation(async ({ input, ctx }) => {
+    const r = await confirmInstruction(input.id, input.channel, ctx.user).catch(bankFail);
+    await audit(ctx.user.email, "bank_instruction.confirm", "hub_client", r.row.clientId, { id: input.id, canal: input.channel, substituidas: r.replaced, registradaPor: r.row.createdBy });
+    return { ok: true, replaced: r.replaced.length };
+  }),
+  discardBankInstruction: staffProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
+    const row = await discardInstruction(input.id).catch(bankFail);
+    await audit(ctx.user.email, "bank_instruction.discard", "hub_client", row.clientId, { id: input.id });
+    return { ok: true };
+  }),
+  saveFxRules: masterProcedure.input(z.object({ requireBankApproval: z.boolean(), requireConfirmedInstruction: z.boolean() })).mutation(async ({ input, ctx }) => {
+    const r = await saveFxRules(input, ctx.user.email);
+    await audit(ctx.user.email, "fx_rules.save", "app_settings", 0, { ...r });
+    return r;
   }),
 
   /** Troca a referência provisória pelo número que a instituição informou (sem criar outra operação). */

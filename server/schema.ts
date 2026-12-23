@@ -1,4 +1,4 @@
-import { pgTable, serial, text, timestamp, integer, jsonb, numeric, boolean, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, timestamp, integer, jsonb, numeric, boolean, index, uniqueIndex, date } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -376,6 +376,57 @@ export const proposalVersions = pgTable("proposal_versions", {
   /** quando o sistema registrou o vencimento (histórico e Pipeline) */
   expiryLoggedAt: timestamp("expiry_logged_at"),
 }, (t) => ({ verUq: uniqueIndex("proposal_versions_inquiry_version_uq").on(t.inquiryId, t.version), inqIdx: index("proposal_versions_inquiry_idx").on(t.inquiryId) }));
+
+/**
+ * Aprovação do cliente em cada instituição (Gate 1 do manual de câmbio, item 3.5). Uma linha por cliente e instituição;
+ * aprovação em um banco não vale para outro. Preenchida pelo Master.
+ */
+export const fxBankApprovals = pgTable("fx_bank_approvals", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id").notNull().references(() => hubClients.id),
+  partnerId: integer("partner_id").notNull().references(() => partners.id),
+  /** aguardando_documentos | em_analise_banco | pendencia_cadastral | aprovado | recusado (shared/fxbank.ts) */
+  status: text("status").notNull().default("aguardando_documentos"),
+  protocol: text("protocol"),
+  submittedAt: timestamp("submitted_at"),
+  limitAmount: numeric("limit_amount", { precision: 18, scale: 2 }),
+  limitCurrency: text("limit_currency"),
+  validUntil: date("valid_until", { mode: "string" }),
+  /** finalidades aprovadas pelo banco, em texto */
+  purposes: text("purposes"),
+  representative: text("representative"),
+  note: text("note"),
+  updatedBy: text("updated_by").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => ({ uq: uniqueIndex("fx_bank_approvals_client_partner_uq").on(t.clientId, t.partnerId) }));
+
+/**
+ * Instruções bancárias de remessa ou ingresso (manual de câmbio, item 4). Nunca se editam: troca é instrução nova,
+ * que só vale confirmada por canal independente por um Master que não a registrou. A anterior fica como substituída.
+ */
+export const fxBankInstructions = pgTable("fx_bank_instructions", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id").notNull().references(() => hubClients.id),
+  partnerId: integer("partner_id").notNull().references(() => partners.id),
+  direction: text("direction").notNull(), // saida | entrada
+  counterpartyName: text("counterparty_name").notNull(),
+  country: text("country").notNull(),
+  bankName: text("bank_name"),
+  account: text("account"),
+  swift: text("swift"),
+  routing: text("routing"),
+  intermediary: text("intermediary"),
+  charges: text("charges"),
+  details: text("details"),
+  /** a_confirmar | confirmada | substituida | descartada */
+  status: text("status").notNull().default("a_confirmar"),
+  confirmChannel: text("confirm_channel"),
+  confirmedBy: text("confirmed_by"),
+  confirmedAt: timestamp("confirmed_at"),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({ cpIdx: index("fx_bank_instructions_client_partner_idx").on(t.clientId, t.partnerId, t.direction) }));
 
 /** Alíquotas de IOF e IR por finalidade e sentido, editadas pela equipe. O código não traz alíquota nenhuma. */
 export const fxTaxRates = pgTable("fx_tax_rates", {

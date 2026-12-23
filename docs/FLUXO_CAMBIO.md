@@ -10,8 +10,8 @@ Referência: *Manual Operacional e de Governança · Câmbio PF e PJ*, versão 0
 | 02 Checklist PF (3.3) | Conta de energia, RG/CNH, procurações, DIRPF, CBE, KYC | Comprovante de residência ou equivalente aceito pelo banco, DIRPF do exercício pertinente, origem patrimonial conforme risco, complementos por finalidade; CBE sem a limitação antiga (EUA e 2023) |
 | 02 Checklist PJ (3.4) | Contrato social, endereços, RG, faturamento, BP/DRE, KYC | Estatuto, atas e beneficiários finais, organograma quando pedido, procurações e poderes, BP/DRE do último exercício, complementos por natureza (invoice, BL/AWB, DI/DUIMP, DU-E, NBS, SCE…) |
 | Status do item (3.4) | Pendente, recebido, conferido, recusado | + **Em análise** e **Dispensado pelo banco** (só com motivo e evidência; o servidor recusa sem). Item obrigatório pendente continua tirando a demanda de "pronta" |
-| 03 Aprovação bancária (3.5, Gate 1) | Não existe | **Fora**: ver "Ficou de fora" |
-| 04 Instruções bancárias | Não existe | **Fora** |
+| 03 Aprovação bancária (3.5, Gate 1) | Não existe | Cadastro do cliente **por instituição** (aguardando documentos, em análise no banco, pendência cadastral, aprovado, recusado), com protocolo, limite e moeda, validade, finalidades aprovadas e representante autorizado. Só o Master grava. Aprovar exige representante. Aprovação em um banco não vale para outro |
+| 04 Instruções bancárias | Não existe | Remessa (beneficiário, país, banco, IBAN ou conta, SWIFT, routing, intermediário, OUR/SHA/BEN) e ingresso (pagador e instrução do banco recebedor), por cliente e instituição. Nunca se editam: troca é instrução nova, que só vale confirmada por canal já conhecido, por um Master que não a registrou; a anterior fica como substituída. Conta inteira só para o Master; auditoria sem dado bancário |
 | 05 Grupo de WhatsApp | Criado na liquidação | Criado no fechamento com a instituição, junto com Câmbios Fechados (pedido de 17/12: grupo no fechamento). O manual cria o grupo antes da cotação, para assessoria: em aberto |
 | 06 Cotação e aceite (7.1 a 7.3) | Versões, validade, custo e margem ocultos do cliente, confirmação só pelo cliente | Já batia. Agora a proposta firme exige o **enquadramento** (código BCB, anexo, versão do catálogo) e o resumo diz "sujeita a alteração até a confirmação da instituição" |
 | 05 Enquadramento (5.1 a 5.4) | Só "finalidade" em texto livre | Catálogo em `shared/fxnature.ts`: Anexo III (10 códigos, até US$ 50 mil inclusive), Anexo IV (95 códigos, acima), Anexos VI e VII. Anexo IV abaixo do limite só com pedido do cliente e concordância do banco. Em dólar, o equivalente é o próprio valor. Casos especiais (91992, 12186, 46150) pedem a validação registrada |
@@ -24,9 +24,10 @@ Referência: *Manual Operacional e de Governança · Câmbio PF e PJ*, versão 0
 | 11 Câmbios Fechados | Uma linha por fechamento | Já batia; a linha entra no fechamento com a instituição |
 | 12 Financeiro | Receita = spread + tarifas repassadas | Mantido e marcado como **receita prevista**. A regra do manual (receita pelo acordo e demonstrativo do banco, repasses por contrato) está em aberto |
 
+## Travas do fechamento (Master liga e desliga)
+Na tela da consulta, "Cadastro na instituição e instruções bancárias": **trava do cadastro** (Gate 1: aprovado, dentro da validade, com representante e, na mesma moeda, dentro do limite) e **trava da instrução** (instrução confirmada do mesmo sentido para a instituição). Começam **desligadas**, para não parar operação enquanto os cadastros não forem preenchidos; ligadas, o fechamento é recusado com o motivo. Nenhum banco, limite ou prazo vem do código. Gravadas em `app_settings` (`fx_rules`).
+
 ## Ficou de fora (e por quê)
-- **Aprovação bancária por instituição** (estados, protocolo, limite, validade, Gate 1): a lista de bancos da planilha não é relação ativa certificada (manual 15.1). Precisa da lista validada pelo Head e pelo Backoffice antes de virar tabela e trava.
-- **Instruções bancárias** (beneficiário, IBAN, SWIFT, OUR/SHA/BEN): dado bancário sensível; o manual pede canal seguro e não replicar em relatórios. Definir onde ficam antes de construir.
 - **Controle de DI/DUIMP/DU-E com vinculação N:N e saldo** (10.3): estrutura nova (4 tabelas), prazos e protocolo por banco ainda não definidos (15.1).
 - **E-mail formal automático** no fechamento: proibido antes da homologação (8).
 - **Receita pelo demonstrativo do banco, repasses por contrato congelados e conciliação** (12): depende do Financeiro e da base de comissão (resultado líquido × margem operacional), que segue em aberto.
@@ -36,6 +37,7 @@ Referência: *Manual Operacional e de Governança · Câmbio PF e PJ*, versão 0
 
 ## Onde está no código
 - Regras puras: `shared/fxnature.ts` (testes em `shared/fxnature.test.ts`), checklist e status em `shared/catalog.ts`, estados em `shared/products.ts`.
+- Cadastro por instituição e instruções: regras em `shared/fxbank.ts` (testes em `shared/fxbank.test.ts`), serviço em `server/_core/hub/bank.ts`, tela `BankPanel` em `client/src/pages/hub/Manual.tsx`, testes em `server/tests/banco.test.ts`. Migração 0022 (aditiva): `fx_bank_approvals`, `fx_bank_instructions`.
 - Fluxo: `server/_core/hub/proposals.ts` (`closeWithInstitution`, `setBankReference`, `settle`, `moveOperation`), rotas em `server/_core/hub/router.ts` (`hub.advance`, `hub.setBankReference`).
 - Telas: `client/src/pages/hub/Manual.tsx` (enquadramento, fechamento, liquidação, estorno), `client/src/pages/admin/DemandDetail.tsx` (em análise, dispensa).
 - Migração 0021 (aditiva): `operations.bank_reference`, `bank_reference_temp`, `executed_at`, `settled_at`, `nature`; `proposal_versions.nature`.

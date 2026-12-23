@@ -5,7 +5,7 @@ import { Field, useToast } from "../../components/ui";
 import { KindBadge, Countdown, StatusPill, ago, dt, CHANNEL_LABEL, MODE_LABEL } from "./parts";
 import { brl, fx, num, parseNum } from "@shared/format";
 import { kindOfStatus, OPERATION_STATUS_LABEL, type OperationStatus } from "@shared/products";
-import { ManualRequest, ManualStaff, ProposalEditor, StageButtons, VersionHistory } from "./Manual";
+import { BankPanel, ManualRequest, ManualStaff, ProposalEditor, StageButtons, VersionHistory } from "./Manual";
 
 type View = Out["hub"]["inquiry"];
 type OfferV = View["offers"][number];
@@ -165,6 +165,7 @@ function StaffBar({ v, onDone, toast }: { v: View; onDone: () => void; toast: (m
         <ProposalEditor key={offerId} v={v} offerId={op?.offerId ?? offerId} onSent={(renewed) => { setOpen(false); onDone(); toast(renewed ? "Nova versão registrada." : "Proposta registrada."); }} />
       </>}
       <VersionHistory v={v} />
+      <BankPanel v={v} toast={toast} />
     </section>
   );
 }

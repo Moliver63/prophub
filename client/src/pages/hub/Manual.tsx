@@ -5,6 +5,7 @@ import { Countdown, StatusPill } from "./parts";
 import { brl, fx, num, parseNum } from "@shared/format";
 import { proposalEconomics, proposalError, proposalQuote, validityError, vsTarget } from "@shared/fxmanual";
 import { ANNEX_III, ANNEX_IV, ANNEX_III_LIMIT_USD, annexFor, codesOf, findNature, natureError, type NatureInput } from "@shared/fxnature";
+import { BANK_APPROVAL_LABEL, BANK_APPROVAL_STATUS, CHARGES, gate1Error, instructionError } from "@shared/fxbank";
 
 type View = Out["hub"]["inquiry"];
 type Version = NonNullable<View["versions"]>[number];
@@ -214,6 +215,7 @@ export function ManualStaff({ v, onDone, toast }: { v: View; onDone: () => void;
       </div>
       {canPropose && open && <ProposalEditor v={v} onSent={(renewed) => { setOpen(false); onDone(); toast(renewed ? "Nova versão enviada ao cliente." : "Proposta enviada ao cliente."); }} />}
       <VersionHistory v={v} />
+      <BankPanel v={v} toast={toast} />
     </section>
   );
 }
@@ -362,5 +364,117 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
         </>}
       </div>
     </form>
+  );
+}
+
+type BankDraft = { status: string; protocol: string; limitAmount: string; limitCurrency: string; validUntil: string; purposes: string; representative: string; note: string };
+type InstrDraft = { direction: "saida" | "entrada"; counterpartyName: string; country: string; bankName: string; account: string; swift: string; routing: string; intermediary: string; charges: string; details: string };
+
+/**
+ * Cadastro do cliente na instituição (Gate 1) e instruções bancárias (manual de câmbio, itens 3.5 e 4).
+ * Só a equipe vê. O Master grava a aprovação, confirma instruções e liga as travas do fechamento.
+ */
+export function BankPanel({ v, toast }: { v: View; toast: (m: string) => void }) {
+  const clientId = (v.client as any).id as number | undefined;
+  const me = trpc.auth.me.useQuery().data;
+  const isMaster = me?.role === "master";
+  const p = v.inquiry.params as any;
+  const insts = trpc.hub.institutions.useQuery();
+  const cur = (v.versions ?? []).find((x) => x.id === v.operation?.confirmedVersionId) ?? (v.versions ?? []).find((x) => x.current);
+  const [inst, setInst] = useState<string>(cur?.institutionId ? String(cur.institutionId) : "");
+  const panel = trpc.hub.bankPanel.useQuery({ clientId: clientId ?? 0 }, { enabled: !!clientId });
+  const refresh = () => panel.refetch();
+  const onErr = (e: any) => toast(errMsg(e));
+  const saveAp = trpc.hub.saveBankApproval.useMutation({ onSuccess: () => { refresh(); toast("Cadastro na instituição atualizado."); }, onError: onErr });
+  const addIns = trpc.hub.addBankInstruction.useMutation({ onSuccess: () => { refresh(); setShowIns(false); toast("Instrução registrada. Ela só vale depois de confirmada por outro Master."); }, onError: onErr });
+  const confIns = trpc.hub.confirmBankInstruction.useMutation({ onSuccess: () => { refresh(); toast("Instrução confirmada."); }, onError: onErr });
+  const discIns = trpc.hub.discardBankInstruction.useMutation({ onSuccess: () => { refresh(); toast("Instrução descartada."); }, onError: onErr });
+  const saveRules = trpc.hub.saveFxRules.useMutation({ onSuccess: () => { refresh(); toast("Regras do fechamento salvas."); }, onError: onErr });
+  const instId = Number(inst);
+  const ap = panel.data?.approvals.find((a) => a.partnerId === instId);
+  const list = (panel.data?.instructions ?? []).filter((i) => i.partnerId === instId);
+  const [d, setD] = useState<BankDraft | null>(null);
+  const [showIns, setShowIns] = useState(false);
+  const [ins, setIns] = useState<InstrDraft>({ direction: p.direction === "entrada" ? "entrada" : "saida", counterpartyName: "", country: "", bankName: "", account: "", swift: "", routing: "", intermediary: "", charges: "", details: "" });
+  if (!clientId) return null;
+  const rules = panel.data?.rules;
+  const gate = instId ? gate1Error(ap ? { ...ap, validUntil: ap.validUntil } : null, { amountForeign: Number(p.amountForeign), currency: String(p.currency) }) : null;
+  const draft: BankDraft = d ?? { status: ap?.status ?? "aguardando_documentos", protocol: ap?.protocol ?? "", limitAmount: ap?.limitAmount != null ? num(ap.limitAmount, 2) : "", limitCurrency: ap?.limitCurrency ?? String(p.currency ?? ""), validUntil: ap?.validUntil ?? "", purposes: ap?.purposes ?? "", representative: ap?.representative ?? "", note: ap?.note ?? "" };
+  const setDr = (k: keyof BankDraft) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setD({ ...draft, [k]: e.target.value });
+  const setIn = (k: keyof InstrDraft) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setIns({ ...ins, [k]: e.target.value } as InstrDraft);
+  const insProblem = instructionError({ ...ins, charges: ins.charges || null });
+  const confirmedOk = list.some((i) => i.status === "confirmada" && i.direction === p.direction);
+  return (
+    <details className="versions" style={{ marginTop: 16 }}>
+      <summary className="small"><b>Cadastro na instituição e instruções bancárias</b>{instId ? <> · {gate ? <span className="pill warn">Cadastro pendente</span> : <span className="pill ok">Cadastro aprovado</span>} {confirmedOk ? <span className="pill ok">Instrução confirmada</span> : <span className="pill warn">Sem instrução confirmada</span>}</> : null}</summary>
+      <div className="grid3" style={{ marginTop: 10 }}>
+        <Field label="Instituição">
+          <select value={inst} onChange={(e) => { setInst(e.target.value); setD(null); }}>
+            <option value="">Escolha…</option>
+            {(insts.data ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}{i.active ? "" : " (inativa)"}</option>)}
+          </select>
+        </Field>
+      </div>
+      {rules && <p className="small muted" style={{ margin: "6px 0" }}>
+        Travas do fechamento: cadastro aprovado na instituição {rules.requireBankApproval ? <b>ligada</b> : "desligada"} · instrução confirmada {rules.requireConfirmedInstruction ? <b>ligada</b> : "desligada"}.
+        {isMaster && <> <button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireBankApproval: !rules.requireBankApproval })}>{rules.requireBankApproval ? "Desligar a trava do cadastro" : "Ligar a trava do cadastro"}</button>
+          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireConfirmedInstruction: !rules.requireConfirmedInstruction })}>{rules.requireConfirmedInstruction ? "Desligar a trava da instrução" : "Ligar a trava da instrução"}</button></>}
+      </p>}
+      {instId > 0 && <>
+        <p className="eyebrow" style={{ margin: "12px 0 6px" }}>Cadastro do cliente nesta instituição</p>
+        {gate && <p className="small" style={{ margin: "0 0 6px" }}>{gate}</p>}
+        <div className="grid3">
+          <Field label="Situação"><select value={draft.status} onChange={setDr("status")} disabled={!isMaster}>{BANK_APPROVAL_STATUS.map((s) => <option key={s} value={s}>{BANK_APPROVAL_LABEL[s]}</option>)}</select></Field>
+          <Field label="Protocolo no banco"><input value={draft.protocol} onChange={setDr("protocol")} readOnly={!isMaster} maxLength={80} /></Field>
+          <Field label="Validade da aprovação"><input type="date" value={draft.validUntil} onChange={setDr("validUntil")} readOnly={!isMaster} /></Field>
+          <Field label="Limite aprovado"><input inputMode="decimal" value={draft.limitAmount} onChange={setDr("limitAmount")} readOnly={!isMaster} /></Field>
+          <Field label="Moeda do limite"><input value={draft.limitCurrency} onChange={setDr("limitCurrency")} readOnly={!isMaster} maxLength={3} /></Field>
+          <Field label="Representante autorizado"><input value={draft.representative} onChange={setDr("representative")} readOnly={!isMaster} maxLength={160} /></Field>
+          <Field label="Finalidades aprovadas pelo banco" className="full"><input value={draft.purposes} onChange={setDr("purposes")} readOnly={!isMaster} maxLength={300} /></Field>
+          <Field label="Observação (pendências, retorno do banco)" className="full"><input value={draft.note} onChange={setDr("note")} readOnly={!isMaster} maxLength={500} /></Field>
+        </div>
+        {ap && <p className="small muted" style={{ margin: "4px 0" }}>Atualizado por {ap.updatedBy} em {fullDate(ap.updatedAt as any)}. Aprovação em um banco não vale para outro.</p>}
+        {isMaster && <button type="button" className="btn sm primary" disabled={saveAp.isPending} onClick={() => {
+          const lim = draft.limitAmount.trim() === "" ? null : parseNum(draft.limitAmount);
+          if (lim != null && !(lim > 0)) return toast("Informe um limite maior que zero ou deixe vazio.");
+          saveAp.mutate({ clientId, partnerId: instId, status: draft.status as any, protocol: draft.protocol || null, limitAmount: lim, limitCurrency: draft.limitCurrency || null, validUntil: draft.validUntil || null, purposes: draft.purposes || null, representative: draft.representative || null, note: draft.note || null });
+        }}>Salvar cadastro</button>}
+
+        <p className="eyebrow" style={{ margin: "16px 0 6px" }}>Instruções bancárias</p>
+        <p className="small muted" style={{ margin: "0 0 6px" }}>Use só instruções emitidas ou confirmadas pelo banco. Troca de conta ou beneficiário é instrução nova e só vale confirmada por canal já conhecido, por um Master que não a registrou. Não aceite troca só por mensagem.</p>
+        {list.length > 0 && <div className="tablewrap"><table>
+          <thead><tr><th>Sentido</th><th>Contraparte</th><th>Banco</th><th>Conta</th><th>SWIFT</th><th>Despesas</th><th>Situação</th><th></th></tr></thead>
+          <tbody>{list.map((i) => <tr key={i.id}>
+            <td>{i.direction === "saida" ? "Remessa" : "Ingresso"}</td><td>{i.counterpartyName}<span className="muted small"><br />{i.country}</span></td>
+            <td>{i.bankName ?? "—"}</td><td className="num">{i.account ?? "—"}</td><td>{i.swift ?? "—"}</td><td>{i.charges ?? "—"}</td>
+            <td className="small">{i.status === "confirmada" ? <span className="pill ok">Confirmada</span> : i.status === "a_confirmar" ? <span className="pill warn">A confirmar</span> : <span className="muted">Substituída</span>}
+              <br /><span className="muted">registrada por {i.createdBy}{i.confirmedBy ? `; confirmada por ${i.confirmedBy} (${i.confirmChannel})` : ""}</span></td>
+            <td>{i.status === "a_confirmar" && <span className="row" style={{ gap: 6 }}>
+              {isMaster && me?.email !== i.createdBy && <button type="button" className="btn sm" onClick={() => { const ch = prompt("Como a instrução foi confirmada? Use um canal já conhecido (ex.: ligação para o telefone cadastrado do cliente em 23/12):"); if (ch && ch.trim().length >= 5) confIns.mutate({ id: i.id, channel: ch.trim() }); else if (ch != null) toast("Descreva o canal da confirmação."); }}>Confirmar</button>}
+              <button type="button" className="btn sm" onClick={() => discIns.mutate({ id: i.id })}>Descartar</button></span>}</td>
+          </tr>)}</tbody>
+        </table></div>}
+        {!showIns && <button type="button" className="btn sm" onClick={() => setShowIns(true)}>Registrar instrução</button>}
+        {showIns && <div className="staffform" style={{ display: "block" }}>
+          <div className="grid3">
+            <Field label="Sentido"><select value={ins.direction} onChange={setIn("direction")}><option value="saida">Remessa ao exterior</option><option value="entrada">Ingresso no Brasil</option></select></Field>
+            <Field label={ins.direction === "saida" ? "Beneficiário" : "Pagador no exterior"}><input value={ins.counterpartyName} onChange={setIn("counterpartyName")} maxLength={160} /></Field>
+            <Field label="País"><input value={ins.country} onChange={setIn("country")} maxLength={80} /></Field>
+            <Field label="Banco"><input value={ins.bankName} onChange={setIn("bankName")} maxLength={160} /></Field>
+            <Field label="IBAN ou conta"><input value={ins.account} onChange={setIn("account")} maxLength={60} /></Field>
+            <Field label="SWIFT/BIC"><input value={ins.swift} onChange={setIn("swift")} maxLength={20} /></Field>
+            <Field label="Routing/ABA, se houver"><input value={ins.routing} onChange={setIn("routing")} maxLength={40} /></Field>
+            <Field label="Banco intermediário, se pedido"><input value={ins.intermediary} onChange={setIn("intermediary")} maxLength={200} /></Field>
+            <Field label="Despesas"><select value={ins.charges} onChange={setIn("charges")}><option value="">Não informado</option>{CHARGES.map((c) => <option key={c} value={c}>{c}</option>)}</select></Field>
+            <Field label={ins.direction === "saida" ? "Observação (valor que deve chegar, prazo)" : "Instrução de recebimento do banco brasileiro"} className="full"><input value={ins.details} onChange={setIn("details")} maxLength={500} /></Field>
+          </div>
+          {insProblem && <p className="small muted">{insProblem}</p>}
+          <div className="row" style={{ marginTop: 8 }}>
+            <button type="button" className="btn sm primary" disabled={!!insProblem || addIns.isPending} onClick={() => addIns.mutate({ clientId, partnerId: instId, direction: ins.direction, counterpartyName: ins.counterpartyName, country: ins.country, bankName: ins.bankName || null, account: ins.account || null, swift: ins.swift || null, routing: ins.routing || null, intermediary: ins.intermediary || null, charges: (ins.charges || null) as any, details: ins.details || null })}>Registrar</button>
+            <button type="button" className="btn sm" onClick={() => setShowIns(false)}>Voltar</button>
+          </div>
+        </div>}
+      </>}
+    </details>
   );
 }

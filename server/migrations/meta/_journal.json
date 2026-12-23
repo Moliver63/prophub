@@ -155,6 +155,13 @@
       "when": 1797520637134,
       "tag": "0021_cambio_manual_operacional",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798025290846,
+      "tag": "0022_cambio_aprovacao_instrucoes",
+      "breakpoints": true
     }
   ]
 }
