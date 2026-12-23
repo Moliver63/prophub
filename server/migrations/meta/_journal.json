@@ -162,6 +162,13 @@
       "when": 1798025290846,
       "tag": "0022_cambio_aprovacao_instrucoes",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798038191161,
+      "tag": "0023_controle_di_duimp_due",
+      "breakpoints": true
     }
   ]
 }

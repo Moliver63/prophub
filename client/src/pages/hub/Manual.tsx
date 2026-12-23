@@ -5,6 +5,7 @@ import { Countdown, StatusPill } from "./parts";
 import { brl, fx, num, parseNum } from "@shared/format";
 import { proposalEconomics, proposalError, proposalQuote, validityError, vsTarget } from "@shared/fxmanual";
 import { ANNEX_III, ANNEX_IV, ANNEX_III_LIMIT_USD, annexFor, codesOf, findNature, natureError, type NatureInput } from "@shared/fxnature";
+import { CustomsPanel } from "./Customs";
 import { BANK_APPROVAL_LABEL, BANK_APPROVAL_STATUS, CHARGES, gate1Error, instructionError } from "@shared/fxbank";
 
 type View = Out["hub"]["inquiry"];
@@ -216,6 +217,7 @@ export function ManualStaff({ v, onDone, toast }: { v: View; onDone: () => void;
       {canPropose && open && <ProposalEditor v={v} onSent={(renewed) => { setOpen(false); onDone(); toast(renewed ? "Nova versão enviada ao cliente." : "Proposta enviada ao cliente."); }} />}
       <VersionHistory v={v} />
       <BankPanel v={v} toast={toast} />
+      <CustomsPanel v={v} toast={toast} />
     </section>
   );
 }

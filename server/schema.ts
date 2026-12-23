@@ -428,6 +428,91 @@ export const fxBankInstructions = pgTable("fx_bank_instructions", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({ cpIdx: index("fx_bank_instructions_client_partner_idx").on(t.clientId, t.partnerId, t.direction) }));
 
+/**
+ * Controle interno de DI, DUIMP e DU-E (manual de câmbio, item 10). Lançamento manual, sem integração com o Portal Único.
+ * Documento aduaneiro: número único por tipo; valor elegível na moeda do documento. Edição sobe a versão e fica no histórico.
+ */
+export const customsDocuments = pgTable("customs_documents", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id").notNull().references(() => hubClients.id),
+  /** DI | DUIMP | DUE */
+  type: text("type").notNull(),
+  number: text("number").notNull(),
+  invoiceRef: text("invoice_ref"),
+  currency: text("currency").notNull(),
+  eligibleAmount: numeric("eligible_amount", { precision: 18, scale: 2 }).notNull(),
+  issuedAt: date("issued_at", { mode: "string" }),
+  /** embarque, nacionalização ou averbação, conforme o tipo */
+  eventDate: date("event_date", { mode: "string" }),
+  /** registrado | retificado | cancelado */
+  status: text("status").notNull().default("registrado"),
+  version: integer("version").notNull().default(1),
+  /** origem do número (ex.: extrato do Portal Único enviado pelo despachante) */
+  origin: text("origin"),
+  responsible: text("responsible"),
+  note: text("note"),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => ({ numUq: uniqueIndex("customs_documents_type_number_uq").on(t.type, t.number), clientIdx: index("customs_documents_client_idx").on(t.clientId) }));
+
+/** Pendência documental de uma operação de câmbio: o que falta, de quem, até quando. */
+export const customsPendencies = pgTable("customs_pendencies", {
+  id: serial("id").primaryKey(),
+  inquiryId: integer("inquiry_id").notNull().references(() => inquiries.id),
+  /** DI_DUIMP | DUE | INVOICE | OUTRO */
+  expected: text("expected").notNull(),
+  bankRequired: boolean("bank_required").notNull().default(true),
+  dueDate: date("due_date", { mode: "string" }),
+  owner: text("owner"),
+  contact: text("contact"),
+  /** baixa | media | alta */
+  criticality: text("criticality").notNull().default("media"),
+  /** estados do manual (shared/customs.ts) */
+  status: text("status").notNull(),
+  reason: text("reason"),
+  evidence: text("evidence"),
+  lastFollowupAt: timestamp("last_followup_at"),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => ({ inqIdx: index("customs_pendencies_inquiry_idx").on(t.inquiryId), stIdx: index("customs_pendencies_status_idx").on(t.status) }));
+
+/** Vínculo N:N operação × documento × parcela, com valor na moeda do documento. Nunca se apaga: estorno guarda o motivo. */
+export const customsAllocations = pgTable("customs_allocations", {
+  id: serial("id").primaryKey(),
+  inquiryId: integer("inquiry_id").notNull().references(() => inquiries.id),
+  documentId: integer("document_id").notNull().references(() => customsDocuments.id),
+  installment: integer("installment").notNull().default(1),
+  currency: text("currency").notNull(),
+  amount: numeric("amount", { precision: 18, scale: 2 }).notNull(),
+  /** critério de conversão aprovado, quando as moedas diferem */
+  fxNote: text("fx_note"),
+  /** ativa | estornada */
+  status: text("status").notNull().default("ativa"),
+  bankProtocol: text("bank_protocol"),
+  deliveredAt: timestamp("delivered_at"),
+  bankReturn: text("bank_return"),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  reversedAt: timestamp("reversed_at"),
+  reversedBy: text("reversed_by"),
+  reverseReason: text("reverse_reason"),
+}, (t) => ({ docIdx: index("customs_allocations_document_idx").on(t.documentId), inqIdx: index("customs_allocations_inquiry_idx").on(t.inquiryId) }));
+
+/** Histórico do controle aduaneiro: cada mudança com antes e depois, quem e quando. Nada é sobrescrito sem rastro. */
+export const customsEvents = pgTable("customs_events", {
+  id: serial("id").primaryKey(),
+  documentId: integer("document_id"),
+  pendencyId: integer("pendency_id"),
+  allocationId: integer("allocation_id"),
+  inquiryId: integer("inquiry_id"),
+  action: text("action").notNull(),
+  detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+  actor: text("actor").notNull(),
+  at: timestamp("at").notNull().defaultNow(),
+}, (t) => ({ docIdx: index("customs_events_document_idx").on(t.documentId), inqIdx: index("customs_events_inquiry_idx").on(t.inquiryId) }));
+
 /** Alíquotas de IOF e IR por finalidade e sentido, editadas pela equipe. O código não traz alíquota nenhuma. */
 export const fxTaxRates = pgTable("fx_tax_rates", {
   id: serial("id").primaryKey(),

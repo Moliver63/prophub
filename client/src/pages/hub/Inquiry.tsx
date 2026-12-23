@@ -5,6 +5,7 @@ import { Field, useToast } from "../../components/ui";
 import { KindBadge, Countdown, StatusPill, ago, dt, CHANNEL_LABEL, MODE_LABEL } from "./parts";
 import { brl, fx, num, parseNum } from "@shared/format";
 import { kindOfStatus, OPERATION_STATUS_LABEL, type OperationStatus } from "@shared/products";
+import { CustomsPanel } from "./Customs";
 import { BankPanel, ManualRequest, ManualStaff, ProposalEditor, StageButtons, VersionHistory } from "./Manual";
 
 type View = Out["hub"]["inquiry"];
@@ -166,6 +167,7 @@ function StaffBar({ v, onDone, toast }: { v: View; onDone: () => void; toast: (m
       </>}
       <VersionHistory v={v} />
       <BankPanel v={v} toast={toast} />
+      <CustomsPanel v={v} toast={toast} />
     </section>
   );
 }

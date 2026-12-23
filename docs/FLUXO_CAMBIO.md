@@ -20,7 +20,7 @@ Referência: *Manual Operacional e de Governança · Câmbio PF e PJ*, versão 0
 | 08 E-mail formal | Não existe | **Fora** de propósito: o manual proíbe envio automático antes da homologação |
 | 09 Liquidação (Gate 3) | Gerava o fechamento | Trilha própria: grava a data, não recria receita e avisa que não encerra pendências de DI/DUIMP/DU-E. Operações fechadas antes desta versão (sem data de execução) ainda recebem o fechamento na liquidação |
 | Cancelamento (11.2) | Cancelava; depois da liquidação não podia | Depois do fechamento, cancelar é **estorno**: só o Master, com motivo; o fechamento fica registrado, sai do faturamento e as comissões não pagas são canceladas |
-| 10 DI/DUIMP/DU-E | Não existe | **Fora** |
+| 10 DI/DUIMP/DU-E | Não existe | Controle manual: documento por cliente (DI, DUIMP ou DU-E, número lançado à mão, valor elegível, versão), vínculo N:N com saldo e parcela, pendência com os estados do manual (vencido é calculado pelo prazo), evidência obrigatória para baixar, entrega ao banco com protocolo, estorno de vínculo só do Master com motivo, histórico com antes e depois. Pendência aberta sozinha no fechamento de natureza 12xxx. Relatório no painel do câmbio. Sem integração com o Portal Único |
 | 11 Câmbios Fechados | Uma linha por fechamento | Já batia; a linha entra no fechamento com a instituição |
 | 12 Financeiro | Receita = spread + tarifas repassadas | Mantido e marcado como **receita prevista**. A regra do manual (receita pelo acordo e demonstrativo do banco, repasses por contrato) está em aberto |
 
@@ -28,7 +28,7 @@ Referência: *Manual Operacional e de Governança · Câmbio PF e PJ*, versão 0
 Na tela da consulta, "Cadastro na instituição e instruções bancárias": **trava do cadastro** (Gate 1: aprovado, dentro da validade, com representante e, na mesma moeda, dentro do limite) e **trava da instrução** (instrução confirmada do mesmo sentido para a instituição). Começam **desligadas**, para não parar operação enquanto os cadastros não forem preenchidos; ligadas, o fechamento é recusado com o motivo. Nenhum banco, limite ou prazo vem do código. Gravadas em `app_settings` (`fx_rules`).
 
 ## Ficou de fora (e por quê)
-- **Controle de DI/DUIMP/DU-E com vinculação N:N e saldo** (10.3): estrutura nova (4 tabelas), prazos e protocolo por banco ainda não definidos (15.1).
+- **Integração do DI/DUIMP/DU-E com o Portal Único** e prazo padrão por banco (15.1): o controle é manual, o prazo de cada pendência é combinado e lançado à mão.
 - **E-mail formal automático** no fechamento: proibido antes da homologação (8).
 - **Receita pelo demonstrativo do banco, repasses por contrato congelados e conciliação** (12): depende do Financeiro e da base de comissão (resultado líquido × margem operacional), que segue em aberto.
 - **Tributação com norma, artigo e vigência por regra** (6): as alíquotas já vivem em tabela editável por finalidade; falta o parecer do fiscal para o catálogo completo.

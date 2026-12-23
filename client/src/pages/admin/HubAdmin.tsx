@@ -6,6 +6,7 @@ import { StatusPill, ago, dt } from "../hub/parts";
 import { num } from "@shared/format";
 import { ConnectionPanel, ApiHealth, MODE_LABEL } from "./Connectors";
 import { usePartnerMail } from "./PartnerMail";
+import { CustomsReport } from "../hub/Customs";
 
 export function CambioDesk() {
   const q = trpc.hub.adminInquiries.useQuery(undefined, { refetchInterval: 15000 });
@@ -25,6 +26,7 @@ export function CambioDesk() {
         {shown.map((r) => { const p = r.params as any; return <tr key={r.id}><td><Link href={`/hub/consulta/${r.id}`}>{r.protocol}</Link>{r.manual && <span className="muted small"><br />Pedido à equipe</span>}</td><td>{r.client}</td><td>{p.direction === "saida" ? "Envio" : "Recebimento"} {p.currency} {num(p.amountForeign)}</td><td><StatusPill s={r.status} /></td><td className="small">{r.pendencias.length ? r.pendencias.map((t, i) => <div key={i}>{t}</div>) : <span className="muted">Nada pendente</span>}</td><td className="muted">{ago(r.createdAt as any)}</td></tr>; })}
         {rows.length === 0 && <tr><td colSpan={6} className="muted">Nenhuma consulta ainda.</td></tr>}
       </tbody></table></div>
+      <CustomsReport />
       {toast.node}
     </div>
   );

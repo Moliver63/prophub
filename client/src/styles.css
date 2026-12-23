@@ -716,3 +716,31 @@ tr.reversed td { color: var(--muted); text-decoration: line-through; text-decora
 .gr-inline { margin-bottom: var(--s3); }
 .manual { max-width: 760px; } .manual li { margin-bottom: 6px; line-height: 1.55; }
 .manual a { text-decoration: underline; overflow-wrap: anywhere; }
+
+/* ---------- Controle de DI, DUIMP e DU-E (câmbio) ---------- */
+.cx { margin-top: var(--s5); }
+.cx-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s4); flex-wrap: wrap; }
+.cx-head h3 { margin: 0; }
+.cx-head p { margin: var(--s1) 0 0; color: var(--muted); font-size: 13.5px; max-width: 62ch; }
+.cx-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--s3); margin: var(--s4) 0; }
+.cx-stat { border: 1px solid var(--line-soft); border-radius: 10px; padding: var(--s3) var(--s4); background: var(--paper); }
+.cx-stat .v { display: block; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cx-stat .l { font-size: 12.5px; color: var(--muted); }
+.cx-stat.bad .v { color: var(--red); } .cx-stat.warn .v { color: var(--amber); } .cx-stat.ok .v { color: var(--green); }
+.cx-sec { margin-top: var(--s5); }
+.cx-sec > .row { margin-bottom: var(--s2); }
+.cx-sec h4 { margin: 0; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cx table td, .cx table th { vertical-align: top; }
+.cx tr.cx-late td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+.cx tr.cx-soon td:first-child { box-shadow: inset 3px 0 0 var(--amber); }
+.cx-due { display: block; font-size: 12px; margin-top: 2px; }
+.cx-due.late { color: var(--red); font-weight: 600; } .cx-due.soon { color: var(--amber); font-weight: 600; }
+.cx-meter { height: 6px; border-radius: 999px; background: var(--line-soft); overflow: hidden; margin-top: 6px; min-width: 90px; }
+.cx-meter > span { display: block; height: 100%; background: var(--brass); }
+.cx-meter.full > span { background: var(--green); }
+.cx-form { border: 1px solid var(--line-soft); border-radius: 10px; padding: var(--s4); margin-top: var(--s3); background: var(--paper); }
+.cx-hist { list-style: none; margin: var(--s2) 0 0; padding: 0; border-left: 2px solid var(--line-soft); }
+.cx-hist li { position: relative; padding: 0 0 var(--s3) var(--s4); font-size: 13.5px; }
+.cx-hist li::before { content: ""; position: absolute; left: -5px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--brass); }
+.cx-hist .when { color: var(--muted); font-size: 12px; }
+.cx-empty { color: var(--muted); font-size: 13.5px; padding: var(--s3) 0; }

@@ -11,6 +11,8 @@ import { ensureClosingGroup, groupOnReversal } from "./groups";
 import { syncClosing } from "../crm/sync";
 import { bankPanel, saveApproval, addInstruction, confirmInstruction, discardInstruction, saveFxRules, BankError } from "./bank";
 import { BANK_APPROVAL_STATUS, CHARGES } from "../../../shared/fxbank";
+import { customsPanel, customsReport, saveDocument, allocate, reverseAllocation, deliverAllocation, savePendency, followup, ensureAutoPendency, CustomsError } from "./customs";
+import { DOC_TYPES, PENDENCY_STATUS, CRITICALITY } from "../../../shared/customs";
 import { listTaxRates, saveTaxRate } from "./taxes";
 import { listRules, saveRule } from "./commissionRules";
 import { COMMISSION_BASE_LABEL } from "../../../shared/commission";
@@ -46,6 +48,8 @@ async function loadInquiry(user: typeof users.$inferSelect, id: number) {
 }
 
 /** Erros de regra de negócio viram 400 com a mensagem; o resto sobe como erro interno. */
+const customsFail = (e: unknown): never => { if (e instanceof CustomsError) return fail("BAD_REQUEST", e.message); throw e; };
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: "Data no formato AAAA-MM-DD." });
 const bankFail = (e: unknown): never => { if (e instanceof BankError) return fail("BAD_REQUEST", e.message); throw e; };
 const flow = (e: unknown): never => { if (e instanceof FlowError) return fail("BAD_REQUEST", e.message); throw e; };
 
@@ -257,6 +261,7 @@ export const hubRouter = router({
       await audit(ctx.user.email, "operation.contratada", "operation", op.id, { bankReference: r.bankReference, provisoria: r.bankReferenceTemp, closingId: r.closing?.id ?? null, otherDirectCostsBrl: input.otherDirectCostsBrl ?? 0, note: r.reason });
       if (r.closing) await audit(ctx.user.email, "closing.auto_create", "closing", r.closing.id, { inquiryId: input.inquiryId, versionId: r.closing.versionId, revenue: r.closing.revenue, operatingMargin: r.closing.operatingMargin, commissionsTotal: r.closing.commissionsTotal, evento: "CAMBIO_FECHADO" });
       if (r.closing) await ensureClosingGroup(r.closing.id, ctx.user.email);
+      await ensureAutoPendency(input.inquiryId, ctx.user.email);
       await notifyCase(view.inquiry.clientId, "Câmbio fechado com a instituição", `Protocolo ${view.inquiry.protocol}. A operação foi fechada nas condições que você confirmou e segue para formalização e liquidação.${input.note ? " " + input.note : ""}`, link);
       emitEvent("operation.contratada", { protocol: view.inquiry.protocol });
       void syncInquiry(input.inquiryId);
@@ -331,6 +336,46 @@ export const hubRouter = router({
     const r = await saveFxRules(input, ctx.user.email);
     await audit(ctx.user.email, "fx_rules.save", "app_settings", 0, { ...r });
     return r;
+  }),
+
+  /* ---------- controle interno de DI, DUIMP e DU-E (manual de câmbio, item 10), lançamento manual ---------- */
+  customsPanel: staffProcedure.input(z.object({ inquiryId: z.number() })).query(async ({ input }) => customsPanel(input.inquiryId).catch(customsFail)),
+  customsReport: staffProcedure.query(() => customsReport()),
+  saveCustomsDocument: staffProcedure.input(z.object({
+    id: z.number().optional(), clientId: z.number(), type: z.enum(DOC_TYPES), number: str(40), invoiceRef: str(80).nullish(), currency: str(3),
+    eligibleAmount: z.number().positive().max(1e12), issuedAt: ymd.nullish(), eventDate: ymd.nullish(), status: z.enum(["registrado", "retificado", "cancelado"]).optional(),
+    origin: str(160).nullish(), responsible: str(120).nullish(), note: str(500).nullish(),
+  })).mutation(async ({ input, ctx }) => {
+    const row = await saveDocument(input, ctx.user).catch(customsFail);
+    await audit(ctx.user.email, input.id ? "customs.document.update" : "customs.document.create", "customs_document", row.id, { type: row.type, number: row.number, version: row.version, status: row.status });
+    return { ok: true, id: row.id, version: row.version };
+  }),
+  allocateCustoms: staffProcedure.input(z.object({ inquiryId: z.number(), documentId: z.number(), amount: z.number().positive().max(1e12), currency: str(3), installment: z.number().int().min(1).max(999), fxNote: str(300).nullish() })).mutation(async ({ input, ctx }) => {
+    const r = await allocate(input, ctx.user).catch(customsFail);
+    await audit(ctx.user.email, "customs.allocation.create", "customs_allocation", r.row.id, { inquiryId: input.inquiryId, documentId: input.documentId, amount: input.amount, balance: r.balance });
+    return { ok: true, id: r.row.id, balance: r.balance };
+  }),
+  reverseCustomsAllocation: masterProcedure.input(z.object({ id: z.number(), reason: str(300) })).mutation(async ({ input, ctx }) => {
+    const row = await reverseAllocation(input.id, input.reason, ctx.user).catch(customsFail);
+    await audit(ctx.user.email, "customs.allocation.reverse", "customs_allocation", row.id, { motivo: input.reason });
+    return { ok: true };
+  }),
+  deliverCustomsAllocation: staffProcedure.input(z.object({ id: z.number(), protocol: str(80), bankReturn: str(300).nullish() })).mutation(async ({ input, ctx }) => {
+    const row = await deliverAllocation(input.id, input.protocol, input.bankReturn ?? null, ctx.user).catch(customsFail);
+    await audit(ctx.user.email, "customs.allocation.deliver", "customs_allocation", row.id, { protocolo: input.protocol });
+    return { ok: true };
+  }),
+  saveCustomsPendency: staffProcedure.input(z.object({
+    id: z.number().optional(), inquiryId: z.number(), expected: z.enum(["DI_DUIMP", "DUE", "INVOICE", "OUTRO"]), bankRequired: z.boolean().optional(), dueDate: ymd.nullish(),
+    owner: str(120).nullish(), contact: str(160).nullish(), criticality: z.enum(CRITICALITY).optional(), status: z.enum(PENDENCY_STATUS), reason: str(300).nullish(), evidence: str(300).nullish(),
+  })).mutation(async ({ input, ctx }) => {
+    const row = await savePendency(input, ctx.user).catch(customsFail);
+    await audit(ctx.user.email, input.id ? "customs.pendency.update" : "customs.pendency.create", "customs_pendency", row.id, { inquiryId: input.inquiryId, status: row.status, dueDate: row.dueDate });
+    return { ok: true, id: row.id };
+  }),
+  customsFollowup: staffProcedure.input(z.object({ id: z.number(), note: str(300) })).mutation(async ({ input, ctx }) => {
+    await followup(input.id, input.note, ctx.user).catch(customsFail);
+    return { ok: true };
   }),
 
   /** Troca a referência provisória pelo número que a instituição informou (sem criar outra operação). */
