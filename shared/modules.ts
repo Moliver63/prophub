@@ -62,6 +62,7 @@ export const MODULES: ModuleDef[] = [
   { key: "crm_leads", area: "painel", label: "Leads", help: "Contatos e indicações da Base CRM.", path: "/admin/crm/leads", overlaps: ["hub_indicadores"], usage: { crmKinds: ["contact", "referral"] } },
   { key: "crm_importar", area: "painel", label: "Base e revisão", help: "Importação da planilha e revisão de duplicados.", path: "/admin/crm/importar" },
   { key: "usuarios", area: "painel", label: "Usuários", help: "Equipe, acessos e aprovações.", path: "/admin/usuarios", locked: true },
+  { key: "hierarquia", area: "painel", label: "Hierarquia e vínculos", help: "Mapa dos perfis a partir do Master e vínculo de cada cliente a um assessor. Só o Master vê.", path: "/admin/hierarquia" },
   { key: "manutencao", area: "painel", label: "Manutenção", help: "Este painel.", path: "/admin/manutencao", locked: true },
 
   // Hub financeiro
@@ -113,10 +114,10 @@ export function canSetState(key: string, state: string): string | null {
   return null;
 }
 
-const STAFF = ["master", "analista"];
+const STAFF = ["master", "socio", "analista"];
 /**
  * Diz se uma chamada ao servidor deve ser recusada e por qual aba.
- * Master e analista passam sempre (a equipe testa antes de religar). Só valem as abas do site, que é onde há público.
+ * Equipe do painel (Master, Sócio e Assistente) passa sempre (a equipe testa antes de religar). Só valem as abas do site, que é onde há público.
  * Com o modo manutenção ligado, todas as ações públicas listadas no catálogo param.
  */
 export function blockedModule(s: ModuleSettings, path: string, role: string | null | undefined): ModuleDef | null {

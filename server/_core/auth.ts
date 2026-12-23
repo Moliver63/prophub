@@ -37,4 +37,4 @@ export async function userFromRequest(req: Request) {
     return u && u.active && (p.sv ?? 0) === u.sessionVersion ? u : null;
   } catch { return null; }
 }
-export const STAFF = ["master", "analista"] as const;
+export { TEAM_ROLES as STAFF } from "../../shared/staff";

@@ -71,9 +71,9 @@ export default function Portal() {
     <div className="wrap" style={{ padding: "48px 0 0" }}>
       <div className="row between" style={{ marginBottom: 28 }}>
         <div><span className="eyebrow">Minha área</span><h1 className="page-title" style={{ marginTop: 8 }}>Olá, {me.data.name.split(" ")[0]}.</h1></div>
-        <div className="row">{["cliente", "assessor"].includes(me.data.role) && mods.show("site_hub_cliente") && <Link href="/hub" className="btn">{me.data.role === "assessor" ? "Área do assessor" : "Hub financeiro"}</Link>}<Link href="/conta" className="btn">Minha conta</Link><button className="btn" onClick={() => logout.mutate()}>Sair</button></div>
+        <div className="row">{["cliente", "assessor", "correspondente"].includes(me.data.role) && mods.show("site_hub_cliente") && <Link href="/hub" className="btn">{me.data.role === "assessor" ? "Área do assessor" : me.data.role === "correspondente" ? "Área do correspondente" : "Hub financeiro"}</Link>}<Link href="/conta" className="btn">Minha conta</Link><button className="btn" onClick={() => logout.mutate()}>Sair</button></div>
       </div>
-      {["master", "analista"].includes(me.data.role) && <p className="banner" role="status">Esta é a área de clientes e indicadores. O seu painel é o da equipe: <Link href="/admin">abrir painel</Link>.</p>}
+      {["master", "socio", "analista"].includes(me.data.role) && <p className="banner" role="status">Esta é a área de clientes e indicadores. O seu painel é o da equipe: <Link href="/admin">abrir painel</Link>.</p>}
       <VerifyBanner />
       {me.data.role === "indicador" && <Indicator />}
       <h2 className="display" style={{ fontSize: 36, marginBottom: 16 }}>Minhas demandas</h2>

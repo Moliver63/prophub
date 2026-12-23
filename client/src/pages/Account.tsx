@@ -8,7 +8,7 @@ import { dateBR } from "@shared/format";
 import { homeOf } from "../lib/areas";
 import { useModules } from "../lib/modules";
 
-const ROLE: Record<string, string> = { master: "Administrador", analista: "Equipe", assessor: "Assessor", indicador: "Indicador", cliente: "Cliente" };
+const ROLE: Record<string, string> = { master: "Administrador", socio: "Sócio", analista: "Assistente", assessor: "Assessor", correspondente: "Correspondente", indicador: "Indicador", cliente: "Cliente" };
 
 export default function Account() {
   const [, go] = useLocation();
@@ -38,7 +38,7 @@ export default function Account() {
   const doUnlink = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { await unlink.mutateAsync({ password: pw }); setPwd(""); setOk("Google desvinculado."); await utils.auth.identities.invalidate(); } catch (x) { setErr(errMsg(x)); } };
   const doSetPw = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { await setPw.mutateAsync({ password: newPw }); setNewPw(""); setOk("Senha criada. Agora você entra também com e-mail e senha."); await utils.auth.identities.invalidate(); } catch (x) { setErr(errMsg(x)); } };
 
-  const isStaff = ["master", "analista", "assessor"].includes(me.data.role);
+  const isStaff = ["master", "socio", "analista", "assessor", "correspondente"].includes(me.data.role);
   const doEmail = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { const r = await chEmail.mutateAsync(em); setEm({ email: "", password: "" }); setOk(`E-mail de login alterado para ${r.email}.`); await utils.auth.me.invalidate(); } catch (x) { setErr(errMsg(x)); } };
   const doUser = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { const r = await setUser.mutateAsync({ username: un }); setUn(""); setOk(`Usuário definido: ${r.username}. Agora você entra com ele ou com o e-mail.`); await utils.auth.me.invalidate(); } catch (x) { setErr(errMsg(x)); } };
   const doChPw = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); setOk(""); try { await chPw.mutateAsync(cp); setCp({ current: "", password: "" }); setOk("Senha alterada."); await utils.auth.me.invalidate(); } catch (x) { setErr(errMsg(x)); } };

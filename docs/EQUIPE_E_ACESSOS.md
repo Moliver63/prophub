@@ -5,8 +5,14 @@ Adaptação do admin multinível da Shadia para o Propósito Hub.
 | Shadia | Propósito |
 |---|---|
 | superadmin | **master** (administrador): gerencia equipe, integrações, parceiros |
-| admin | **analista**: opera demandas, documentos, câmbio |
+| admin | **sócio**: mesmo acesso do assistente (pedido de 23/12/2026) |
+| admin | **assistente** (chave interna `analista`): opera demandas, documentos, câmbio |
 | (sem equivalente) | **assessor**: só a própria carteira no hub |
+| (sem equivalente) | **correspondente**: mesmo acesso do assessor (pedido de 23/12/2026) |
+
+**Analista virou Assistente (23/12/2026).** Só o nome na tela mudou. A chave gravada no banco continua `analista`, então contas, convites, auditoria e permissões antigas seguem valendo sem migração. Grupos em `shared/staff.ts`: `TEAM_ROLES` (painel: master, sócio, assistente), `PORTFOLIO_ROLES` (carteira: assessor, correspondente), `IMPORT_ROLES` (podem receber a liberação de importar a Base CRM: assistente e sócio).
+
+**Promover:** em Usuários, o Master muda o perfil de qualquer pessoa da equipe e promove cliente a qualquer perfil da equipe, inclusive Master (pede confirmação). Hierarquia e vínculo de clientes: docs/HIERARQUIA.md.
 
 Cliente e indicador seguem fora desse fluxo (cadastro e contrato próprios).
 

@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { env } from "../env";
 import { db } from "../db";
 import { users, authIdentities, staffInvites } from "../schema";
-import { inviteState } from "../../shared/staff";
+import { inviteState, isTeamRole } from "../../shared/staff";
 import { signSession, setSession, userFromRequest } from "./auth";
 import { audit } from "./trpc";
 import { decideGoogle, type GoogleProfile } from "../../shared/oauth";
@@ -30,7 +30,7 @@ const b64url = (b: Buffer) => b.toString("base64url");
 const rand = (n: number) => crypto.randomBytes(n).toString("base64url");
 const cookieBase = { httpOnly: true, sameSite: "lax" as const, secure: env.isProd };
 
-export const homeFor = (role: string) => (["master", "analista"].includes(role) ? "/admin" : role === "indicador" ? "/portal" : "/hub");
+export const homeFor = (role: string) => (isTeamRole(role) ? "/admin" : role === "indicador" ? "/portal" : "/hub");
 
 export type Pending = { typ: "link" | "signup"; sub: string; email: string; name: string; uid?: number; inv?: number };
 export function setPending(res: Response, p: Pending) {

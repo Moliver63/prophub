@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { trpc, errMsg } from "../../lib/trpc";
 import { Field, Button, useToast } from "../../components/ui";
-import { STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, ROLE_LABEL, ROLE_HELP, accountState, type StaffRole, type ApprovalRole } from "@shared/staff";
+import { STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, ROLE_LABEL, ROLE_HELP, accountState, isStaffRole, isImportRole, type StaffRole, type ApprovalRole } from "@shared/staff";
 import { brl, dateBR, parseAmount, parseNum } from "@shared/format";
 import { commissionFor } from "@shared/commission";
 
@@ -100,7 +100,14 @@ export function Users() {
   const approve = trpc.admin.approveUser.useMutation({ onSuccess: refresh });
   const reject = trpc.admin.rejectUser.useMutation({ onSuccess: refresh });
   const reconsider = trpc.admin.reconsiderUser.useMutation({ onSuccess: refresh });
-  const [pick, setPick] = useState<Record<number, { role: ApprovalRole; canImport: boolean }>>({});
+  const [pick, setPick] = useState<Record<number, { role: ApprovalRole; canImport: boolean; advisorId?: number | null }>>({});
+  const advisors = trpc.hierarchy.advisors.useQuery();
+  /** Promover alguém a Master entrega acesso total: pede confirmação antes. */
+  const changeRoleTo = (u: { id: number; name: string }, to: StaffRole) => act(async () => {
+    if (to === "master" && !window.confirm(`Promover ${u.name} a Master (administrador)? A pessoa passa a ter acesso total: equipe, integrações, parceiros e configurações.`)) return;
+    await role.mutateAsync({ id: u.id, role: to });
+    setMsg(`${u.name} agora é ${ROLE_LABEL[to]}.`);
+  })();
   const [refusing, setRefusing] = useState<number | null>(null);
   const [why, setWhy] = useState("");
   const create = trpc.admin.createStaff.useMutation({ onSuccess: refresh });
@@ -120,11 +127,11 @@ export function Users() {
   const copy = async (t: string) => { try { await navigator.clipboard.writeText(t); setMsg("Link copiado."); } catch { setMsg("Copie o link manualmente."); } };
   const act = (fn: () => Promise<unknown>) => async () => { setErr(""); setMsg(""); try { await fn(); } catch (x) { setErr(errMsg(x)); } };
   const STATE: Record<string, string> = { pendente: "warn", aceito: "ok", expirado: "", revogado: "bad" };
-  const staff = (q.data ?? []).filter((u) => ["master", "analista", "assessor"].includes(u.role));
+  const staff = (q.data ?? []).filter((u) => isStaffRole(u.role));
   const state = (u: NonNullable<typeof q.data>[number]) => accountState(u);
   const waiting = (q.data ?? []).filter((u) => state(u) === "aguardando");
   const rejected = (q.data ?? []).filter((u) => state(u) === "recusado");
-  const others = (q.data ?? []).filter((u) => !["master", "analista", "assessor"].includes(u.role) && !waiting.includes(u) && !rejected.includes(u));
+  const others = (q.data ?? []).filter((u) => !isStaffRole(u.role) && !waiting.includes(u) && !rejected.includes(u));
   type U = NonNullable<typeof q.data>[number];
   const accessBtns = (u: U) => <>
     {u.role !== "cliente" && <button className="btn sm" onClick={() => { setEmailing(emailing === u.id ? null : u.id); setEf({ email: "", password: "" }); }}>Trocar e-mail</button>}{" "}
@@ -141,12 +148,14 @@ export function Users() {
       <div className="row" style={{ marginTop: 8 }}><span className="code">{resetMade.link}</span><button type="button" className="btn sm" onClick={() => copy(resetMade.link)}>Copiar link</button><button type="button" className="btn sm" onClick={() => setResetMade(null)}>Fechar</button></div></div>}
 
     {waiting.length > 0 && <div className="card" role="region" aria-label="Cadastros aguardando aprovação"><h3>Aguardando aprovação <span className="pill warn">{waiting.length}</span></h3>
-      <p className="muted small">Essas pessoas já entraram, mas só veem a tela de espera até você decidir. Escolha o perfil que ela recebe ao ser aprovada: <b>Cliente</b> enxerga só os próprios dados; <b>Assessor</b> atende a própria carteira; <b>Analista</b> opera o painel.</p>
+      <p className="muted small">Essas pessoas já entraram, mas só veem a tela de espera até você decidir. Escolha o perfil que ela recebe ao ser aprovada: <b>Cliente</b> enxerga só os próprios dados e sai vinculado ao assessor que você escolher; <b>Assessor</b> e <b>Correspondente</b> atendem a própria carteira; <b>Assistente</b> e <b>Sócio</b> operam o painel.</p>
       <div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Cadastro</th><th>Liberar como</th><th /></tr></thead><tbody>
         {waiting.map((u) => { const c = pick[u.id] ?? { role: "cliente" as ApprovalRole, canImport: false }; return <Fragment key={u.id}><tr><td>{u.name}</td><td>{u.email}{u.emailVerifiedAt ? <> <span className="pill ok">e-mail confirmado</span></> : <> <span className="pill warn" title="A pessoa ainda não abriu o link de confirmação. Aprovar antes não libera os dados vinculados ao e-mail.">e-mail não confirmado</span></>}</td><td>{dateBR(u.createdAt)}</td>
           <td><select className="sel" aria-label={`Perfil de ${u.name} ao aprovar`} value={c.role} onChange={(e) => setPick({ ...pick, [u.id]: { ...c, role: e.target.value as ApprovalRole } })}>{APPROVAL_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
-            {c.role === "analista" && <label className="inline" style={{ marginTop: 6 }}><input type="checkbox" checked={c.canImport} onChange={(e) => setPick({ ...pick, [u.id]: { ...c, canImport: e.target.checked } })} /><span className="small">pode importar a Base CRM</span></label>}</td>
-          <td className="n"><button className="btn sm primary" onClick={act(() => approve.mutateAsync({ id: u.id, role: c.role, canImport: c.canImport }))}>Aprovar</button> <button className="btn sm danger" onClick={() => { setRefusing(refusing === u.id ? null : u.id); setWhy(""); }}>Recusar</button></td></tr>
+            {isImportRole(c.role) && <label className="inline" style={{ marginTop: 6 }}><input type="checkbox" checked={c.canImport} onChange={(e) => setPick({ ...pick, [u.id]: { ...c, canImport: e.target.checked } })} /><span className="small">pode importar a Base CRM</span></label>}
+            {c.role === "cliente" && (advisors.data ?? []).length > 0 && <select className="sel" style={{ marginTop: 6 }} aria-label={`Assessor de ${u.name}`} value={c.advisorId ?? ""} onChange={(e) => setPick({ ...pick, [u.id]: { ...c, advisorId: e.target.value ? Number(e.target.value) : null } })}><option value="">Escolha o assessor</option>{(advisors.data ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
+            {c.role === "cliente" && advisors.isSuccess && (advisors.data ?? []).length === 0 && <span className="small muted" style={{ display: "block", marginTop: 6 }}>Nenhum assessor ativo: o cliente entra sem vínculo e aparece em Hierarquia e vínculos.</span>}</td>
+          <td className="n"><button className="btn sm primary" onClick={act(() => approve.mutateAsync({ id: u.id, role: c.role, canImport: c.canImport, advisorId: c.role === "cliente" ? c.advisorId ?? null : null }))}>Aprovar</button> <button className="btn sm danger" onClick={() => { setRefusing(refusing === u.id ? null : u.id); setWhy(""); }}>Recusar</button></td></tr>
           {refusing === u.id && <tr><td colSpan={5}><div className="row" style={{ alignItems: "end" }}>
             <Field label="Motivo (opcional, vai no e-mail e na tela de login da pessoa)"><input value={why} maxLength={REJECT_REASON_MAX} onChange={(e) => setWhy(e.target.value)} placeholder="Ex.: não foi possível confirmar o CNPJ informado" /></Field>
             <button className="btn sm danger" onClick={act(async () => { await reject.mutateAsync({ id: u.id, reason: why.trim() || undefined }); setRefusing(null); setWhy(""); setMsg("Cadastro recusado. A pessoa foi avisada por e-mail e você pode reconsiderar abaixo."); })}>Confirmar recusa</button>
@@ -176,8 +185,8 @@ export function Users() {
     <h3 style={{ margin: "24px 0 8px" }}>Equipe</h3>
     <div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Importar base</th><th>Desde</th><th /></tr></thead><tbody>
       {staff.map((u) => { const self = u.id === me.data?.id; return <Fragment key={u.id}><tr><td>{u.name}{self && <span className="tag">você</span>}</td><td>{u.email}</td>
-        <td>{self ? <span className="pill">{ROLE_LABEL[u.role]}</span> : <select className="sel" aria-label={`Perfil de ${u.name}`} value={u.role} onChange={(e) => act(() => role.mutateAsync({ id: u.id, role: e.target.value as StaffRole }))()}>{STAFF_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>}</td>
-        <td>{u.role === "master" ? <span className="small muted">sempre</span> : u.role === "analista" ? <label className="inline"><input type="checkbox" checked={!!u.canImport} onChange={(e) => act(() => grant.mutateAsync({ id: u.id, allow: e.target.checked }))()} aria-label={`Liberar importação da Base CRM para ${u.name}`} /><span className="small">{u.canImport ? "liberado" : "bloqueado"}</span></label> : <span className="small muted">n/a</span>}</td>
+        <td>{self ? <span className="pill">{ROLE_LABEL[u.role]}</span> : <select className="sel" aria-label={`Perfil de ${u.name}`} value={u.role} onChange={(e) => changeRoleTo(u, e.target.value as StaffRole)}>{STAFF_ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>}</td>
+        <td>{u.role === "master" ? <span className="small muted">sempre</span> : isImportRole(u.role) ? <label className="inline"><input type="checkbox" checked={!!u.canImport} onChange={(e) => act(() => grant.mutateAsync({ id: u.id, allow: e.target.checked }))()} aria-label={`Liberar importação da Base CRM para ${u.name}`} /><span className="small">{u.canImport ? "liberado" : "bloqueado"}</span></label> : <span className="small muted">n/a</span>}</td>
         <td>{dateBR(u.createdAt)}</td><td className="n">{accessBtns(u)}{!self && <button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button>}{!u.active && <span className="pill bad" style={{ marginLeft: 6 }}>desativado</span>}</td></tr>{emailRow(u, 6)}</Fragment>; })}</tbody></table></div>
 
     <details className="card" style={{ marginTop: 16 }}><summary style={{ cursor: "pointer", fontWeight: 600 }}>Criar conta com senha definida por você</summary>
@@ -191,7 +200,7 @@ export function Users() {
         <div style={{ marginTop: 14 }}><Button className="primary" loading={create.isPending}>Criar conta</Button></div></form></details>
 
     {others.length > 0 && <><h3 style={{ margin: "24px 0 8px" }}>Clientes e indicadores</h3><div className="tablewrap"><table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th /></tr></thead><tbody>
-      {others.map((u) => <Fragment key={u.id}><tr><td>{u.name}</td><td>{u.email}</td><td>{u.role === "cliente" ? <select className="sel" aria-label={`Perfil de ${u.name}`} value="cliente" onChange={(e) => e.target.value !== "cliente" && act(() => role.mutateAsync({ id: u.id, role: e.target.value as StaffRole }))()}><option value="cliente">{ROLE_LABEL.cliente}</option>{APPROVAL_ROLES.filter((r) => r !== "cliente").map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select> : <span className="pill">{ROLE_LABEL[u.role] ?? u.role}</span>}{!u.active && <span className="pill bad" style={{ marginLeft: 6 }}>desativado</span>}</td><td className="n">{accessBtns(u)}<button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button></td></tr>{emailRow(u, 4)}</Fragment>)}</tbody></table></div></>}
+      {others.map((u) => <Fragment key={u.id}><tr><td>{u.name}</td><td>{u.email}</td><td>{u.role === "cliente" ? <select className="sel" aria-label={`Perfil de ${u.name}`} value="cliente" onChange={(e) => e.target.value !== "cliente" && changeRoleTo(u, e.target.value as StaffRole)}><option value="cliente">{ROLE_LABEL.cliente}</option>{STAFF_ROLES.map((r) => <option key={r} value={r}>Promover a {ROLE_LABEL[r]}</option>)}</select> : <span className="pill">{ROLE_LABEL[u.role] ?? u.role}</span>}{!u.active && <span className="pill bad" style={{ marginLeft: 6 }}>desativado</span>}</td><td className="n">{accessBtns(u)}<button className="btn sm" onClick={act(() => toggle.mutateAsync({ id: u.id, active: !u.active }))}>{u.active ? "Desativar" : "Reativar"}</button></td></tr>{emailRow(u, 4)}</Fragment>)}</tbody></table></div></>}
 
     <h3 style={{ margin: "24px 0 8px" }}>Registro de acessos</h3>
     <div className="tablewrap"><table><thead><tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Detalhe</th></tr></thead><tbody>
