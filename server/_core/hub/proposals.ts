@@ -193,7 +193,7 @@ async function createClosingTx(tx: Tx, a: { inquiryId: number; op: typeof operat
   const rules = (await tx.select().from(commissionRules)).map((r) => ({ ...r, pct: Number(r.pct) }));
   const figures = eco ? { gross: eco.revenue, taxes: 0, expenses: eco.directCosts, operatingMargin: eco.operatingMargin } : null;
   const comm = figures ? computeCommissions(parties, rules, "cambio", figures) : { lines: [], missing: parties, total: 0 };
-  // repartição pela Base de cálculo, congelada no fechamento (mudança posterior na base não mexe aqui)
+  // repartição pela Base de cálculo: só informação, congelada no fechamento. Base incompleta não trava nem avisa.
   const calcSplit = eco ? await splitForClosingTx(tx, { spread: eco.spreadRevenue, institutionId: inst?.id ?? null, institutionName: inst?.name, partnerId: cli?.referralPartnerId ?? null }) : { ok: false as const, error: "Sem taxa de custo: spread não calculado.", missing: [] };
   const [c] = await tx.insert(closings).values({
     product: "Câmbio", bank: inst?.name ?? null, partnerId: inst?.id ?? null, inquiryId, versionId: v.id, originator: "Hub de câmbio", clientName: cli?.name ?? "",
@@ -208,8 +208,7 @@ async function createClosingTx(tx: Tx, a: { inquiryId: number; op: typeof operat
     await tx.insert(commissions).values({ partyType: l.partyType, indicatorId: l.partyType === "indicador" ? l.partyId : null, partnerId: l.partyType === "parceiro" ? l.partyId : null, ruleId: l.ruleId, closingId: c.id, pct: String(l.pct), base: l.base, baseAmount: String(l.baseAmount), netResult: String(l.baseAmount), amount: String(l.amount) });
   }
   await tx.insert(caseEvents).values({ inquiryId, operationId: op.id, stepKey: "fechamento", label: eco ? `Fechamento gerado da versão ${v.version}` : `Fechamento gerado da versão ${v.version}, sem taxa de custo: margem não calculada`, owner: "hub", actor: user.email });
-  // o aviso de base incompleta vai só para a equipe (retorno da ação e economics), nunca para o histórico que o cliente vê
-  return { closing: c, reason: [comm.missing.length ? `Sem regra de comissão para ${comm.missing.length} parte(s).` : null, calcSplit.ok ? null : calcSplit.error].filter(Boolean).join(" ") || null };
+  return { closing: c, reason: comm.missing.length ? `Sem regra de comissão para ${comm.missing.length} parte(s).` : null };
 }
 
 /** Sem taxa de custo não há margem nem comissão: pede o custo antes de gerar o fechamento. */

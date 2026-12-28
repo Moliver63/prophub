@@ -43,7 +43,7 @@ const fullBase = (o: Record<string, unknown> = {}) => ({
   slice2Shares: [{ label: "Sócio A", pct: 50 }, { label: "Sócio B", pct: 50 }],
   institutions: { [String(instId)]: { bankSharePct: 60, feeBrl: null } },
   partners: { [String(partnerId)]: { commissionPct: 10, retentionPct: 0 } },
-  ptaxReference: "d1" as const, ...o,
+  ptaxReference: "dia" as const, defaultSpreadPct: null, ...o,
 });
 
 let seq = 0;
@@ -71,33 +71,55 @@ test("só o Master e quem ele liberar abrem a Base de cálculo", async () => {
   editor = fresh;
   const g = await caller(editor).calcBase.get();
   assert.equal(g.version, 0);
-  assert.equal(g.base.houseTaxPct, null, "nada vem preenchido");
+  assert.equal(g.base.houseTaxPct, null, "repartição vem vazia");
+  assert.equal(g.base.ptaxReference, "dia", "PTAX do dia, como hoje");
+  assert.equal(g.current.defaultSpreadPct, 1);
   assert.ok(g.cadastro.institutions.some((i: any) => i.id === instId));
   assert.ok(g.cadastro.partners.some((p: any) => p.id === partnerId));
 });
 
-test("base vazia: o fechamento sai, mas a repartição fica bloqueada com o que falta", async () => {
+test("base vazia: o fechamento sai igual ao de hoje, sem aviso; a repartição só fica marcada como incompleta", async () => {
   const { closing, warning } = await closeOne();
+  assert.equal(Number(closing.revenue), 500);
   assert.equal(closing.economics.calcSplit.ok, false);
   assert.ok(closing.economics.calcSplit.missing.includes("imposto da casa"));
-  assert.match(warning ?? "", /Base de cálculo incompleta/);
+  assert.ok(!/Base de cálculo/.test(warning ?? ""), "nenhum aviso novo por causa da base");
+});
+
+test("cotação automática: instituição sem spread próprio usa 1% como hoje; a base pode mudar esse valor", async () => {
+  const { runConnector } = await import("../_core/hub/connectors");
+  const p = (await M.db.insert(M.s.partners).values({ name: "Instituição Simulada", kind: "banco", roles: ["instituicao"], products: ["cambio"], connectorMode: "parametrizado", active: false, config: { cambio: { feeBrl: 0, feeForeign: 0, settlementDays: 1, validityMinutes: 15 } } }).returning())[0];
+  const ctx = { request: { direction: "saida", currency: "USD", amountForeign: 1000 }, ref: { buy: 5, sell: 5, source: "teste" }, protocol: "T", tax: { iofPct: 0, irPct: 0 } } as any;
+  const r1: any = await runConnector(p, ctx);
+  const r6 = (n: number) => Math.round(n * 1e6) / 1e6;
+  assert.equal(r1.type, "offer");
+  assert.equal(r6(r1.quote.rate), 5.05);
+  const comSpread = { ...p, config: { cambio: { ...p.config.cambio, spreadPct: 0.5 } } };
+  assert.equal(r6(((await runConnector(comSpread, ctx)) as any).quote.rate), 5.025, "spread próprio da instituição continua valendo");
+  const g = await caller(master).calcBase.get();
+  await caller(master).calcBase.save({ base: { ...g.base, defaultSpreadPct: 2, institutions: {}, partners: {} } as any, expectedVersion: g.version });
+  assert.equal(r6(((await runConnector(p, ctx)) as any).quote.rate), 5.1);
+  const g2 = await caller(master).calcBase.get();
+  await caller(master).calcBase.save({ base: { ...g2.base, defaultSpreadPct: null }, expectedVersion: g2.version });
 });
 
 test("gravar cria versão e histórico com antes e depois; versão velha é recusada", async () => {
-  const s1 = await caller(editor).calcBase.save({ base: fullBase(), expectedVersion: 0 });
-  assert.equal(s1.version, 1);
-  await assert.rejects(caller(master).calcBase.save({ base: fullBase({ houseTaxPct: 6 }), expectedVersion: 0 }), /alterada por rod@base.local/);
-  const s2 = await caller(master).calcBase.save({ base: fullBase({ houseTaxPct: 6 }), expectedVersion: 1 });
-  assert.equal(s2.version, 2);
+  const v0 = (await caller(editor).calcBase.get()).version;
+  const s1 = await caller(editor).calcBase.save({ base: fullBase(), expectedVersion: v0 });
+  assert.equal(s1.version, v0 + 1);
+  await assert.rejects(caller(master).calcBase.save({ base: fullBase({ houseTaxPct: 6 }), expectedVersion: v0 }), /alterada por rod@base.local/);
+  const s2 = await caller(master).calcBase.save({ base: fullBase({ houseTaxPct: 6 }), expectedVersion: s1.version });
+  assert.equal(s2.version, s1.version + 1);
   const h = await caller(editor).calcBase.history();
-  assert.equal(h[0].version, 2);
+  assert.equal(h[0].version, s2.version);
   assert.equal(h[0].changedBy, "master@base.local");
   assert.deepEqual(h[0].changes, [{ field: "houseTaxPct", before: 5, after: 6 }]);
-  await assert.rejects(caller(master).calcBase.save({ base: fullBase({ slice1Pct: 80 }), expectedVersion: 2 }), /mais de 100/);
+  await assert.rejects(caller(master).calcBase.save({ base: fullBase({ slice1Pct: 80 }), expectedVersion: s2.version }), /mais de 100/);
 });
 
 test("fechamento congela os percentuais usados; mudança depois não mexe nele", async () => {
-  await caller(master).calcBase.save({ base: fullBase(), expectedVersion: 2 });
+  const vb = (await caller(master).calcBase.get()).version;
+  await caller(master).calcBase.save({ base: fullBase(), expectedVersion: vb });
   const { closing } = await closeOne();
   const cs = closing.economics.calcSplit;
   assert.equal(cs.ok, true);
@@ -105,8 +127,8 @@ test("fechamento congela os percentuais usados; mudança depois não mexe nele",
   assert.equal(cs.houseProfit, 285);
   assert.equal(cs.base, 228);
   assert.equal(cs.partner.gross, 22.8);
-  assert.equal(cs.used.baseVersion, 3);
-  await caller(master).calcBase.save({ base: fullBase({ houseTaxPct: 10 }), expectedVersion: 3 });
+  assert.equal(cs.used.baseVersion, vb + 1);
+  await caller(master).calcBase.save({ base: fullBase({ houseTaxPct: 10 }), expectedVersion: vb + 1 });
   const { eq } = await import("drizzle-orm");
   const [again] = await M.db.select().from(M.s.closings).where(eq(M.s.closings.id, closing.id));
   assert.equal(again.economics.calcSplit.used.houseTaxPct, 5);

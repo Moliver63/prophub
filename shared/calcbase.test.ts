@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY_BASE, baseError, calcSplit, diffBase, missingFor, normalizeBase, type CalcBase } from "./calcbase";
+import { EMPTY_BASE, baseError, calcSplit, diffBase, effectiveDefaultSpread, missingFor, normalizeBase, type CalcBase } from "./calcbase";
 
 // Operação de exemplo, anônima, com percentuais de teste (não são condições reais): spread de R$ 1.000,00.
 const filled: CalcBase = normalizeBase({
@@ -58,11 +58,11 @@ test("faixas e somas são conferidas antes de gravar", () => {
   assert.match(baseError(normalizeBase({ ...filled, slice2Shares: [{ label: "A", pct: 50 }] }))!, /não 100%/);
 });
 
-test("normalizeBase descarta lixo e mantém D-1 como referência padrão", () => {
+test("normalizeBase descarta lixo e mantém a PTAX do dia como referência padrão, como hoje", () => {
   const b = normalizeBase({ institutions: { xyz: { bankSharePct: 1 }, "4": { bankSharePct: "x" } }, ptaxReference: "outra" });
   assert.deepEqual(Object.keys(b.institutions), ["4"]);
   assert.equal(b.institutions["4"].bankSharePct, null);
-  assert.equal(b.ptaxReference, "d1");
+  assert.equal(b.ptaxReference, "dia");
   assert.equal(b.houseTaxPct, null);
 });
 
@@ -72,10 +72,9 @@ test("histórico registra valor anterior e novo campo a campo", () => {
   assert.deepEqual(d, [{ field: "houseTaxPct", before: 5, after: 6 }, { field: "institutions.2.bankSharePct", before: 40, after: 55 }]);
 });
 
-test("spread vazio no cadastro da instituição não vira 1%: a simulação é recusada", async () => {
-  const { priceFx } = await import("./fx");
-  const p = { feeBrl: 0, feeForeign: 0, settlementDays: 1, validityMinutes: 15 } as any;
-  assert.throws(() => priceFx({ direction: "saida", currency: "USD", amountForeign: 1000 }, { buy: 5, sell: 5 }, p, { iofPct: 0.38, irPct: 0 }), /Spread da instituição não cadastrado/);
-  const ok = priceFx({ direction: "saida", currency: "USD", amountForeign: 1000 }, { buy: 5, sell: 5 }, { ...p, spreadPct: 0 }, { iofPct: 0, irPct: 0 });
-  assert.equal(ok.rate, 5);
+test("spread padrão: vazio vale o de hoje (1%), preenchido vale o da base", () => {
+  assert.equal(effectiveDefaultSpread(EMPTY_BASE), 1);
+  assert.equal(effectiveDefaultSpread(normalizeBase({ defaultSpreadPct: 0.8 })), 0.8);
+  assert.equal(effectiveDefaultSpread(normalizeBase({ defaultSpreadPct: 0 })), 0);
+  assert.match(baseError(normalizeBase({ defaultSpreadPct: 120 }))!, /Spread padrão/);
 });

@@ -1,7 +1,8 @@
 /**
- * Base de cálculo (percentuais de repartição do câmbio), editada pelo Master e por quem ele autorizar.
+ * Base de cálculo: torna editáveis, pelo Master e por quem ele autorizar, os percentuais que o site já usa.
  * Fica em app_settings (chave calc_base) com número de versão; cada gravação entra em calc_base_history
- * com o antes e o depois de cada campo. O fechamento congela os percentuais usados (closings.economics.calcSplit).
+ * com o antes e o depois de cada campo. A conta do site não muda: campo vazio vale o valor de hoje.
+ * A repartição (fatias e parceiros) fica guardada no fechamento só como informação (closings.economics.calcSplit).
  * Regras puras em shared/calcbase.ts.
  */
 import { TRPCError } from "@trpc/server";
@@ -10,7 +11,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../../db";
 import { appSettings, calcBaseHistory, partners, users } from "../../schema";
 import { audit, router, staffProcedure, masterProcedure } from "../trpc";
-import { baseError, calcSplit, diffBase, normalizeBase, PTAX_REFERENCES, type CalcBase, type SplitOutcome } from "../../../shared/calcbase";
+import { baseError, calcSplit, diffBase, effectiveDefaultSpread, normalizeBase, PTAX_REFERENCES, CURRENT_DEFAULTS, type CalcBase, type SplitOutcome } from "../../../shared/calcbase";
 import { getReferenceQuote } from "../integrations/ptax";
 import { TEAM_ROLES } from "../../../shared/staff";
 
@@ -31,7 +32,13 @@ export async function loadCalcBase(tx: Tx | typeof db = db): Promise<Stored> {
   return readStored(row);
 }
 
-/** PTAX de referência da consulta de câmbio, conforme a base (D-1 por padrão). */
+/** Spread padrão da simulação automática (instituição sem spread próprio). Sem base ou campo vazio: 1%, como hoje. */
+export async function defaultSpreadPct(): Promise<number> {
+  const { base } = await loadCalcBase().catch(() => ({ base: normalizeBase({}) }));
+  return effectiveDefaultSpread(base);
+}
+
+/** PTAX de referência da consulta de câmbio, conforme a base (a do dia, como hoje, quando não escolhida). */
 export async function referenceQuote(currency: string) {
   const { base } = await loadCalcBase().catch(() => ({ base: normalizeBase({}) }));
   return getReferenceQuote(currency, base.ptaxReference);
@@ -52,6 +59,7 @@ const allowed = staffProcedure.use(({ ctx, next }) => {
 
 const pctIn = z.number().min(0).max(100).nullable();
 const baseInput = z.object({
+  defaultSpreadPct: z.number().min(0).max(99.99).nullable(),
   houseTaxPct: pctIn, baseDiscountPct: pctIn,
   slice1Label: z.string().trim().min(1).max(60), slice1Pct: pctIn,
   slice2Label: z.string().trim().min(1).max(60), slice2Pct: pctIn,
@@ -73,7 +81,7 @@ async function cadastro() {
 export const calcBaseRouter = router({
   get: allowed.query(async ({ ctx }) => {
     const s = await loadCalcBase();
-    return { ...s, cadastro: await cadastro(), isMaster: ctx.user.role === "master" };
+    return { ...s, cadastro: await cadastro(), current: CURRENT_DEFAULTS, isMaster: ctx.user.role === "master" };
   }),
 
   save: allowed.input(z.object({ base: baseInput, expectedVersion: z.number().int().min(0) })).mutation(async ({ input, ctx }) => {

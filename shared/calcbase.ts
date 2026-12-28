@@ -1,7 +1,8 @@
 /**
- * Base de cálculo da Propósito: os percentuais que repartem o resultado do câmbio.
- * Regra pura, sem I/O. Nenhum percentual vem do código: o Master (ou quem ele autorizar) preenche na tela
- * "Base de cálculo". Campo obrigatório vazio bloqueia a repartição com aviso; nunca entra valor padrão.
+ * Base de cálculo da Propósito: torna editáveis, na tela "Base de cálculo", os percentuais que o site já usa.
+ * Regra pura, sem I/O. Pedido de 28/12/2026: a conta do site continua a mesma; só passa a ser editável.
+ * Campo vazio nunca trava nem muda a conta: vale o valor de hoje (ex.: spread padrão de 1%, PTAX do dia).
+ * A repartição (fatias e parceiros) é só informação guardada no fechamento quando a base está completa.
  *
  * Conta:
  *   lucro da casa  = spread × % da instituição × (1 − imposto da casa)
@@ -11,18 +12,24 @@
  * O custo do cliente (IOF, IR, tarifas) não passa por aqui: segue no motor único (fxengine.ts).
  */
 
-export const PTAX_REFERENCES = ["d1", "dia"] as const;
+export const PTAX_REFERENCES = ["dia", "d1"] as const;
 export type PtaxReference = (typeof PTAX_REFERENCES)[number];
 export const PTAX_REFERENCE_LABEL: Record<PtaxReference, string> = {
+  dia: "PTAX mais recente do dia (como hoje)",
   d1: "PTAX de fechamento do dia útil anterior (D-1)",
-  dia: "PTAX mais recente do dia",
 };
+/** Valores que o site usa hoje. Viram o valor inicial da tela e valem enquanto o campo estiver vazio. */
+export const CURRENT_DEFAULTS = { defaultSpreadPct: 1, ptaxReference: "dia" as PtaxReference } as const;
+/** Spread padrão efetivo: o da base ou, vazio, o de hoje. */
+export const effectiveDefaultSpread = (b: Pick<CalcBase, "defaultSpreadPct">) => (b.defaultSpreadPct ?? CURRENT_DEFAULTS.defaultSpreadPct);
 
 export interface InstitutionBase { bankSharePct: number | null; feeBrl: number | null }
 export interface PartnerBase { commissionPct: number | null; retentionPct: number | null }
 export interface Share { label: string; pct: number }
 
 export interface CalcBase {
+  /** spread sobre a PTAX usado na simulação automática quando a instituição não tem spread próprio cadastrado, em % */
+  defaultSpreadPct: number | null;
   /** imposto sobre a receita da casa, em % */
   houseTaxPct: number | null;
   /** desconto antes das fatias, em % */
@@ -37,14 +44,14 @@ export interface CalcBase {
   institutions: Record<string, InstitutionBase>;
   /** por parceiro comercial (id do mesmo cadastro) */
   partners: Record<string, PartnerBase>;
-  /** referência de PTAX da consulta de câmbio. D-1 é o padrão pedido pela gestão. */
+  /** referência de PTAX da consulta de câmbio. A do dia é a de hoje; D-1 é opção. */
   ptaxReference: PtaxReference;
 }
 
 export const EMPTY_BASE: CalcBase = {
-  houseTaxPct: null, baseDiscountPct: null,
+  defaultSpreadPct: null, houseTaxPct: null, baseDiscountPct: null,
   slice1Label: "Fatia 1", slice1Pct: null, slice2Label: "Fatia 2", slice2Pct: null, slice2Shares: [],
-  institutions: {}, partners: {}, ptaxReference: "d1",
+  institutions: {}, partners: {}, ptaxReference: CURRENT_DEFAULTS.ptaxReference,
 };
 
 const pct = (v: unknown): number | null => {
@@ -63,11 +70,12 @@ export function normalizeBase(v: unknown): CalcBase {
   for (const [k, x] of Object.entries(o.partners ?? {})) if (/^\d+$/.test(k)) part[k] = { commissionPct: pct((x as any)?.commissionPct), retentionPct: pct((x as any)?.retentionPct) };
   const shares = Array.isArray(o.slice2Shares) ? o.slice2Shares.map((s: any) => ({ label: label(s?.label, ""), pct: pct(s?.pct) })).filter((s: any) => s.label && s.pct != null) as Share[] : [];
   return {
+    defaultSpreadPct: pct(o.defaultSpreadPct),
     houseTaxPct: pct(o.houseTaxPct), baseDiscountPct: pct(o.baseDiscountPct),
     slice1Label: label(o.slice1Label, EMPTY_BASE.slice1Label), slice1Pct: pct(o.slice1Pct),
     slice2Label: label(o.slice2Label, EMPTY_BASE.slice2Label), slice2Pct: pct(o.slice2Pct), slice2Shares: shares.slice(0, 10),
     institutions: inst, partners: part,
-    ptaxReference: (PTAX_REFERENCES as readonly string[]).includes(o.ptaxReference) ? o.ptaxReference : "d1",
+    ptaxReference: (PTAX_REFERENCES as readonly string[]).includes(o.ptaxReference) ? o.ptaxReference : CURRENT_DEFAULTS.ptaxReference,
   };
 }
 
@@ -75,6 +83,7 @@ const inRange = (n: number | null) => n == null || (n >= 0 && n <= 100);
 
 /** Erro de digitação antes de gravar (faixas e somas). Campo vazio é permitido: só bloqueia na hora da conta. */
 export function baseError(b: CalcBase): string | null {
+  if (b.defaultSpreadPct != null && !(b.defaultSpreadPct >= 0 && b.defaultSpreadPct <= 99.99)) return "Spread padrão: use um percentual de 0 a 99,99.";
   const named: [string, number | null][] = [["Imposto da casa", b.houseTaxPct], ["Desconto-base", b.baseDiscountPct], [b.slice1Label, b.slice1Pct], [b.slice2Label, b.slice2Pct]];
   for (const [n, v] of named) if (!inRange(v)) return `${n}: use um percentual de 0 a 100.`;
   for (const [id, i] of Object.entries(b.institutions)) {
@@ -183,7 +192,7 @@ export interface BaseChange { field: string; before: unknown; after: unknown }
 export function diffBase(before: CalcBase, after: CalcBase): BaseChange[] {
   const out: BaseChange[] = [];
   const cmp = (field: string, a: unknown, b: unknown) => { if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)) out.push({ field, before: a ?? null, after: b ?? null }); };
-  for (const k of ["houseTaxPct", "baseDiscountPct", "slice1Label", "slice1Pct", "slice2Label", "slice2Pct", "slice2Shares", "ptaxReference"] as const) cmp(k, before[k], after[k]);
+  for (const k of ["defaultSpreadPct", "houseTaxPct", "baseDiscountPct", "slice1Label", "slice1Pct", "slice2Label", "slice2Pct", "slice2Shares", "ptaxReference"] as const) cmp(k, before[k], after[k]);
   for (const id of new Set([...Object.keys(before.institutions), ...Object.keys(after.institutions)])) {
     cmp(`institutions.${id}.bankSharePct`, before.institutions[id]?.bankSharePct, after.institutions[id]?.bankSharePct);
     cmp(`institutions.${id}.feeBrl`, before.institutions[id]?.feeBrl, after.institutions[id]?.feeBrl);

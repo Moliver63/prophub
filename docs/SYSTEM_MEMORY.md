@@ -206,7 +206,7 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 
 
 ## Sessão 27 (28/12/2026): Base de cálculo do câmbio (ramo base-calculo-dez26)
-- Pedido do Michel (ligação): percentuais de repartição numa tela do admin, editável pelo Master e por quem ele autorizar. Detalhes em BASE_CALCULO.md.
+- Pedido do Michel (ligação): manter a conta de hoje e só tornar editáveis os percentuais. Detalhes em BASE_CALCULO.md.
 - `shared/calcbase.ts` (regras puras e testes), `server/_core/hub/calcbase.ts` (rotas `calcBase.*`), tela `client/src/pages/admin/CalcBase.tsx`, migração 0024 (aditiva), testes `server/tests/basecalculo.test.ts`.
-- Spread padrão de 1% removido; PTAX de referência D-1 por padrão. Fechamento guarda `economics.calcSplit`.
-- Não publicado: sem merge e sem deploy. Falta: respostas da gestão de câmbio (destino do restante da base, percentuais sem explicação na planilha, tarifa, comissão do parceiro). Nenhum percentual real no repositório.
+- Spread padrão de 1% editável (vazio = 1%); PTAX do dia continua padrão, D-1 como opção. Repartição opcional e só informativa (`economics.calcSplit`).
+- Criado docs/MAPA_DO_SITE.md; daqui pra frente todo commit que mudar o Hub atualiza o mapa.

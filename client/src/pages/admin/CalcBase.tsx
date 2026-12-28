@@ -3,11 +3,12 @@ import { trpc, errMsg } from "../../lib/trpc";
 import { Field, useToast } from "../../components/ui";
 import { brl, num, parseNum } from "@shared/format";
 import { dt } from "../hub/parts";
-import { PTAX_REFERENCE_LABEL, type CalcBase, type PtaxReference } from "@shared/calcbase";
+import { CURRENT_DEFAULTS, PTAX_REFERENCE_LABEL, type CalcBase, type PtaxReference } from "@shared/calcbase";
 
 /** Campos em texto na tela; vazio continua vazio (null) ao gravar. */
 type Pct = string;
 interface Form {
+  defaultSpreadPct: Pct;
   houseTaxPct: Pct; baseDiscountPct: Pct;
   slice1Label: string; slice1Pct: Pct; slice2Label: string; slice2Pct: Pct;
   shares: { label: string; pct: Pct }[];
@@ -20,6 +21,8 @@ const show = (n: number | null | undefined) => (n == null ? "" : num(n, n % 1 ==
 const read = (s: string): number | null => (s.trim() === "" ? null : parseNum(s));
 
 const toForm = (b: CalcBase, inst: { id: number }[], part: { id: number }[]): Form => ({
+  // valor de hoje como valor inicial: salvar sem mexer mantém a conta igual
+  defaultSpreadPct: show(b.defaultSpreadPct ?? CURRENT_DEFAULTS.defaultSpreadPct),
   houseTaxPct: show(b.houseTaxPct), baseDiscountPct: show(b.baseDiscountPct),
   slice1Label: b.slice1Label, slice1Pct: show(b.slice1Pct), slice2Label: b.slice2Label, slice2Pct: show(b.slice2Pct),
   shares: b.slice2Shares.map((s) => ({ label: s.label, pct: show(s.pct) })),
@@ -33,6 +36,7 @@ function toBase(f: Form): { base?: any; error?: string } {
   const bad: string[] = [];
   const r = (s: string, name: string) => { const v = read(s); if (s.trim() !== "" && !Number.isFinite(v as number)) bad.push(name); return Number.isFinite(v as number) ? v : null; };
   const base = {
+    defaultSpreadPct: r(f.defaultSpreadPct, "spread padrão"),
     houseTaxPct: r(f.houseTaxPct, "imposto da casa"), baseDiscountPct: r(f.baseDiscountPct, "desconto-base"),
     slice1Label: f.slice1Label.trim() || "Fatia 1", slice1Pct: r(f.slice1Pct, f.slice1Label), slice2Label: f.slice2Label.trim() || "Fatia 2", slice2Pct: r(f.slice2Pct, f.slice2Label),
     slice2Shares: f.shares.filter((s) => s.label.trim() || s.pct.trim()).map((s) => ({ label: s.label.trim(), pct: r(s.pct, `partilha ${s.label}`) ?? NaN })),
@@ -46,6 +50,7 @@ function toBase(f: Form): { base?: any; error?: string } {
 }
 
 const FIELD_LABEL: Record<string, string> = {
+  defaultSpreadPct: "Spread padrão",
   houseTaxPct: "Imposto da casa", baseDiscountPct: "Desconto-base", slice1Label: "Nome da fatia 1", slice1Pct: "Fatia 1", slice2Label: "Nome da fatia 2", slice2Pct: "Fatia 2", slice2Shares: "Partilha da fatia 2", ptaxReference: "Referência PTAX",
 };
 const fmtVal = (v: unknown) => (v == null ? "vazio" : Array.isArray(v) ? v.map((s: any) => `${s.label} ${num(s.pct, 2)}%`).join(", ") : typeof v === "number" ? num(v, 2) : PTAX_REFERENCE_LABEL[v as PtaxReference] ?? String(v));
@@ -74,14 +79,18 @@ export default function CalcBasePage() {
   return (
     <div>
       <h1 className="h2">Base de cálculo</h1>
-      <p className="muted small">Percentuais que repartem o resultado do câmbio: o corte da instituição, o imposto da casa, o desconto-base, as fatias e a comissão de cada parceiro. Nada vem pronto do sistema. Campo vazio bloqueia a repartição com aviso, nunca entra valor padrão. A mudança vale só para operações novas: cada fechamento guarda os percentuais usados. {d.version ? <>Versão {d.version}, salva por {d.updatedBy} em {dt(d.updatedAt as any)}.</> : "Ainda não preenchida."}</p>
-      <p className="muted small">Conta: lucro da casa = spread × % da instituição × (1 − imposto da casa). Base = lucro da casa × (1 − desconto-base). Fatias e comissão do parceiro saem da base; a comissão desconta a retenção. O custo do cliente (IOF, IR e tarifas) não muda.</p>
+      <p className="muted small">Os percentuais que o site já usa, agora editáveis aqui. A conta do site continua a mesma: o que vem preenchido é o valor de hoje, e campo vazio também vale o valor de hoje. Cada mudança fica no histórico e vale para as operações novas. {d.version ? <>Versão {d.version}, salva por {d.updatedBy} em {dt(d.updatedAt as any)}.</> : "Ainda não salva: os valores mostrados são os de hoje."}</p>
+      <p className="muted small">Repartição (opcional, só informação): lucro da casa = spread × % da instituição × (1 − imposto da casa); base = lucro × (1 − desconto-base); fatias e comissão do parceiro saem da base. Quando tudo estiver preenchido, cada fechamento guarda essa repartição. Não muda o custo do cliente nem a receita do fechamento.</p>
 
       <form onSubmit={submit}>
         <section className="card" style={{ marginTop: 16 }}>
-          <h2 className="h3">Referência e imposto</h2>
+          <h2 className="h3">Usado hoje na cotação</h2>
           <div className="grid3">
-            <Field label="PTAX de referência da consulta"><select value={f.ptaxReference} onChange={set("ptaxReference")}>{Object.entries(PTAX_REFERENCE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+            <Field label="Spread padrão sobre a PTAX (%)" hint="Usado na cotação automática da instituição que não tem spread próprio no cadastro. Hoje: 1%."><input inputMode="decimal" value={f.defaultSpreadPct} onChange={set("defaultSpreadPct")} /></Field>
+            <Field label="PTAX de referência da consulta" hint="Hoje: a mais recente do dia."><select value={f.ptaxReference} onChange={set("ptaxReference")}>{Object.entries(PTAX_REFERENCE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+          </div>
+          <h2 className="h3" style={{ marginTop: 16 }}>Repartição (opcional)</h2>
+          <div className="grid3">
             <Field label="Imposto da casa (%)" hint="Sobre a receita da casa. Confirme a alíquota com o contador."><input inputMode="decimal" value={f.houseTaxPct} onChange={set("houseTaxPct")} /></Field>
             <Field label="Desconto-base (%)" hint="Tirado do lucro da casa antes das fatias."><input inputMode="decimal" value={f.baseDiscountPct} onChange={set("baseDiscountPct")} /></Field>
           </div>
