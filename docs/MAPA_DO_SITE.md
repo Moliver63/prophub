@@ -1,0 +1,38 @@
+# Mapa do site · Propósito Hub Financeiro
+
+Ponto de partida de qualquer trabalho no Hub: o que existe, as regras de negócio, o que foi feito e o que falta.
+**Regra (pedido do Michel em 28/12/2026): todo commit que mudar o Hub atualiza este mapa.** Detalhe técnico por sessão em SYSTEM_MEMORY.md; cada assunto tem seu documento em `docs/`.
+Repositório público: aqui não entram dados de clientes, e-mails, CPF, percentuais reais, nomes de bancos parceiros, endereços de banco de dados nem segredos.
+
+## Telas
+Catálogo completo, com liga e desliga, em `shared/modules.ts` (tela Manutenção).
+
+**Site público:** página inicial (Soluções, Para quem é), Abrir demanda `/demanda`, Acompanhar demanda `/acompanhar`, Programa de indicadores `/indicador`, Criar conta e entrar `/entrar`, Hub de câmbio do cliente `/hub`.
+
+**Painel (CRM):** Início `/admin`, Dashboard Gestão, Base de Clientes, Pipeline, Notícias Mercado, Boletador, Câmbios Fechados, Demais operações, MFO Clientes, Financeiro, Partnership (só Master), Parceiros, Leads, Base e revisão (importação), Usuários (só Master), Hierarquia e vínculos (só Master), Manutenção (só Master).
+
+**Painel (hub financeiro):** Painel do hub, Demandas, Fechamentos, Grupos de câmbio, Câmbio (hub), Instituições e parceiros, **Base de cálculo** (Master e quem ele autorizar), Alíquotas e comissões, Ecossistema, Indicadores, Caixa de e-mails (só Master), Integrações (só Master).
+
+## Regras de negócio
+- **Perfis e logins** (EQUIPE_E_ACESSOS.md, HIERARQUIA.md): Master, Sócio, Assistente (chave `analista`), Assessor, Correspondente, Indicador e Cliente. Só o Master cria login, convida, aprova cadastro, muda perfil e desativa conta; ninguém muda o próprio perfil nem se desativa. Cadastro pelo site (inclusive Google) nasce Cliente aguardando aprovação. Indicador tem cadastro e contrato próprios. Matriz de permissões conferida em `server/tests/permissoes.snapshot.json`.
+- **Câmbio** (FLUXO_CAMBIO.md): consulta automática (PTAX + condições da instituição), pedido manual à mesa, propostas com versões, aceite do cliente preso à versão, fechamento só quando a instituição confirma, liquidação separada, estorno só do Master. Motor único de conta em `shared/fxengine.ts`.
+- **Custo do cliente:** valor convertido + IOF + IR (gross-up, 0/15/25%) + tarifas. IOF e IR vêm da tabela por finalidade em Alíquotas e comissões; nenhuma alíquota no código.
+- **Resultado da casa:** spread (taxa ao cliente − taxa da instituição) × volume + tarifas repassadas; margens e comissões pelas regras de Alíquotas e comissões.
+- **Base de cálculo** (BASE_CALCULO.md): torna editáveis os percentuais que o site já usa, com o valor de hoje como inicial: spread padrão da cotação automática (1%) e PTAX de referência (a do dia; D-1 como opção). A repartição (corte da instituição, imposto da casa, desconto-base, fatias, parceiros) é opcional e só informativa: guardada no fechamento quando completa, sem mudar receita nem custo. Histórico com antes e depois de cada campo.
+- **Aprovação de cadastro e vínculo:** Master aprova o cliente e escolhe o assessor; o cadastro do cliente no hub é criado na aprovação.
+- **Segurança** (SEGURANCA.md): limites por IP, upload verificado, documentos em armazenamento privado, links de uso único, auditoria das ações sensíveis.
+
+## Feito (publicações recentes)
+| Data | O quê | Commit |
+|---|---|---|
+| 23/12/2026 | Contrato de indicador dez/2026, Partnership, perfis e hierarquia | 02e511e |
+| 26/12/2026 | Câmbio alinhado ao manual operacional v001, controle DI/DUIMP/DU-E | 42ee586 |
+| 28/12/2026 | Base de cálculo editável, histórico, PTAX D-1 opcional, este mapa | ramo base-calculo-dez26 |
+
+## Pendente
+- Gestão de câmbio: destino do restante da base, os demais percentuais da planilha de gestão sem explicação e o desconto em dobro do imposto em operações antigas; se a tarifa por instituição entra na repartição; se a comissão do parceiro passa a sair só da Base de cálculo (hoje sai de Alíquotas e comissões; não somar as duas).
+- Regra de logins: auditoria das tentativas bloqueadas, regra de nível escrita no código e trava do último Master (ramo regra-logins-dez26, aguardando aprovação).
+- Importação do CRM antigo (roda na máquina do Michel, com simulação antes e backup).
+- Conferência das alíquotas de IOF pelo contador.
+- Banco gratuito do Render vence em 08/01/2027: contratar plano pago ou fazer backup completo antes.
+- Câmbio: o Master preencher o cadastro por banco e as instruções e ligar as travas; rodar os 12 cenários de homologação do manual.

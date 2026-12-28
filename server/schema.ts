@@ -18,6 +18,8 @@ export const users = pgTable("users", {
   approvedAt: timestamp("approved_at"),
   /** Analista só importa dados na Base CRM se o Master liberar. Master sempre pode. */
   canImport: boolean("can_import").notNull().default(false),
+  /** Pode ver e editar a Base de cálculo (percentuais de repartição do câmbio). O Master sempre pode. */
+  canEditCalcBase: boolean("can_edit_calc_base").notNull().default(false),
   /** Senha provisória definida pelo Master: a pessoa precisa trocar no primeiro acesso antes de usar o sistema. */
   mustChangePassword: boolean("must_change_password").notNull().default(false),
   /** Sobe a cada troca de senha, redefinição, desativação ou mudança de papel: sessões com versão antiga deixam de valer. */
@@ -661,6 +663,18 @@ export const emailVerifications = pgTable("email_verifications", {
 }, (t) => ({ tokenIdx: uniqueIndex("email_verifications_token_idx").on(t.tokenHash), userIdx: index("email_verifications_user_idx").on(t.userId) }));
 
 /** Configurações do sistema em chave e valor (ex.: "modules", o painel de manutenção). */
+/** Histórico da Base de cálculo: cada gravação vira uma versão, com quem, quando e o antes e depois de cada campo. */
+export const calcBaseHistory = pgTable("calc_base_history", {
+  id: serial("id").primaryKey(),
+  version: integer("version").notNull(),
+  changedBy: text("changed_by").notNull(),
+  changedAt: timestamp("changed_at").notNull().defaultNow(),
+  /** [{ field, before, after }] */
+  changes: jsonb("changes").$type<{ field: string; before: unknown; after: unknown }[]>().notNull(),
+  /** base completa depois da mudança */
+  snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
+}, (t) => ({ verUq: uniqueIndex("calc_base_history_version_uq").on(t.version) }));
+
 export const appSettings = pgTable("app_settings", {
   key: text("key").primaryKey(),
   value: jsonb("value").notNull(),

@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "../../db";
 import { quotesCache } from "../../schema";
+import type { PtaxReference } from "../../../shared/calcbase";
 
 /**
  * Cotações oficiais do Banco Central (API Olinda PTAX, pública, sem chave).
@@ -13,9 +14,11 @@ export interface Quote { symbol: string; buy: number | null; sell: number | null
 const mmddyyyy = (d: Date) => `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}-${d.getFullYear()}`;
 const BASE = "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata";
 
-async function fetchFromBcb(symbol: string): Promise<Quote> {
-  for (let back = 0; back < 8; back++) {
-    const d = new Date(); d.setDate(d.getDate() - back);
+/** startBack 1 = começa no dia anterior (D-1): pega o último boletim, o de fechamento, do dia útil anterior. */
+async function fetchFromBcb(symbol: string, startBack = 0): Promise<Quote> {
+  for (let back = startBack; back < startBack + 8; back++) {
+    // dia de Brasília: depois das 21h o servidor (UTC) já está no dia seguinte
+    const d = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo" })); d.setDate(d.getDate() - back);
     if ([0, 6].includes(d.getDay())) continue;
     const date = mmddyyyy(d);
     const url = symbol === "USD"
@@ -39,15 +42,29 @@ function devOverride(symbol: string): Quote | null {
 }
 
 export async function getQuote(symbol: string): Promise<Quote> {
+  return cachedQuote(symbol, symbol, 0);
+}
+
+/**
+ * Referência da consulta de câmbio, conforme a Base de cálculo: "d1" (padrão) é a PTAX de fechamento
+ * do dia útil anterior; "dia" é a mais recente do dia. O cache de D-1 fica numa chave própria.
+ */
+export async function getReferenceQuote(symbol: string, ref: PtaxReference): Promise<Quote> {
+  if (ref === "dia") return getQuote(symbol);
+  const q = await cachedQuote(symbol, `${symbol}@D1`, 1);
+  return { ...q, symbol, source: q.source === "BCB PTAX" ? "BCB PTAX D-1" : q.source };
+}
+
+async function cachedQuote(symbol: string, key: string, startBack: number): Promise<Quote> {
   const over = devOverride(symbol); if (over) return over;
-  const [cached] = await db.select().from(quotesCache).where(eq(quotesCache.symbol, symbol)).limit(1);
+  const [cached] = await db.select().from(quotesCache).where(eq(quotesCache.symbol, key)).limit(1);
   const fresh = cached && Date.now() - new Date(cached.fetchedAt).getTime() < 15 * 60 * 1000;
   const asQuote = (c: typeof cached, stale: boolean): Quote => ({ symbol, buy: c.buy ? Number(c.buy) : null, sell: c.sell ? Number(c.sell) : null, refDate: c.refDate, refAt: c.refAt ?? null, source: c.source, stale });
   if (fresh) return asQuote(cached, false);
   try {
-    const q = await fetchFromBcb(symbol);
-    const row = { symbol, buy: String(q.buy), sell: String(q.sell), refDate: q.refDate, refAt: q.refAt ?? null, source: q.source, fetchedAt: new Date() };
-    if (cached) await db.update(quotesCache).set(row).where(eq(quotesCache.symbol, symbol));
+    const q = await fetchFromBcb(symbol, startBack);
+    const row = { symbol: key, buy: String(q.buy), sell: String(q.sell), refDate: q.refDate, refAt: q.refAt ?? null, source: q.source, fetchedAt: new Date() };
+    if (cached) await db.update(quotesCache).set(row).where(eq(quotesCache.symbol, key));
     else await db.insert(quotesCache).values(row);
     return q;
   } catch {

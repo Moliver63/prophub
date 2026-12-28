@@ -2,6 +2,8 @@ import { priceFx, type FxQuote, type FxRequest, type PartnerPricing } from "../.
 import { fxCalc, iofPctFromAmount, round2, type TaxRate } from "../../../shared/fxengine";
 import type { partners } from "../../schema";
 import { callPartner, type HttpCfg } from "./partnerHttp";
+import { defaultSpreadPct } from "./calcbase";
+import { CURRENT_DEFAULTS } from "../../../shared/calcbase";
 
 type Partner = typeof partners.$inferSelect;
 /** tax: alíquotas da finalidade na tabela da equipe; null quando a finalidade ainda não tem alíquota cadastrada */
@@ -11,9 +13,13 @@ export type ConnectorResult =
   | { type: "pending"; source: string; reason: string; pendencies: string[]; apiFailed?: boolean; sent?: string[] }
   | { type: "skip"; reason: string };
 
-/** Condições comerciais padrão de um parceiro novo. Sem alíquota: IOF e IR vêm da tabela por finalidade. */
-export const DEFAULT_PRICING: PartnerPricing = { spreadPct: 1, feeBrl: 0, feeForeign: 0, settlementDays: 1, validityMinutes: 15 };
-const pricingOf = (p: Partner): PartnerPricing => ({ ...DEFAULT_PRICING, ...(p.config.cambio ?? {}) });
+/**
+ * Condições comerciais padrão de um parceiro novo. Sem alíquota: IOF e IR vêm da tabela por finalidade.
+ * O spread padrão (1% hoje) fica editável na Base de cálculo e só vale para instituição sem spread próprio.
+ */
+export const DEFAULT_PRICING: Omit<PartnerPricing, "spreadPct"> = { feeBrl: 0, feeForeign: 0, settlementDays: 1, validityMinutes: 15 };
+export const pricingWith = (p: Partner, defaultSpread: number): PartnerPricing => ({ ...DEFAULT_PRICING, spreadPct: defaultSpread, ...(p.config.cambio ?? {}) } as PartnerPricing);
+const pricingOf = (p: Partner): PartnerPricing => pricingWith(p, CURRENT_DEFAULTS.defaultSpreadPct);
 
 /**
  * Contrato de conector de parceiro. Três modos, mesma saída:
@@ -22,7 +28,7 @@ const pricingOf = (p: Partner): PartnerPricing => ({ ...DEFAULT_PRICING, ...(p.c
  * - http: POST assinado à instituição (partnerHttp.ts). Resposta validada vira "proposta formal"; falha vira etapa manual.
  */
 export async function runConnector(p: Partner, ctx: QuoteContext): Promise<ConnectorResult> {
-  const pricing = pricingOf(p);
+  const pricing = pricingWith(p, await defaultSpreadPct());
   if (p.connectorMode === "parametrizado") {
     if (!ctx.tax) return { type: "skip", reason: "Alíquota de IOF não cadastrada para esta finalidade." };
     try {

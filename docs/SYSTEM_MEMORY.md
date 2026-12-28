@@ -204,3 +204,9 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Verificação em 23/12 com os pacotes instalados (sim do Michel): `npm run check`, `npm test` e `npm run build` no ramo. Sem deploy.
 - Se o ramo partnership-contrato-2026-12 entrar antes, este arquivo terá conflito só no fim (as duas sessões acrescentam texto aqui); manter as duas.
 
+
+## Sessão 27 (28/12/2026): Base de cálculo do câmbio (ramo base-calculo-dez26)
+- Pedido do Michel (ligação): manter a conta de hoje e só tornar editáveis os percentuais. Detalhes em BASE_CALCULO.md.
+- `shared/calcbase.ts` (regras puras e testes), `server/_core/hub/calcbase.ts` (rotas `calcBase.*`), tela `client/src/pages/admin/CalcBase.tsx`, migração 0024 (aditiva), testes `server/tests/basecalculo.test.ts`.
+- Spread padrão de 1% editável (vazio = 1%); PTAX do dia continua padrão, D-1 como opção. Repartição opcional e só informativa (`economics.calcSplit`).
+- Criado docs/MAPA_DO_SITE.md; daqui pra frente todo commit que mudar o Hub atualiza o mapa.

@@ -29,6 +29,7 @@ import { crmRouter } from "./crm/router";
 import { partnershipRouter } from "./partnership";
 import { syncDemand, syncClosing } from "./crm/sync";
 import { canImportCrm } from "../../shared/staff";
+import { calcBaseRouter, canEditCalcBase } from "./hub/calcbase";
 import { getModuleSettings, saveModuleSettings, moduleUsage } from "./modules";
 import { MODULE_STATES, MAINTENANCE_MESSAGE_MAX, canSetState, moduleByKey } from "../../shared/modules";
 import { RESET_MINUTES_SELF, RESET_HOURS_ADMIN, RESET_REASON, RESET_REQUEST_MESSAGE, resetState, maskEmail, canAdminChangeEmail } from "../../shared/passwordreset";
@@ -72,7 +73,7 @@ async function findResetToken(token: string) {
 }
 
 const authRouter = router({
-  me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, username: ctx.user.username, role: ctx.user.role, approved: ctx.user.approved, mustChangePassword: ctx.user.mustChangePassword, canImport: canImportCrm(ctx.user), emailVerified: !!ctx.user.emailVerifiedAt } : null),
+  me: publicProcedure.query(({ ctx }) => ctx.user ? { id: ctx.user.id, name: ctx.user.name, email: ctx.user.email, username: ctx.user.username, role: ctx.user.role, approved: ctx.user.approved, mustChangePassword: ctx.user.mustChangePassword, canImport: canImportCrm(ctx.user), canEditCalcBase: canEditCalcBase(ctx.user), emailVerified: !!ctx.user.emailVerifiedAt } : null),
   /** Entra com e-mail ou nome de usuário. A mesma mensagem para qualquer erro, para não revelar quais contas existem. */
   login: publicProcedure.input(z.object({ identifier: str(160).optional(), email: str(160).optional(), password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
     const id = (input.identifier ?? input.email ?? "").trim().toLowerCase();
@@ -794,6 +795,6 @@ const toolsRouter = router({
 });
 
 import { hubRouter } from "./hub/router";
-export const appRouter = router({ hierarchy: hierarchyRouter, partnership: partnershipRouter, partnerMail: partnerMailRouter, connectors: connectorsRouter, groups: groupsRouter, hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter, crm: crmRouter });
+export const appRouter = router({ calcBase: calcBaseRouter, hierarchy: hierarchyRouter, partnership: partnershipRouter, partnerMail: partnerMailRouter, connectors: connectorsRouter, groups: groupsRouter, hub: hubRouter, auth: authRouter, public: publicRouter, portal: portalRouter, indicator: indicatorRouter, admin: adminRouter, tools: toolsRouter, crm: crmRouter });
 export type AppRouter = typeof appRouter;
 void ilike;

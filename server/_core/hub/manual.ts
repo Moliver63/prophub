@@ -2,7 +2,7 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { hubClients, partners, inquiries, offers, operations, caseEvents, dataFlows, notifications, users } from "../../schema";
-import { getQuote } from "../integrations/ptax";
+import { referenceQuote } from "./calcbase";
 export { notifyTeam };
 import { sendMail, mailLayout, emitEvent } from "../integrations/notify";
 import { logEvent, notifyCase } from "./service";
@@ -65,7 +65,7 @@ export async function createManualRequest(inp: ManualRequestInput) {
     const [op] = await db.select().from(operations).where(eq(operations.inquiryId, open.id)).limit(1);
     if (!op) return { inquiry: open, duplicate: true };
   }
-  const ref = await getQuote(p.currency).catch(() => null);
+  const ref = await referenceQuote(p.currency).catch(() => null);
   const referenceRate = ref && ref.buy != null && ref.sell != null ? { symbol: ref.symbol, buy: ref.buy, sell: ref.sell, refDate: ref.refDate, refAt: ref.refAt ?? null, source: ref.source } : null;
   let inq: typeof inquiries.$inferSelect;
   try {

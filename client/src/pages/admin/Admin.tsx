@@ -14,6 +14,7 @@ import Integrations from "./Integrations";
 import Groups from "./Groups";
 import { CambioDesk, PartnersAdmin, Ecosystem } from "./HubAdmin";
 import RatesAdmin from "./Rates";
+import CalcBasePage from "./CalcBase";
 import Crm from "./Crm";
 import Mercado from "./Mercado";
 import Inicio from "./Inicio";
@@ -24,7 +25,7 @@ import { isOpen, moduleForAdminPath } from "@shared/modules";
 import { isTeamRole, ROLE_SHORT } from "@shared/staff";
 import Hierarquia from "./Hierarquia";
 
-type Item = { to: string; label: string; icon: string; mod: string; master?: boolean; match?: (loc: string) => boolean };
+type Item = { to: string; label: string; icon: string; mod: string; master?: boolean; calcBase?: boolean; match?: (loc: string) => boolean };
 /** Mesma ordem e mesmos nomes das abas do CRM de origem. */
 const MAIN: Item[] = [
   { mod: "inicio", to: "/admin", label: "Início", icon: "home_equity" },
@@ -54,6 +55,7 @@ const HUB: Item[] = [
   { mod: "hub_cambio", to: "/admin/cambio", label: "Câmbio (hub)", icon: "cambio" },
   { mod: "hub_instituicoes", to: "/admin/parceiros", label: "Instituições e parceiros", icon: "nav_inst" },
   { mod: "hub_aliquotas", to: "/admin/aliquotas", label: "Alíquotas e comissões", icon: "nav_fech" },
+  { mod: "hub_base_calculo", to: "/admin/base-calculo", label: "Base de cálculo", icon: "nav_fech", calcBase: true },
   { mod: "hub_ecossistema", to: "/admin/ecossistema", label: "Ecossistema", icon: "nav_eco" },
   { mod: "hub_indicadores", to: "/admin/indicadores", label: "Indicadores", icon: "link" },
   { mod: "emails", to: "/admin/emails", label: "Caixa de e-mails", icon: "nav_eco", master: true },
@@ -90,6 +92,8 @@ export default function Admin() {
   if (me.isLoading) return null;
   if (!me.data || !isTeamRole(me.data.role)) return <div className="login"><div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito</h1><p className="muted">Entre com uma conta da equipe.</p><Link href="/entrar" className="btn primary">Entrar</Link></div></div>;
   const isMaster = me.data.role === "master";
+  const canCalc = isMaster || !!me.data.canEditCalcBase;
+  const visible = (i: Item) => (!i.master || isMaster) && (!i.calcBase || canCalc);
   const demandMatch = loc.match(/^\/admin\/demanda\/(\d+)/);
   let page;
   const current = moduleForAdminPath(loc.split("?")[0]);
@@ -106,6 +110,7 @@ export default function Admin() {
     case "/admin/cambio": page = <CambioDesk />; break;
     case "/admin/parceiros": page = <PartnersAdmin isMaster={isMaster} />; break;
     case "/admin/aliquotas": page = <RatesAdmin isMaster={isMaster} />; break;
+    case "/admin/base-calculo": page = canCalc ? <CalcBasePage /> : <div className="card"><h1 style={{ fontSize: 20 }}>Acesso restrito</h1><p className="muted">A Base de cálculo é só do Master e de quem ele autorizar.</p></div>; break;
     case "/admin/ecossistema": page = <Ecosystem />; break;
     case "/admin/boletador": page = <Boletador />; break;
     case "/admin/indicadores": page = <Indicators master={isMaster} />; break;
@@ -135,9 +140,9 @@ export default function Admin() {
               <span className="nb-lbl">{collapsed ? "Expandir menu" : "Recolher menu"}</span>
             </button>
             {MAIN.filter((i) => (!i.master || isMaster) && mods.show(i.mod)).map(btn)}
-            {HUB.some((i) => (!i.master || isMaster) && shows(i)) && <details className="nb-hub" open={hubOpen || collapsed} onToggle={(e) => { if (!collapsed) setHubOpen(e.currentTarget.open); }}>
+            {HUB.some((i) => visible(i) && shows(i)) && <details className="nb-hub" open={hubOpen || collapsed} onToggle={(e) => { if (!collapsed) setHubOpen(e.currentTarget.open); }}>
               <summary>Hub financeiro</summary>
-              <div className="nb-hub-list">{HUB.filter((i) => (!i.master || isMaster) && shows(i)).map(btn)}</div>
+              <div className="nb-hub-list">{HUB.filter((i) => visible(i) && shows(i)).map(btn)}</div>
             </details>}
           </nav>
           {collapsed && tip && <div className="adm-tip" role="presentation" style={{ top: tip.top }}>{tip.label}</div>}

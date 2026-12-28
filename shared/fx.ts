@@ -36,6 +36,7 @@ export type { FxQuote, TaxRate } from "./fxengine";
  */
 export function priceFx(req: FxRequest, ref: { buy: number; sell: number }, p: PartnerPricing, tax: TaxRate): FxQuote {
   if (!(req.amountForeign > 0)) throw new Error("Informe um valor maior que zero.");
+  if (p.spreadPct == null || !Number.isFinite(Number(p.spreadPct)) || Number(p.spreadPct) < 0) throw new Error("Spread da instituição não cadastrado. Preencha em Instituições e parceiros.");
   if (p.minAmount && req.amountForeign < p.minAmount) throw new Error("Valor abaixo do mínimo do parceiro.");
   if (p.maxAmount && req.amountForeign > p.maxAmount) throw new Error("Valor acima do máximo do parceiro.");
   if (p.currencies?.length && !p.currencies.includes(req.currency)) throw new Error("Moeda não atendida pelo parceiro.");
