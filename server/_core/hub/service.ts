@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { hubClients, partners, inquiries, offers, operations, caseEvents, consents, dataFlows, notifications, users, alertRules, shares } from "../../schema";
-import { getQuote } from "../integrations/ptax";
+import { referenceQuote } from "./calcbase";
 import { sendMail, mailLayout, emitEvent } from "../integrations/notify";
 import { runConnector, pricingFromPartner } from "./connectors";
 import { PRODUCT_BY_KEY, OPERATION_STATUS_LABEL, kindOfStatus, type OperationStatus } from "../../../shared/products";
@@ -80,7 +80,7 @@ export interface CreateInquiryInput {
  * Usada pelo alerta de custo-alvo para não abrir consulta a cada verificação.
  */
 export async function simulateFx(params: { direction: "saida" | "entrada"; currency: string; amountForeign: number; purpose?: string | null }) {
-  const ref = await getQuote(params.currency).catch(() => ({ buy: null, sell: null, source: "indisponível" } as any));
+  const ref = await referenceQuote(params.currency).catch(() => ({ buy: null, sell: null, source: "indisponível" } as any));
   if (ref.buy == null || ref.sell == null) return { ok: false as const, reason: "Cotação de referência indisponível no momento." };
   const eligible = (await db.select().from(partners).where(eq(partners.active, true))).filter((p) => p.products.includes("cambio") && p.connectorMode === "parametrizado");
   if (eligible.length === 0) return { ok: false as const, reason: "Nenhuma instituição com condições cadastradas para cotação automática." };
@@ -99,7 +99,7 @@ export async function simulateFx(params: { direction: "saida" | "entrada"; curre
 export async function createFxInquiry(inp: CreateInquiryInput) {
   const [client] = await db.select().from(hubClients).where(eq(hubClients.id, inp.clientId)).limit(1);
   if (!client) throw new Error("Cliente não encontrado.");
-  const ref = await getQuote(inp.params.currency).catch(() => ({ buy: null, sell: null } as any));
+  const ref = await referenceQuote(inp.params.currency).catch(() => ({ buy: null, sell: null } as any));
   if (ref.buy == null || ref.sell == null) throw new NoOffersError("Cotação de referência indisponível.");
   const eligible = (await db.select().from(partners).where(eq(partners.active, true))).filter((p) => p.products.includes("cambio") && (!inp.onlyParametrized || p.connectorMode === "parametrizado"));
   if (eligible.length === 0) throw new NoOffersError("Nenhum parceiro de câmbio ativo.");

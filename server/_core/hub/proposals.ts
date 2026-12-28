@@ -18,6 +18,7 @@ import { computeCommissions, type Party } from "../../../shared/commission";
 import type { IrPct } from "../../../shared/fxengine";
 import { HOUSE_NAME, isHouse } from "./manual";
 import { closingGateError } from "./bank";
+import { splitForClosingTx } from "./calcbase";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type User = typeof users.$inferSelect;
@@ -192,6 +193,8 @@ async function createClosingTx(tx: Tx, a: { inquiryId: number; op: typeof operat
   const rules = (await tx.select().from(commissionRules)).map((r) => ({ ...r, pct: Number(r.pct) }));
   const figures = eco ? { gross: eco.revenue, taxes: 0, expenses: eco.directCosts, operatingMargin: eco.operatingMargin } : null;
   const comm = figures ? computeCommissions(parties, rules, "cambio", figures) : { lines: [], missing: parties, total: 0 };
+  // repartição pela Base de cálculo, congelada no fechamento (mudança posterior na base não mexe aqui)
+  const calcSplit = eco ? await splitForClosingTx(tx, { spread: eco.spreadRevenue, institutionId: inst?.id ?? null, institutionName: inst?.name, partnerId: cli?.referralPartnerId ?? null }) : { ok: false as const, error: "Sem taxa de custo: spread não calculado.", missing: [] };
   const [c] = await tx.insert(closings).values({
     product: "Câmbio", bank: inst?.name ?? null, partnerId: inst?.id ?? null, inquiryId, versionId: v.id, originator: "Hub de câmbio", clientName: cli?.name ?? "",
     currency: p.currency, quantity: String(p.amountForeign), closingRate: String(v.clientRate), coverRate: v.costRate ?? (costRateOverride != null ? String(costRateOverride) : null), totalBrl: String(q.finalCost),
@@ -199,13 +202,14 @@ async function createClosingTx(tx: Tx, a: { inquiryId: number; op: typeof operat
     revenue: eco ? String(eco.revenue) : null, grossMargin: eco ? String(eco.grossMargin) : null, directCosts: eco ? String(eco.directCosts) : null,
     operatingMargin: eco ? String(eco.operatingMargin) : null, commissionsTotal: String(comm.total), resultAfterCommissions: eco ? String(Math.round((eco.operatingMargin - comm.total) * 100) / 100) : null,
     // receita prevista: o fechamento não é receita recebida (manual, itens 8 e 12)
-    economics: { ...(eco ?? {}), clientQuote: q, version: v.version, commissions: comm.lines, missingRules: comm.missing, revenueStatus: "prevista", ...(a.extra ?? {}) } as any, createdBy: user.email,
+    economics: { ...(eco ?? {}), clientQuote: q, version: v.version, commissions: comm.lines, missingRules: comm.missing, revenueStatus: "prevista", calcSplit, ...(a.extra ?? {}) } as any, createdBy: user.email,
   }).returning();
   for (const l of comm.lines) {
     await tx.insert(commissions).values({ partyType: l.partyType, indicatorId: l.partyType === "indicador" ? l.partyId : null, partnerId: l.partyType === "parceiro" ? l.partyId : null, ruleId: l.ruleId, closingId: c.id, pct: String(l.pct), base: l.base, baseAmount: String(l.baseAmount), netResult: String(l.baseAmount), amount: String(l.amount) });
   }
   await tx.insert(caseEvents).values({ inquiryId, operationId: op.id, stepKey: "fechamento", label: eco ? `Fechamento gerado da versão ${v.version}` : `Fechamento gerado da versão ${v.version}, sem taxa de custo: margem não calculada`, owner: "hub", actor: user.email });
-  return { closing: c, reason: comm.missing.length ? `Sem regra de comissão para ${comm.missing.length} parte(s).` : null };
+  // o aviso de base incompleta vai só para a equipe (retorno da ação e economics), nunca para o histórico que o cliente vê
+  return { closing: c, reason: [comm.missing.length ? `Sem regra de comissão para ${comm.missing.length} parte(s).` : null, calcSplit.ok ? null : calcSplit.error].filter(Boolean).join(" ") || null };
 }
 
 /** Sem taxa de custo não há margem nem comissão: pede o custo antes de gerar o fechamento. */

@@ -204,3 +204,9 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Verificação em 23/12 com os pacotes instalados (sim do Michel): `npm run check`, `npm test` e `npm run build` no ramo. Sem deploy.
 - Se o ramo partnership-contrato-2026-12 entrar antes, este arquivo terá conflito só no fim (as duas sessões acrescentam texto aqui); manter as duas.
 
+
+## Sessão 27 (28/12/2026): Base de cálculo do câmbio (ramo base-calculo-dez26)
+- Pedido do Michel (ligação): percentuais de repartição numa tela do admin, editável pelo Master e por quem ele autorizar. Detalhes em BASE_CALCULO.md.
+- `shared/calcbase.ts` (regras puras e testes), `server/_core/hub/calcbase.ts` (rotas `calcBase.*`), tela `client/src/pages/admin/CalcBase.tsx`, migração 0024 (aditiva), testes `server/tests/basecalculo.test.ts`.
+- Spread padrão de 1% removido; PTAX de referência D-1 por padrão. Fechamento guarda `economics.calcSplit`.
+- Não publicado: sem merge e sem deploy. Falta: respostas da gestão de câmbio (destino do restante da base, percentuais sem explicação na planilha, tarifa, comissão do parceiro). Nenhum percentual real no repositório.

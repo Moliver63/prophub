@@ -11,9 +11,12 @@ export type ConnectorResult =
   | { type: "pending"; source: string; reason: string; pendencies: string[]; apiFailed?: boolean; sent?: string[] }
   | { type: "skip"; reason: string };
 
-/** Condições comerciais padrão de um parceiro novo. Sem alíquota: IOF e IR vêm da tabela por finalidade. */
-export const DEFAULT_PRICING: PartnerPricing = { spreadPct: 1, feeBrl: 0, feeForeign: 0, settlementDays: 1, validityMinutes: 15 };
-const pricingOf = (p: Partner): PartnerPricing => ({ ...DEFAULT_PRICING, ...(p.config.cambio ?? {}) });
+/**
+ * Condições comerciais de partida de um parceiro novo. Sem alíquota e sem spread: IOF e IR vêm da tabela por finalidade
+ * e o spread vem do cadastro da instituição. Spread vazio não vira 1%: a simulação é pulada com o motivo.
+ */
+export const DEFAULT_PRICING: Omit<PartnerPricing, "spreadPct"> = { feeBrl: 0, feeForeign: 0, settlementDays: 1, validityMinutes: 15 };
+const pricingOf = (p: Partner): PartnerPricing => ({ ...DEFAULT_PRICING, ...(p.config.cambio ?? {}) } as PartnerPricing);
 
 /**
  * Contrato de conector de parceiro. Três modos, mesma saída:
