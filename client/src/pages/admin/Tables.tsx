@@ -4,6 +4,8 @@ import { Field, Button, useToast } from "../../components/ui";
 import { STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, ROLE_LABEL, ROLE_HELP, accountState, isStaffRole, isImportRole, type StaffRole, type ApprovalRole } from "@shared/staff";
 import { brl, dateBR, parseAmount, parseNum } from "@shared/format";
 import { commissionFor } from "@shared/commission";
+import { isFx } from "@shared/crmsync";
+import { MANUAL_REASON_MIN } from "@shared/fxbank";
 
 export function Closings({ master = false }: { master?: boolean }) {
   const q = trpc.admin.closings.useQuery();
@@ -20,7 +22,8 @@ export function Closings({ master = false }: { master?: boolean }) {
     } catch (e) { t.show(errMsg(e)); }
   };
   const add = trpc.admin.addClosing.useMutation({ onSuccess: () => { utils.admin.closings.invalidate(); utils.admin.commissions.invalidate(); } });
-  const [f, setF] = useState({ product: "Câmbio", clientName: "", bank: "", currency: "", quantity: "", closingRate: "", gross: "", taxes: "0", expenses: "0", demandId: "" });
+  const [f, setF] = useState({ product: "Câmbio", clientName: "", bank: "", currency: "", quantity: "", closingRate: "", gross: "", taxes: "0", expenses: "0", demandId: "", reason: "" });
+  const guarded = trpc.hub.fxRules.useQuery().data?.restrictManualFx !== false && isFx(f.product);
   const [err, setErr] = useState("");
   const t = useToast();
   const gross = parseAmount(f.gross), taxes = parseAmount(f.taxes), exp = parseAmount(f.expenses);
@@ -30,9 +33,9 @@ export function Closings({ master = false }: { master?: boolean }) {
     if (!Number.isFinite(gross)) return setErr("Informe o resultado bruto.");
     try {
       const n = (s: string) => (s.trim() ? parseNum(s) : undefined);
-      const r = await add.mutateAsync({ product: f.product, clientName: f.clientName, bank: f.bank || undefined, currency: f.currency || undefined, quantity: n(f.quantity), closingRate: n(f.closingRate), gross, taxes: Number.isFinite(taxes) ? taxes : 0, expenses: Number.isFinite(exp) ? exp : 0, demandId: f.demandId ? Number(f.demandId) : undefined });
+      const r = await add.mutateAsync({ product: f.product, clientName: f.clientName, bank: f.bank || undefined, currency: f.currency || undefined, quantity: n(f.quantity), closingRate: n(f.closingRate), gross, taxes: Number.isFinite(taxes) ? taxes : 0, expenses: Number.isFinite(exp) ? exp : 0, demandId: f.demandId ? Number(f.demandId) : undefined, reason: guarded ? f.reason.trim() : undefined });
       t.show(r.commission ? `Fechamento salvo. Comissão de ${brl(Number(r.commission.amount))} gerada.` : r.commissionNote ? `Fechamento salvo. ${r.commissionNote}` : "Fechamento salvo.");
-      setF({ ...f, clientName: "", quantity: "", closingRate: "", gross: "", taxes: "0", expenses: "0", demandId: "" });
+      setF({ ...f, clientName: "", quantity: "", closingRate: "", gross: "", taxes: "0", expenses: "0", demandId: "", reason: "" });
     } catch (e) { setErr(errMsg(e)); }
   };
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
@@ -50,7 +53,10 @@ export function Closings({ master = false }: { master?: boolean }) {
       <Field label="Impostos (R$)"><input value={f.taxes} onChange={set("taxes")} inputMode="decimal" /></Field>
       <Field label="Despesas (R$)"><input value={f.expenses} onChange={set("expenses")} inputMode="decimal" /></Field>
       <Field label="Resultado líquido"><input readOnly value={Number.isFinite(net) ? brl(net) : "—"} /></Field>
-      <div className="field" style={{ justifyContent: "flex-end" }}><button className="btn primary" disabled={add.isPending}>Salvar fechamento</button></div></div>
+      <div className="field" style={{ justifyContent: "flex-end" }}><button className="btn primary" disabled={add.isPending || (guarded && (!master || f.reason.trim().length < MANUAL_REASON_MIN))}>Salvar fechamento</button></div></div>
+      {guarded && (master
+        ? <Field label="Motivo do lançamento à mão" hint="Este caminho não passa por aceite do cliente, cadastro no banco nem alíquota. O motivo fica na auditoria."><input value={f.reason} onChange={set("reason")} maxLength={300} /></Field>
+        : <p className="home-alert" role="status">Câmbio fechado entra pelo fluxo da proposta, em Pedidos de câmbio. Lançar à mão fica com o Master. Os outros produtos seguem liberados aqui.</p>)}
       {err && <p className="err">{err}</p>}</form>
     <div className="tablewrap" style={{ marginTop: 16 }}><table><thead><tr><th>Data</th><th>Produto</th><th>Cliente</th><th>Banco</th><th className="n">Receita</th><th className="n">Margem operacional</th><th className="n">Comissões</th><th className="n">Resultado após comissões</th><th>Situação</th></tr></thead><tbody>
       {rows.length === 0 && <tr><td colSpan={9} className="empty">Sem fechamentos.</td></tr>}

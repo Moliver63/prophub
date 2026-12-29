@@ -26,12 +26,12 @@ function TaxRates({ toast, isMaster }: { toast: (m: string) => void; isMaster: b
   const q = trpc.hub.taxRates.useQuery(); const utils = trpc.useUtils();
   const blank = { purpose: "", direction: "saida", iof: "", ir: "0", note: "", active: true };
   const [f, setF] = useState<typeof blank | null>(null); const [err, setErr] = useState("");
-  const save = trpc.hub.saveTaxRate.useMutation({ onSuccess: () => { setF(null); utils.hub.taxRates.invalidate(); toast("Alíquota salva."); }, onError: (e) => setErr(errMsg(e)) });
+  const save = trpc.hub.saveTaxRate.useMutation({ onSuccess: () => { setF(null); utils.hub.taxRates.invalidate(); utils.hub.pending.invalidate(); toast("Alíquota salva."); }, onError: (e) => setErr(errMsg(e)) });
   const set = (k: string) => (e: any) => setF({ ...f!, [k]: e.target.value });
   return (
     <section style={{ marginTop: 24 }}>
       <div className="row between"><h2 className="h3" style={{ margin: 0 }}>IOF e IR por finalidade</h2>{isMaster && <button className="btn sm primary" onClick={() => { setErr(""); setF({ ...blank }); }}>Nova alíquota</button>}</div>
-      <p className="muted small">A finalidade escolhida pelo cliente puxa a alíquota daqui na consulta automática, na proposta da equipe e no Boletador. Sem alíquota cadastrada, a consulta automática pula a simulação e a equipe informa à mão. As finalidades sugeridas são as mesmas do formulário do cliente.</p>
+      <p className="muted small">A finalidade escolhida pelo cliente puxa a alíquota daqui na consulta automática, na proposta da equipe e no Boletador. Sem alíquota cadastrada, a consulta automática pula a simulação e, com a trava do IOF/IR ligada, a proposta e o fechamento ficam bloqueados. As finalidades sugeridas são as mesmas do formulário do cliente.</p>
       <div className="tablewrap"><table><thead><tr><th>Finalidade</th><th>Sentido</th><th>IOF</th><th>IR</th><th>Observação</th><th>Atualizado</th><th>Status</th><th></th></tr></thead><tbody>
         {(q.data ?? []).map((t) => <tr key={t.id}><td><b>{t.purpose}</b></td><td>{DIR[t.direction]}</td><td className="num">{num(t.iofPct, 2)}%</td><td>{t.irPct ? `${t.irPct}%` : "Sem IR"}</td><td className="small">{t.note ?? ""}</td><td className="small muted">{t.updatedBy}<br />{dt(t.updatedAt as any)}</td><td><span className={`pill ${t.active ? "ok" : ""}`}>{t.active ? "Ativa" : "Inativa"}</span></td>
           <td>{isMaster && <button className="linkbtn" onClick={() => { setErr(""); setF({ purpose: t.purpose, direction: t.direction, iof: num(t.iofPct, 2), ir: String(t.irPct), note: t.note ?? "", active: t.active }); }}>Editar</button>}</td></tr>)}

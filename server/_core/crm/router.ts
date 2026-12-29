@@ -8,6 +8,8 @@ import { router, staffProcedure, masterProcedure, audit } from "../trpc";
 import { EDITABLE_KINDS, applyEdit, removeBlock } from "../../../shared/crmsync";
 import { nameOf } from "../../../shared/crmsheet";
 import { marketNews } from "./news";
+import { touchesClosedFx } from "../../../shared/fxbank";
+import { manualFxGate } from "../hub/bank";
 
 const KINDS = ["client", "pipe", "cambio", "other", "contact", "partner", "partner_access", "referral", "institution", "position", "position_asset"] as const;
 /** Campos pelos quais a tela pode filtrar. Lista fechada: o nome vai para o SQL. */
@@ -74,20 +76,31 @@ export const crmRouter = router({
   save: staffProcedure.input(z.object({
     kind: z.enum(EDITABLE_KINDS), id: z.number().int().optional(),
     data: z.record(z.string().max(40), z.union([z.string().max(4000), z.number(), z.null()])),
+    /** motivo, exigido do Master ao criar ou alterar câmbio já fechado */
+    reason: z.string().trim().max(300).optional(),
   })).mutation(async ({ input, ctx }) => {
+    const guard = async (before: Record<string, any>, after: Record<string, any>, changed: string[]) => {
+      if (input.kind !== "cambio" || !touchesClosedFx(before, after, changed)) return;
+      const block = await manualFxGate(ctx.user.role, input.reason);
+      if (block) throw new TRPCError({ code: ctx.user.role === "master" ? "BAD_REQUEST" : "FORBIDDEN", message: block });
+    };
+    // câmbio guarda na auditoria o valor de antes e o de depois de cada campo
+    const diff = (before: Record<string, any>, after: Record<string, any>, changed: string[]) => input.kind !== "cambio" ? {} : { motivo: input.reason || null, valores: Object.fromEntries(changed.map((k) => [k, { antes: before[k] ?? null, depois: after[k] ?? null }])) };
     try {
       if (input.id) {
         const [cur] = await db.select().from(crmRecords).where(and(eq(crmRecords.id, input.id), eq(crmRecords.kind, input.kind))).limit(1);
         if (!cur) throw new TRPCError({ code: "NOT_FOUND", message: "Registro não encontrado." });
         const r = applyEdit(input.kind, cur.ref, cur.data as Record<string, any>, cur.manualKeys ?? [], input.data);
         if (!r.changed.length) return { id: cur.id, changed: [] as string[] };
+        await guard(cur.data as Record<string, any>, r.data, r.changed);
         await db.update(crmRecords).set({ data: r.data, name: nameOf(input.kind, r.data), manualKeys: r.manualKeys, updatedAt: new Date(), updatedBy: ctx.user.email }).where(eq(crmRecords.id, cur.id));
-        await audit(ctx.user.email, "crm.edit", input.kind, cur.id, { nome: nameOf(input.kind, r.data), campos: r.changed.join(", ") });
+        await audit(ctx.user.email, "crm.edit", input.kind, cur.id, { nome: nameOf(input.kind, r.data), campos: r.changed.join(", "), ...diff(cur.data as Record<string, any>, r.data, r.changed) });
         return { id: cur.id, changed: r.changed };
       }
       const r = applyEdit(input.kind, "", {}, [], input.data);
+      await guard({}, r.data, r.changed);
       const [row] = await db.insert(crmRecords).values({ kind: input.kind, ref: `eq:${crypto.randomBytes(8).toString("hex")}`, line: null, name: nameOf(input.kind, r.data), data: r.data, source: "equipe", manualKeys: r.manualKeys, updatedBy: ctx.user.email }).returning({ id: crmRecords.id });
-      await audit(ctx.user.email, "crm.create", input.kind, row.id, { nome: nameOf(input.kind, r.data) });
+      await audit(ctx.user.email, "crm.create", input.kind, row.id, { nome: nameOf(input.kind, r.data), ...diff({}, r.data, r.changed) });
       return { id: row.id, changed: r.changed };
     } catch (e: any) {
       if (e instanceof TRPCError) throw e;

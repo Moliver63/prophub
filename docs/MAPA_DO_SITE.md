@@ -20,6 +20,7 @@ Catálogo completo, com liga e desliga, em `shared/modules.ts` (tela Manutençã
 - **Resultado da casa:** spread (taxa ao cliente − taxa da instituição) × volume + tarifas repassadas; margens e comissões pelas regras de Alíquotas e comissões.
 - **Base de cálculo** (BASE_CALCULO.md): torna editáveis os percentuais que o site já usa, com o valor de hoje como inicial: spread padrão da cotação automática (1%) e PTAX de referência (a do dia; D-1 como opção). A repartição (corte da instituição, imposto da casa, desconto-base, fatias, parceiros) é opcional e só informativa: guardada no fechamento quando completa, sem mudar receita nem custo. Histórico com antes e depois de cada campo.
 - **Aprovação de cadastro e vínculo:** Master aprova o cliente e escolhe o assessor; o cadastro do cliente no hub é criado na aprovação.
+- **Falta fazer** (`shared/pending.ts`): lista do Master no Início com o que falta para o câmbio operar (alíquotas, instituição ativa, cadastro no banco, instrução a confirmar, número da contratação, DI/DUIMP vencida, regra de comissão). Resumo por e-mail aos Masters: na hora, quando surge item novo (no máximo um por dia) e toda semana. Item novo entra em `PendingFacts` e `buildPending`.
 - **Segurança** (SEGURANCA.md): limites por IP, upload verificado, documentos em armazenamento privado, links de uso único, auditoria das ações sensíveis.
 
 ## Feito (publicações recentes)
@@ -28,7 +29,8 @@ Catálogo completo, com liga e desliga, em `shared/modules.ts` (tela Manutençã
 | 23/12/2026 | Contrato de indicador dez/2026, Partnership, perfis e hierarquia | 02e511e |
 | 26/12/2026 | Câmbio alinhado ao manual operacional v001, controle DI/DUIMP/DU-E | 42ee586 |
 | 28/12/2026 | Base de cálculo editável, histórico, PTAX D-1 opcional, este mapa | ca6d180 |
-| 28/12/2026 | Excluir câmbio (só Master), com confirmação e cópia na auditoria | ramo excluir-cambio-dez28 |
+| 28/12/2026 | Excluir câmbio (só Master), com confirmação e cópia na auditoria | 2440b23 |
+| 28/12/2026 | Trava do IOF/IR na proposta e no fechamento, travas do lançamento à mão e do número do banco, e "Falta fazer" do Master no Início e por e-mail | ramo trava-iof-dez28 |
 
 ## Pendente
 - Gestão de câmbio: destino do restante da base, os demais percentuais da planilha de gestão sem explicação e o desconto em dobro do imposto em operações antigas; se a tarifa por instituição entra na repartição; se a comissão do parceiro passa a sair só da Base de cálculo (hoje sai de Alíquotas e comissões; não somar as duas).

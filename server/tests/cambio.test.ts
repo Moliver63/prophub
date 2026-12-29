@@ -27,6 +27,8 @@ const caller = (user: any) => M.appRouter.createCaller({ req, res: {} as any, us
 before(async () => {
   const dbm = await import("../db");
   await dbm.initDb();
+  // estes cenários usam alíquota digitada; a trava do IOF/IR (ligada por padrão) tem teste próprio em banco.test.ts
+  await dbm.db.insert((await import("../schema")).appSettings).values({ key: "fx_rules", value: { requireTaxRule: false, restrictManualFx: false, requireBankReference: false }, updatedBy: "teste" });
   const schema = await import("../schema");
   const router = await import("../_core/router");
   const proposals = await import("../_core/hub/proposals");
@@ -229,6 +231,11 @@ test("contratação só depois do aceite; sem número da instituição fica refe
   assert.match(r.warning ?? "", /provisória/);
   let [op] = await M.db.select().from(M.s.operations).where(eq(M.s.operations.inquiryId, inq.id));
   assert.equal(op.status, "contratada"); assert.equal(op.bankReferenceTemp, true); assert.ok(op.executedAt); assert.equal(op.nature.code, "46978");
+  // com a trava ligada, referência provisória não liquida
+  const base = { requireBankApproval: false, requireConfirmedInstruction: false };
+  await caller(master).hub.saveFxRules({ ...base, requireBankReference: true });
+  await assert.rejects(caller(staff).hub.advance({ inquiryId: inq.id, to: "liquidada" }), /provisória/);
+  await caller(master).hub.saveFxRules({ ...base, requireBankReference: false });
   await caller(staff).hub.setBankReference({ inquiryId: inq.id, reference: "CT-0001" });
   [op] = await M.db.select().from(M.s.operations).where(eq(M.s.operations.inquiryId, inq.id));
   assert.equal(op.bankReference, "CT-0001"); assert.equal(op.bankReferenceTemp, false);

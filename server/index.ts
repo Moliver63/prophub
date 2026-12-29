@@ -186,6 +186,10 @@ async function bootstrap() {
   const expireTick = () => import("./_core/hub/proposals").then(async (m) => { const ids = await m.logExpiredProposals(); if (ids.length) { const s = await import("./_core/crm/sync"); for (const id of ids) await s.syncInquiry(id); } }).catch((e) => console.error("[propostas] expiração:", e?.message ?? e));
   setTimeout(expireTick, 20_000).unref();
   setInterval(expireTick, 60_000).unref();
+  // resumo do que falta fazer, por e-mail aos Masters (a regra de quando enviar está em shared/pending.ts)
+  const pendingTick = () => import("./_core/hub/pending").then((m) => m.sendPendingReminder()).catch((e) => console.error("[pendencias]", e?.message ?? e));
+  setTimeout(pendingTick, 60_000).unref();
+  setInterval(pendingTick, 60 * 60_000).unref();
   app.listen(env.port, () => console.log(`[hub] http://localhost:${env.port} | banco: ${dbDriver}`));
 }
 bootstrap().catch((e) => { console.error(e); process.exit(1); });

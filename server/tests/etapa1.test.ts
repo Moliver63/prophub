@@ -145,7 +145,7 @@ test("estorno tira o fechamento do faturamento, cancela a comissão e marca a Ba
   const ind = await newIndicator("ativo@e1.local", "ativo");
   const d = await newDemand({ indicatorId: ind.id });
   const dash0 = await caller(U.master).admin.dashboard();
-  const r = await caller(U.ana).admin.addClosing({ demandId: d.id, product: "Câmbio", clientName: "Empresa X", gross: 1000, taxes: 100, expenses: 100 });
+  const r = await caller(U.master).admin.addClosing({ reason: "Lançamento de teste", demandId: d.id, product: "Câmbio", clientName: "Empresa X", gross: 1000, taxes: 100, expenses: 100 });
   const id = r.closing.id;
   const [cm] = await M.db.select().from(M.s.commissions).where(M.eq(M.s.commissions.closingId, id));
   assert.equal(cm.status, "a_pagar");
@@ -168,7 +168,7 @@ test("estorno tira o fechamento do faturamento, cancela a comissão e marca a Ba
   assert.equal(rec.data.status, "Estornado"); assert.equal(rec.data.gross, 0);
   await assert.rejects(caller(U.master).admin.reverseClosing({ id, reason: "de novo, por engano" }), /já foi estornado/);
   // o mesmo fechamento pode ser lançado de novo depois do estorno (não é tratado como duplicidade)
-  const again = await caller(U.ana).admin.addClosing({ demandId: d.id, product: "Câmbio", clientName: "Empresa X", gross: 1000, taxes: 100, expenses: 100 });
+  const again = await caller(U.master).admin.addClosing({ reason: "Lançamento de teste", demandId: d.id, product: "Câmbio", clientName: "Empresa X", gross: 1000, taxes: 100, expenses: 100 });
   assert.ok(again.closing.id > id);
 });
 

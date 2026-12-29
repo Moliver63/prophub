@@ -26,6 +26,8 @@ const caller = (user: any) => M.appRouter.createCaller({ req, res: {} as any, us
 before(async () => {
   const dbm = await import("../db");
   await dbm.initDb();
+  // estes cenários usam alíquota digitada; a trava do IOF/IR (ligada por padrão) tem teste próprio em banco.test.ts
+  await dbm.db.insert((await import("../schema")).appSettings).values({ key: "fx_rules", value: { requireTaxRule: false, restrictManualFx: false, requireBankReference: false }, updatedBy: "teste" });
   const schema = await import("../schema");
   const router = await import("../_core/router");
   const proposals = await import("../_core/hub/proposals");

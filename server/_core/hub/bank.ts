@@ -6,8 +6,9 @@
 import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "../../db";
 import { appSettings, fxBankApprovals, fxBankInstructions, hubClients, partners, users } from "../../schema";
-import { gate1Error, instructionError, confirmError, maskAccount, normalizeRules, type FxRules, type InstructionInput, type BankApprovalStatus } from "../../../shared/fxbank";
+import { gate1Error, taxRuleError, instructionError, confirmError, maskAccount, normalizeRules, manualFxError, type FxRules, type InstructionInput, type BankApprovalStatus } from "../../../shared/fxbank";
 import { isHouse } from "./manual";
+import { taxFor } from "./taxes";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type User = typeof users.$inferSelect;
@@ -18,8 +19,9 @@ export async function getFxRules(tx: Tx | typeof db = db): Promise<FxRules> {
   const [row] = await tx.select().from(appSettings).where(eq(appSettings.key, RULES_KEY)).limit(1);
   return normalizeRules(row?.value);
 }
-export async function saveFxRules(rules: FxRules, by: string) {
-  const value = normalizeRules(rules);
+/** Grava só as travas enviadas; as outras ficam como estão. */
+export async function saveFxRules(rules: Partial<FxRules>, by: string) {
+  const value = normalizeRules({ ...(await getFxRules()), ...Object.fromEntries(Object.entries(rules).filter(([, v]) => v !== undefined)) });
   await db.insert(appSettings).values({ key: RULES_KEY, value, updatedBy: by, updatedAt: new Date() })
     .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedBy: by, updatedAt: new Date() } });
   return value;
@@ -98,6 +100,17 @@ export async function bankPanel(clientId: number, user: User) {
     approvals: approvals.map(({ a, inst }) => ({ ...a, institution: inst, limitAmount: a.limitAmount != null ? Number(a.limitAmount) : null })),
     instructions: instructions.map(({ i, inst }) => ({ ...i, institution: inst, account: full ? i.account : maskAccount(i.account) })),
   };
+}
+
+/** Trava do lançamento à mão. Devolve o motivo da recusa, ou null. */
+export async function manualFxGate(role: string, reason?: string | null) {
+  return (await getFxRules()).restrictManualFx ? manualFxError(role, reason) : null;
+}
+
+/** Trava fiscal, ligada pelo Master: IOF e IR têm que vir da tabela por finalidade. Vale na proposta e no fechamento. */
+export async function taxGateError(tx: Tx, a: { purpose?: string | null; direction: string; iofPct: number; irPct: number }): Promise<string | null> {
+  if (!(await getFxRules(tx)).requireTaxRule) return null;
+  return taxRuleError(await taxFor(a.purpose, a.direction as "saida" | "entrada", tx), { iofPct: a.iofPct, irPct: a.irPct }, a.purpose);
 }
 
 /**

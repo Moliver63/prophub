@@ -6,6 +6,7 @@ import { specOf } from "@shared/crmsheet";
 import { isDate } from "@shared/crmview";
 import { dateBR, fx } from "@shared/format";
 import { SOURCE_LABEL, lockedKeys, removeBlock, siteLink, type CrmSource, type EditableKind } from "@shared/crmsync";
+import { FX_CLOSED_KEYS } from "@shared/fxbank";
 
 export type EditRec = { id: number; ref: string; name: string | null; data: Record<string, any>; source?: string; manualKeys?: string[]; updatedBy?: string | null; updatedAt?: string | Date | null };
 
@@ -55,6 +56,11 @@ export function CrmEditor({ kind, rec, onClose, master }: { kind: EditableKind; 
   const manual = new Set(rec?.manualKeys ?? []);
   const [f, setF] = useState<Record<string, string>>(() => Object.fromEntries(spec.fields.map((x) => [x.key, asText(rec?.data[x.key])])));
   const [err, setErr] = useState("");
+  const [reason, setReason] = useState("");
+  const rule = trpc.hub.fxRules.useQuery(undefined, { enabled: kind === "cambio" }).data?.restrictManualFx !== false;
+  // câmbio já fechado (com data): valores, data e partes ficam com o Master, com motivo
+  const closedFx = kind === "cambio" && rule && (isDate(rec?.data.date) || isDate(f.date));
+  const touched = closedFx && FX_CLOSED_KEYS.some((k) => k in f && f[k].trim() !== asText(rec?.data[k]).trim());
   const [asking, setAsking] = useState(false);
   const canRemove = master && !!rec && removeBlock(kind, rec.source) === null;
   const doRemove = async () => { setErr(""); try { await remove.mutateAsync({ id: rec!.id }); onClose(); } catch (x) { setErr(errMsg(x)); } };
@@ -63,7 +69,7 @@ export function CrmEditor({ kind, rec, onClose, master }: { kind: EditableKind; 
     e.preventDefault(); setErr("");
     const data: Record<string, string | null> = {};
     for (const x of spec.fields) if (!locked.has(x.key)) data[x.key] = f[x.key].trim() === "" ? null : f[x.key];
-    try { await save.mutateAsync({ kind, id: rec?.id, data }); onClose(); } catch (x) { setErr(errMsg(x)); }
+    try { await save.mutateAsync({ kind, id: rec?.id, data, reason: touched ? reason.trim() : undefined }); onClose(); } catch (x) { setErr(errMsg(x)); }
   };
   const title = rec ? `Editar ${rec.name ?? spec.label.toLowerCase()}` : `Novo em ${spec.label}`;
   return (
@@ -87,11 +93,14 @@ export function CrmEditor({ kind, rec, onClose, master }: { kind: EditableKind; 
             </label>;
           })}
         </div>
+        {touched && (master
+          ? <label className="field" htmlFor="crm-reason" style={{ marginTop: 12 }}><span className="lab">Motivo da alteração à mão *</span><input id="crm-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} minLength={10} required /><span className="hint">Fica na auditoria, com o valor de antes e o de depois.</span></label>
+          : <p className="home-alert" role="status" style={{ marginTop: 12 }}>Câmbio fechado: data, cliente, banco e valores ficam com o Master.</p>)}
         {rec?.updatedBy && rec.updatedAt && <p className="small muted" style={{ marginTop: 10 }}>Última alteração: {rec.updatedBy} em {new Date(rec.updatedAt).toLocaleString("pt-BR")}.</p>}
         {err && <p className="err" role="alert">{err}</p>}
         <div className="row between" style={{ marginTop: 16 }}>
           <span>{canRemove && <button type="button" className="btn danger" disabled={remove.isPending} onClick={() => { setErr(""); if (kind === "cambio") setAsking(true); else if (confirm("Excluir este registro? Não dá para desfazer.")) void doRemove(); }}>Excluir</button>}</span>
-          <Button className="primary" loading={save.isPending}>{rec ? "Salvar alterações" : "Criar registro"}</Button>
+          <Button className="primary" loading={save.isPending} disabled={touched && !master}>{rec ? "Salvar alterações" : "Criar registro"}</Button>
         </div>
       </form>
       {asking && rec && <ConfirmRemove rec={rec} loading={remove.isPending} err={err} onCancel={() => { setAsking(false); setErr(""); }} onConfirm={doRemove} />}

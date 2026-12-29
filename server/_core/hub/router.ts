@@ -9,7 +9,7 @@ import { createManualRequest, statusMap, displayStatus, isHouse, manualPendingCo
 import { saveProposal, confirmVersion, settle, moveOperation, closeWithInstitution, setBankReference, requestFormalOp, versionsFor, publicVersion, FlowError } from "./proposals";
 import { ensureClosingGroup, groupOnReversal } from "./groups";
 import { syncClosing } from "../crm/sync";
-import { bankPanel, saveApproval, addInstruction, confirmInstruction, discardInstruction, saveFxRules, BankError } from "./bank";
+import { bankPanel, saveApproval, addInstruction, confirmInstruction, discardInstruction, saveFxRules, getFxRules, BankError } from "./bank";
 import { BANK_APPROVAL_STATUS, CHARGES } from "../../../shared/fxbank";
 import { customsPanel, customsReport, saveDocument, allocate, reverseAllocation, deliverAllocation, savePendency, followup, ensureAutoPendency, CustomsError } from "./customs";
 import { DOC_TYPES, PENDENCY_STATUS, CRITICALITY } from "../../../shared/customs";
@@ -171,6 +171,10 @@ export const hubRouter = router({
   }),
   /** Instituições financeiras cadastradas, para escolher a origem da cotação. */
   institutions: staffProcedure.query(async () => (await db.select().from(partners).orderBy(partners.name)).filter((p) => !isHouse(p) && (p.roles ?? []).includes("instituicao")).map((p) => ({ id: p.id, name: p.name, kind: p.kind, active: p.active }))),
+  /** "Falta fazer" do painel, só para o Master. */
+  pending: masterProcedure.query(async () => (await import("./pending")).pendingItems()),
+  /** A trava do IOF/IR está ligada? (telas da equipe) */
+  fxRules: staffProcedure.query(() => getFxRules()),
   taxRates: authed.query(async ({ ctx }) => (await listTaxRates()).map((r) => ({ id: r.id, purpose: r.purpose, direction: r.direction as "saida" | "entrada", iofPct: Number(r.iofPct), irPct: r.irPct, active: r.active, ...(isStaff(ctx.user) ? { note: r.note, updatedBy: r.updatedBy, updatedAt: r.updatedAt } : { note: null, updatedBy: null, updatedAt: null }) }))),
   saveTaxRate: masterProcedure.input(z.object({ purpose: str(80).min(2), direction: z.enum(["saida", "entrada"]), iofPct: z.number().min(0).max(99.99), irPct: z.union([z.literal(0), z.literal(15), z.literal(25)]), note: str(300).nullish(), active: z.boolean().default(true) }))
     .mutation(async ({ input, ctx }) => { const r = await saveTaxRate(input, ctx.user.email); return { id: r.id }; }),
@@ -332,7 +336,7 @@ export const hubRouter = router({
     await audit(ctx.user.email, "bank_instruction.discard", "hub_client", row.clientId, { id: input.id });
     return { ok: true };
   }),
-  saveFxRules: masterProcedure.input(z.object({ requireBankApproval: z.boolean(), requireConfirmedInstruction: z.boolean() })).mutation(async ({ input, ctx }) => {
+  saveFxRules: masterProcedure.input(z.object({ requireBankApproval: z.boolean(), requireConfirmedInstruction: z.boolean(), requireTaxRule: z.boolean().optional(), restrictManualFx: z.boolean().optional(), requireBankReference: z.boolean().optional() })).mutation(async ({ input, ctx }) => {
     const r = await saveFxRules(input, ctx.user.email);
     await audit(ctx.user.email, "fx_rules.save", "app_settings", 0, { ...r });
     return r;

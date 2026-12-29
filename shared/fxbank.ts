@@ -10,13 +10,46 @@ export const BANK_APPROVAL_LABEL: Record<BankApprovalStatus, string> = {
   aguardando_documentos: "Aguardando documentos", em_analise_banco: "Em análise no banco", pendencia_cadastral: "Pendência cadastral", aprovado: "Aprovado", recusado: "Recusado",
 };
 
-/** Regras ligadas pelo Master. Desligadas por padrão até os cadastros estarem preenchidos. */
-export interface FxRules { requireBankApproval: boolean; requireConfirmedInstruction: boolean }
-export const FX_RULES_DEFAULT: FxRules = { requireBankApproval: false, requireConfirmedInstruction: false };
+/** Regras do fechamento, na mão do Master. Cadastro e instrução nascem desligadas, até os dados estarem preenchidos; as outras nascem ligadas. */
+export interface FxRules {
+  requireBankApproval: boolean; requireConfirmedInstruction: boolean; requireTaxRule: boolean;
+  /** câmbio fechado lançado ou alterado fora do fluxo da proposta: só o Master, com motivo */
+  restrictManualFx: boolean;
+  /** liquidação só com o número da contratação dado pelo banco */
+  requireBankReference: boolean;
+}
+export const FX_RULES_DEFAULT: FxRules = { requireBankApproval: false, requireConfirmedInstruction: false, requireTaxRule: true, restrictManualFx: true, requireBankReference: true };
 export const normalizeRules = (v: unknown): FxRules => {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-  return { requireBankApproval: o.requireBankApproval === true, requireConfirmedInstruction: o.requireConfirmedInstruction === true };
+  return { requireBankApproval: o.requireBankApproval === true, requireConfirmedInstruction: o.requireConfirmedInstruction === true, requireTaxRule: o.requireTaxRule !== false, restrictManualFx: o.restrictManualFx !== false, requireBankReference: o.requireBankReference !== false };
 };
+
+export const MANUAL_REASON_MIN = 10;
+/** Exceção controlada: o lançamento à mão não passa por aceite, cadastro nem alíquota, então fica com o Master e com motivo registrado. */
+export function manualFxError(role: string, reason?: string | null): string | null {
+  if (role !== "master") return "Câmbio fechado entra pelo fluxo da proposta. Lançar ou alterar à mão fica com o Master.";
+  return (reason ?? "").trim().length < MANUAL_REASON_MIN ? `Explique o motivo do lançamento ou da alteração à mão (mínimo de ${MANUAL_REASON_MIN} caracteres).` : null;
+}
+/** Campos que mudam o valor, a data ou as partes de um câmbio fechado. Originador e tipo seguem livres para a equipe. */
+export const FX_CLOSED_KEYS = ["date", "name", "bank", "currency", "quantity", "rate", "coverage", "total", "net", "gross"];
+const closedDate = (d: unknown) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d);
+/** A edição mexe num câmbio fechado (com data)? Linha ainda sem data, em negociação, continua livre. */
+export const touchesClosedFx = (before: Record<string, unknown>, after: Record<string, unknown>, changed: string[]) =>
+  (closedDate(before.date) || closedDate(after.date)) && changed.some((k) => FX_CLOSED_KEYS.includes(k));
+
+/**
+ * Trava fiscal (manual, cenário 11): sem alíquota ativa para a finalidade e o sentido, ou com IOF/IR diferente da tabela, não segue.
+ * A folga de 0,005 ponto cobre o arredondamento da proposta vinda da API, que informa o IOF em reais.
+ */
+export function taxRuleError(rule: { iofPct: number; irPct: number } | null, used: { iofPct: number; irPct: number }, purpose?: string | null): string | null {
+  const name = (purpose ?? "").trim();
+  if (!rule) return name ? `Não há IOF/IR cadastrado e ativo para a finalidade "${name}" neste sentido. O Master cadastra em Alíquotas e comissões.` : "A operação não tem finalidade informada: sem ela não há regra de IOF/IR.";
+  if (Math.abs(rule.iofPct - used.iofPct) > 0.005 || rule.irPct !== used.irPct) {
+    const f = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+    return `A proposta usa IOF ${f(used.iofPct)}% e IR ${used.irPct}%, mas a tabela da finalidade "${name}" traz IOF ${f(rule.iofPct)}% e IR ${rule.irPct}%. Envie uma nova proposta com a alíquota da tabela.`;
+  }
+  return null;
+}
 
 export interface BankApprovalLike {
   status: string;

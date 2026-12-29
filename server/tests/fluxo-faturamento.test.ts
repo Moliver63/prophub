@@ -32,7 +32,7 @@ test("mover para Fechado sem fechamento avisa que não entra no faturamento", as
 
 test("lançar o fechamento leva a demanda para Fechado e atualiza dashboard, Base CRM e Financeiro", async () => {
   const d = await mkD("B", { indicatorId: R.ind.id }); R.dB = d;
-  const r = await caller(U.master).admin.addClosing({ demandId: d.id, product: "Câmbio", clientName: "Empresa B", bank: "Banco X", currency: "USD", quantity: 10000, closingRate: 5.4, gross: 10000, taxes: 1000, expenses: 500 });
+  const r = await caller(U.master).admin.addClosing({ reason: "Lançamento de teste", demandId: d.id, product: "Câmbio", clientName: "Empresa B", bank: "Banco X", currency: "USD", quantity: 10000, closingRate: 5.4, gross: 10000, taxes: 1000, expenses: 500 });
   assert.equal(Number(r.commission?.amount), 2550);
   assert.equal(r.commissionNote, null);
   assert.equal(await stageOf(d.id), "fechado");

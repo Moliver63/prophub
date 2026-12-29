@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "wouter";
 import { trpc, errMsg, type Out } from "../../lib/trpc";
 import { Field } from "../../components/ui";
 import { Countdown, StatusPill } from "./parts";
@@ -159,6 +160,7 @@ export function StageButtons({ v, onDone, toast }: { v: View; onDone: () => void
   const isMaster = trpc.auth.me.useQuery().data?.role === "master";
   const adv = trpc.hub.advance.useMutation({ onSuccess: (r: any) => { setClosing(false); onDone(); toast(r?.warning ? `Etapa registrada. ${r.warning}` : r?.closingId ? "Fechamento registrado em Câmbios Fechados e no Financeiro (receita prevista)." : "Etapa registrada."); }, onError: (e) => toast(errMsg(e)) });
   const setRef = trpc.hub.setBankReference.useMutation({ onSuccess: () => { setNewRef(""); onDone(); toast("Referência da instituição registrada."); }, onError: (e) => toast(errMsg(e)) });
+  const needsRef = trpc.hub.fxRules.useQuery().data?.requireBankReference !== false;
   if (!op) return null;
   const current = (v.versions ?? []).find((x) => x.id === op.confirmedVersionId);
   const needsNature = op.status === "confirmada_cliente" && current && !current.nature;
@@ -185,7 +187,7 @@ export function StageButtons({ v, onDone, toast }: { v: View; onDone: () => void
           <label className="small muted" htmlFor="oct">Taxa de custo (só se a proposta não tiver)</label>
           <input id="oct" className="sel" style={{ width: 90 }} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="5,2000" />
         </>}
-        <button className="btn sm primary" disabled={adv.isPending} onClick={() => {
+        <button className="btn sm primary" disabled={adv.isPending || (needsRef && !!op.bankReferenceTemp)} title={needsRef && op.bankReferenceTemp ? "Registre antes o número da contratação dado pelo banco" : undefined} onClick={() => {
           const legacy = isMaster && !op.executedAt; const { n, c } = costs();
           if (legacy && !(n >= 0)) return toast("Outros custos precisam ser zero ou mais."); if (legacy && c !== undefined && !(c > 0)) return toast("Informe uma taxa de custo maior que zero.");
           const note = prompt("Liquidação confirmada pela instituição. Observação (ex.: comprovante SWIFT recebido em 22/12), opcional:");
@@ -270,9 +272,11 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
     iof: last ? num(last.iofPct, 2) : "", ir: String(last?.irPct ?? ""), instFees: last ? num(last.institutionFeesBrl, 2) : "0", passed: last ? num(last.passedFeesBrl, 2) : "0",
     days: String(last?.settlementDays ?? offer?.quote?.settlementDays ?? 1), until: localInput(new Date(Date.now() + 2 * 3600_000)), note: last?.clientNote ?? "", internal: "",
   }));
-  // alíquota da finalidade preenche IOF e IR quando o campo ainda está vazio
-  const iofVal = f.iof !== "" ? f.iof : tax ? num(tax.iofPct, 2) : "";
-  const irVal = f.ir !== "" ? f.ir : tax ? String(tax.irPct) : "";
+  // com a trava ligada, IOF e IR vêm só da tabela; desligada, a tabela preenche o campo vazio
+  const taxLocked = trpc.hub.fxRules.useQuery().data?.requireTaxRule !== false;
+  const taxMissing = taxLocked && taxes.isSuccess && !tax;
+  const iofVal = tax && (taxLocked || f.iof === "") ? num(tax.iofPct, 3) : taxLocked ? "" : f.iof;
+  const irVal = tax && (taxLocked || f.ir === "") ? String(tax.irPct) : taxLocked ? "" : f.ir;
   const [step, setStep] = useState<"form" | "preview">("form");
   const [err, setErr] = useState("");
   const [allowLoss, setAllowLoss] = useState(false);
@@ -288,7 +292,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
   };
   const validIso = f.until ? new Date(f.until).toISOString() : "";
   const manual = v.manual;
-  const problem = (!f.inst ? "Escolha a instituição de origem da cotação." : null) ?? (manual && vals.costRate == null ? "Informe a taxa de custo da instituição." : null) ?? proposalError(vals) ?? validityError(validIso || null) ?? natureProblem(nat, p);
+  const problem = (taxMissing ? `Falta cadastrar o IOF e o IR de "${p.purpose || "finalidade não informada"}". ${isMaster ? "Cadastre em Alíquotas e comissões." : "Peça ao Master para cadastrar em Alíquotas e comissões."}` : null) ?? (!f.inst ? "Escolha a instituição de origem da cotação." : null) ?? (manual && vals.costRate == null ? "Informe a taxa de custo da instituição." : null) ?? proposalError(vals) ?? validityError(validIso || null) ?? natureProblem(nat, p);
   const q = useMemo(() => (problem ? null : proposalQuote(vals)), [problem, f, iofVal, irVal, nat]);
   const eco = useMemo(() => (problem ? null : proposalEconomics(vals)), [problem, f, iofVal, irVal, nat]);
   const natPicked = !problem ? (() => { const n = toNature(nat); return findNature(annexFor(n.usdEquivalent, n), n.code); })() : undefined;
@@ -297,6 +301,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
   return (
     <form className="staffform" onSubmit={review} style={{ display: "block" }}>
       {ref && <p className="muted small" style={{ margin: "0 0 10px" }}>PTAX no momento do pedido: {ref.symbol} {num(out ? ref.sell : ref.buy, 4)}. {p.targetEffectiveRate ? `Meta do cliente: ${rate4(p.targetEffectiveRate)} (só referência).` : ""}</p>}
+      {taxMissing && <div className="home-alert" role="status" style={{ margin: "0 0 14px" }}><b>Proposta bloqueada: falta a alíquota de IOF e IR desta finalidade.</b> {isMaster ? <Link href="/admin/aliquotas">Cadastrar alíquotas</Link> : "Avise o Master para cadastrar em Alíquotas e comissões."}</div>}
       {step === "form" && (
         <>
           <p className="eyebrow" style={{ margin: "4px 0 8px" }}>Origem e custo (interno)</p>
@@ -315,9 +320,9 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
           <p className="eyebrow" style={{ margin: "16px 0 8px" }}>Preço ao cliente</p>
           <div className="grid3">
             <Field label="Taxa ao cliente (R$)"><input inputMode="decimal" value={f.rate} onChange={set("rate")} placeholder="5,4800" autoFocus /></Field>
-            <Field label="IOF (%)" hint={tax ? `Alíquota cadastrada para ${tax.purpose}: ${num(tax.iofPct, 2)}%` : "Sem alíquota cadastrada para esta finalidade. Confira e informe."}><input inputMode="decimal" value={iofVal} onChange={set("iof")} /></Field>
+            <Field label="IOF (%)" hint={tax ? `Alíquota cadastrada para ${tax.purpose}: ${num(tax.iofPct, 2)}%` : taxLocked ? "Sem alíquota cadastrada para esta finalidade." : "Sem alíquota cadastrada para esta finalidade. Confira e informe."}><input inputMode="decimal" value={iofVal} onChange={set("iof")} readOnly={taxLocked} /></Field>
             <Field label="IR">
-              <select value={irVal} onChange={set("ir")}><option value="">Escolha…</option><option value="0">Sem IR</option><option value="15">15%</option><option value="25">25%</option></select>
+              <select value={irVal} onChange={set("ir")} disabled={taxLocked}><option value="">Escolha…</option><option value="0">Sem IR</option><option value="15">15%</option><option value="25">25%</option></select>
             </Field>
             <Field label="Tarifas repassadas ao cliente (R$)"><input inputMode="decimal" value={f.passed} onChange={set("passed")} /></Field>
             <Field label="Prazo de liquidação (D+)"><input inputMode="numeric" value={f.days} onChange={set("days")} /></Field>
@@ -418,9 +423,12 @@ export function BankPanel({ v, toast }: { v: View; toast: (m: string) => void })
         </Field>
       </div>
       {rules && <p className="small muted" style={{ margin: "6px 0" }}>
-        Travas do fechamento: cadastro aprovado na instituição {rules.requireBankApproval ? <b>ligada</b> : "desligada"} · instrução confirmada {rules.requireConfirmedInstruction ? <b>ligada</b> : "desligada"}.
+        Travas do fechamento: cadastro aprovado na instituição {rules.requireBankApproval ? <b>ligada</b> : "desligada"} · instrução confirmada {rules.requireConfirmedInstruction ? <b>ligada</b> : "desligada"} · IOF/IR da tabela {rules.requireTaxRule ? <b>ligada</b> : "desligada"} · lançamento à mão só pelo Master {rules.restrictManualFx ? <b>ligada</b> : "desligada"} · número do banco para liquidar {rules.requireBankReference ? <b>ligada</b> : "desligada"}.
         {isMaster && <> <button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireBankApproval: !rules.requireBankApproval })}>{rules.requireBankApproval ? "Desligar a trava do cadastro" : "Ligar a trava do cadastro"}</button>
-          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireConfirmedInstruction: !rules.requireConfirmedInstruction })}>{rules.requireConfirmedInstruction ? "Desligar a trava da instrução" : "Ligar a trava da instrução"}</button></>}
+          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireConfirmedInstruction: !rules.requireConfirmedInstruction })}>{rules.requireConfirmedInstruction ? "Desligar a trava da instrução" : "Ligar a trava da instrução"}</button>
+          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireTaxRule: !rules.requireTaxRule })}>{rules.requireTaxRule ? "Desligar a trava do IOF/IR" : "Ligar a trava do IOF/IR"}</button>
+          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, restrictManualFx: !rules.restrictManualFx })}>{rules.restrictManualFx ? "Desligar a trava do lançamento à mão" : "Ligar a trava do lançamento à mão"}</button>
+          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireBankReference: !rules.requireBankReference })}>{rules.requireBankReference ? "Desligar a trava do número do banco" : "Ligar a trava do número do banco"}</button></>}
       </p>}
       {instId > 0 && <>
         <p className="eyebrow" style={{ margin: "12px 0 6px" }}>Cadastro do cliente nesta instituição</p>
