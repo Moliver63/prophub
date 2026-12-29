@@ -228,3 +228,4 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - % do spread repassado por banco define a receita de spread (`fxEconomics`, `bankSharePct` da Base de cálculo). A alíquota de imposto por banco, feita na primeira leitura, foi retirada antes de publicar.
 - Opção de operação sem IOF e/ou sem IR com motivo; enquadramento manual editável; removida da documentação a menção à simplificação por faixa de valor.
 - Testes: `server/tests/eduardo.test.ts`, `shared/fxengine.test.ts`, `shared/fxnature.test.ts`. Migração 0025 aditiva (`tax_exempt`). Sem deploy.
+- **Publicado em 29/12/2026** com autorização do Michel: main em 5478b49, inicialização sem erro no log. % do spread de 9 bancos cadastrado na Base de cálculo (valores só no banco de dados); faltam Braza Bank e Braza UK, que hoje são um cadastro só.
