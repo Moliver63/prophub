@@ -418,9 +418,10 @@ export function BankPanel({ v, toast }: { v: View; toast: (m: string) => void })
         </Field>
       </div>
       {rules && <p className="small muted" style={{ margin: "6px 0" }}>
-        Travas do fechamento: cadastro aprovado na instituição {rules.requireBankApproval ? <b>ligada</b> : "desligada"} · instrução confirmada {rules.requireConfirmedInstruction ? <b>ligada</b> : "desligada"}.
+        Travas do fechamento: cadastro aprovado na instituição {rules.requireBankApproval ? <b>ligada</b> : "desligada"} · instrução confirmada {rules.requireConfirmedInstruction ? <b>ligada</b> : "desligada"} · IOF/IR da tabela {rules.requireTaxRule ? <b>ligada</b> : "desligada"}.
         {isMaster && <> <button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireBankApproval: !rules.requireBankApproval })}>{rules.requireBankApproval ? "Desligar a trava do cadastro" : "Ligar a trava do cadastro"}</button>
-          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireConfirmedInstruction: !rules.requireConfirmedInstruction })}>{rules.requireConfirmedInstruction ? "Desligar a trava da instrução" : "Ligar a trava da instrução"}</button></>}
+          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireConfirmedInstruction: !rules.requireConfirmedInstruction })}>{rules.requireConfirmedInstruction ? "Desligar a trava da instrução" : "Ligar a trava da instrução"}</button>
+          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireTaxRule: !rules.requireTaxRule })}>{rules.requireTaxRule ? "Desligar a trava do IOF/IR" : "Ligar a trava do IOF/IR"}</button></>}
       </p>}
       {instId > 0 && <>
         <p className="eyebrow" style={{ margin: "12px 0 6px" }}>Cadastro do cliente nesta instituição</p>

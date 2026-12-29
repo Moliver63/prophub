@@ -5,9 +5,11 @@ import { fxTaxRates } from "../../schema";
 import { audit } from "../trpc";
 import type { Direction, IrPct, TaxRate } from "../../../shared/fxengine";
 
-export async function taxFor(purpose: string | null | undefined, direction: Direction): Promise<TaxRate | null> {
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export async function taxFor(purpose: string | null | undefined, direction: Direction, tx: Tx | typeof db = db): Promise<TaxRate | null> {
   if (!purpose) return null;
-  const [r] = await db.select().from(fxTaxRates).where(and(sql`lower(trim(${fxTaxRates.purpose})) = lower(trim(${purpose}))`, eq(fxTaxRates.direction, direction), eq(fxTaxRates.active, true))).limit(1);
+  const [r] = await tx.select().from(fxTaxRates).where(and(sql`lower(trim(${fxTaxRates.purpose})) = lower(trim(${purpose}))`, eq(fxTaxRates.direction, direction), eq(fxTaxRates.active, true))).limit(1);
   return r ? { iofPct: Number(r.iofPct), irPct: r.irPct as IrPct } : null;
 }
 

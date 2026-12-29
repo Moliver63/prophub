@@ -332,7 +332,7 @@ export const hubRouter = router({
     await audit(ctx.user.email, "bank_instruction.discard", "hub_client", row.clientId, { id: input.id });
     return { ok: true };
   }),
-  saveFxRules: masterProcedure.input(z.object({ requireBankApproval: z.boolean(), requireConfirmedInstruction: z.boolean() })).mutation(async ({ input, ctx }) => {
+  saveFxRules: masterProcedure.input(z.object({ requireBankApproval: z.boolean(), requireConfirmedInstruction: z.boolean(), requireTaxRule: z.boolean().optional() })).mutation(async ({ input, ctx }) => {
     const r = await saveFxRules(input, ctx.user.email);
     await audit(ctx.user.email, "fx_rules.save", "app_settings", 0, { ...r });
     return r;

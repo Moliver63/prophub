@@ -37,6 +37,6 @@ test("confirmação: só Master, nunca quem registrou, com canal independente", 
 test("conta mascarada e regras desligadas por padrão", () => {
   assert.equal(maskAccount("CN 1234 5678"), "•••• 5678");
   assert.equal(maskAccount("12"), "••••");
-  assert.deepEqual(normalizeRules(null), { requireBankApproval: false, requireConfirmedInstruction: false });
-  assert.deepEqual(normalizeRules({ requireBankApproval: true, x: 1 }), { requireBankApproval: true, requireConfirmedInstruction: false });
+  assert.deepEqual(normalizeRules(null), { requireBankApproval: false, requireConfirmedInstruction: false, requireTaxRule: false });
+  assert.deepEqual(normalizeRules({ requireBankApproval: true, x: 1 }), { requireBankApproval: true, requireConfirmedInstruction: false, requireTaxRule: false });
 });

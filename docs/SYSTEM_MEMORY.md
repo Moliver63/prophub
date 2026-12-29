@@ -215,3 +215,7 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 
 ## Sessão 28 (28/12/2026): excluir câmbio (ramo excluir-cambio-dez28)
 - `crm.remove` ampliada: em Câmbios o Master exclui também registro da planilha. Regra em `removeBlock` (`shared/crmsync.ts`), diálogo em `CrmEditor.tsx`, testes em `server/tests/excluir-cambio.test.ts`. Sem migração. Sem deploy.
+- **Publicado em 28/12/2026** com autorização do Michel: main em 2440b23, inicialização sem erro no log.
+
+## Sessão 29 (28/12/2026): trava do IOF/IR (ramo trava-iof-dez28)
+- `requireTaxRule` em `fx_rules`; regra em `taxRuleError` (`shared/fxbank.ts`), aplicada em `saveProposal` e `closeWithInstitution`. Desligada por padrão. Sem migração. Sem deploy.

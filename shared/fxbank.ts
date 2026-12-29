@@ -11,12 +11,26 @@ export const BANK_APPROVAL_LABEL: Record<BankApprovalStatus, string> = {
 };
 
 /** Regras ligadas pelo Master. Desligadas por padrão até os cadastros estarem preenchidos. */
-export interface FxRules { requireBankApproval: boolean; requireConfirmedInstruction: boolean }
-export const FX_RULES_DEFAULT: FxRules = { requireBankApproval: false, requireConfirmedInstruction: false };
+export interface FxRules { requireBankApproval: boolean; requireConfirmedInstruction: boolean; requireTaxRule: boolean }
+export const FX_RULES_DEFAULT: FxRules = { requireBankApproval: false, requireConfirmedInstruction: false, requireTaxRule: false };
 export const normalizeRules = (v: unknown): FxRules => {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-  return { requireBankApproval: o.requireBankApproval === true, requireConfirmedInstruction: o.requireConfirmedInstruction === true };
+  return { requireBankApproval: o.requireBankApproval === true, requireConfirmedInstruction: o.requireConfirmedInstruction === true, requireTaxRule: o.requireTaxRule === true };
 };
+
+/**
+ * Trava fiscal (manual, cenário 11): sem alíquota ativa para a finalidade e o sentido, ou com IOF/IR diferente da tabela, não segue.
+ * A folga de 0,005 ponto cobre o arredondamento da proposta vinda da API, que informa o IOF em reais.
+ */
+export function taxRuleError(rule: { iofPct: number; irPct: number } | null, used: { iofPct: number; irPct: number }, purpose?: string | null): string | null {
+  const name = (purpose ?? "").trim();
+  if (!rule) return name ? `Não há IOF/IR cadastrado e ativo para a finalidade "${name}" neste sentido. O Master cadastra em Alíquotas e comissões.` : "A operação não tem finalidade informada: sem ela não há regra de IOF/IR.";
+  if (Math.abs(rule.iofPct - used.iofPct) > 0.005 || rule.irPct !== used.irPct) {
+    const f = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+    return `A proposta usa IOF ${f(used.iofPct)}% e IR ${used.irPct}%, mas a tabela da finalidade "${name}" traz IOF ${f(rule.iofPct)}% e IR ${rule.irPct}%. Envie uma nova proposta com a alíquota da tabela.`;
+  }
+  return null;
+}
 
 export interface BankApprovalLike {
   status: string;

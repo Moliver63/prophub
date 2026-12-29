@@ -86,3 +86,29 @@ test("instrução inválida é recusada; analista vê a conta mascarada, o Maste
   const logs = await M.db.select().from(M.s.auditLog);
   assert.ok(!JSON.stringify(logs).includes("CN1234567890"));
 });
+
+test("trava do IOF/IR: sem regra ativa ou com alíquota diferente da tabela, proposta e fechamento param", async () => {
+  const semTrava = await confirmed(otherInst); // aceita antes da trava, com IOF digitado
+  const rules = { requireBankApproval: false, requireConfirmedInstruction: false };
+  await assert.rejects(caller(staff).hub.saveFxRules({ ...rules, requireTaxRule: true }), /Master/);
+  await caller(master).hub.saveFxRules({ ...rules, requireTaxRule: true });
+  await assert.rejects(caller(staff).hub.advance({ inquiryId: semTrava.id, to: "contratada" }), /Não há IOF\/IR cadastrado/);
+  await assert.rejects(confirmed(otherInst), /Não há IOF\/IR cadastrado/);
+  const rate = { purpose: "Teste", direction: "saida" as const, irPct: 0 as const };
+  await caller(master).hub.saveTaxRate({ ...rate, direction: "entrada", iofPct: 1.1 });
+  await assert.rejects(confirmed(otherInst), /Não há IOF\/IR cadastrado/, "regra do outro sentido não serve");
+  await caller(master).hub.saveTaxRate({ ...rate, iofPct: 1.1, active: false });
+  await assert.rejects(confirmed(otherInst), /Não há IOF\/IR cadastrado/, "regra inativa não serve");
+  await caller(master).hub.saveTaxRate({ ...rate, iofPct: 2 });
+  await assert.rejects(confirmed(otherInst), /tabela da finalidade/);
+  await caller(master).hub.saveTaxRate({ ...rate, iofPct: 1.1 });
+  const ok = await confirmed(otherInst);
+  await caller(master).hub.saveTaxRate({ ...rate, iofPct: 2 }); // tabela mudou entre o aceite e o fechamento
+  await assert.rejects(caller(staff).hub.advance({ inquiryId: ok.id, to: "contratada" }), /nova proposta/);
+  await caller(master).hub.saveTaxRate({ ...rate, iofPct: 1.1 });
+  assert.ok((await caller(staff).hub.advance({ inquiryId: ok.id, to: "contratada" })).closingId);
+  await caller(master).hub.saveFxRules(rules); // tela antiga, sem o campo novo, não desliga a trava
+  assert.equal((await caller(master).hub.bankPanel({ clientId })).rules.requireTaxRule, true);
+  await caller(master).hub.saveFxRules({ ...rules, requireTaxRule: false });
+  assert.ok((await caller(staff).hub.advance({ inquiryId: semTrava.id, to: "contratada" })).closingId, "desligada, fecha como hoje");
+});

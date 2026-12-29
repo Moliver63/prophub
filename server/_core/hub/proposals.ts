@@ -17,7 +17,7 @@ import { proposalError, proposalEconomics, proposalQuote, validityError } from "
 import { computeCommissions, type Party } from "../../../shared/commission";
 import type { IrPct } from "../../../shared/fxengine";
 import { HOUSE_NAME, isHouse } from "./manual";
-import { closingGateError } from "./bank";
+import { closingGateError, taxGateError } from "./bank";
 import { splitForClosingTx } from "./calcbase";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -93,6 +93,8 @@ export async function saveProposal(inp: ProposalSave, user: User) {
     const err = proposalError(pin) ?? validityError(inp.validUntil);
     if (err) throw new FlowError(err);
     if (manual && pin.costRate == null) throw new FlowError("Informe a taxa de custo da instituição.");
+    const taxErr = await taxGateError(tx, { purpose: p.purpose, direction: p.direction, iofPct: inp.iofPct, irPct: inp.irPct });
+    if (taxErr) throw new FlowError(taxErr);
     const quote = proposalQuote(pin);
     if (!(quote.finalCost > 0)) throw new FlowError("As tarifas repassadas superam o valor da operação. Confira os valores.");
     const economics = proposalEconomics(pin);
@@ -250,6 +252,9 @@ export async function closeWithInstitution(inquiryId: number, user: User, a: Clo
     // travas ligadas pelo Master: cadastro aprovado na instituição e instrução bancária confirmada
     const gate = await closingGateError(tx, { clientId: inq.clientId, partnerId: v.partnerId, direction: (inq.params as any).direction, amountForeign: Number((inq.params as any).amountForeign), currency: String((inq.params as any).currency) });
     if (gate) throw new FlowError(gate);
+    // trava fiscal: a tabela pode ter mudado depois da proposta, e a proposta firme da API não passa pelo formulário
+    const taxErr = await taxGateError(tx, { purpose: (inq.params as any).purpose, direction: (inq.params as any).direction, iofPct: Number(v.iofPct), irPct: v.irPct });
+    if (taxErr) throw new FlowError(taxErr);
     const typed = (a.bankReference ?? "").trim();
     if (typed && v.partnerId) {
       // chave de idempotência: instituição + referência da contratação
