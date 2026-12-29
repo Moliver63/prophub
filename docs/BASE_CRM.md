@@ -40,7 +40,8 @@ A planilha é a base padrão. O site e a equipe gravam nas mesmas abas.
 
 ## Edição pela equipe
 - Botões Novo e Editar em Clientes, Pipeline, Câmbios, Demais operações, Leads e Parceiros (`crm.save`, equipe). Só aceita os campos do tipo, valida obrigatórios, número em formato brasileiro e data AAAA-MM-DD. Auditoria `crm.create` e `crm.edit`.
-- Excluir (`crm.remove`): só o Master e só registro criado pela equipe. Registro do site se encerra pela demanda; da planilha, por reimportação. Auditoria `crm.remove`.
+- Excluir (`crm.remove`): só o Master (trava na rota, 403 para os demais; o botão não aparece). Vale para registro criado pela equipe e, em Câmbios, também para o que veio da planilha, com diálogo de confirmação. Registro do site se encerra pela demanda. A auditoria `crm.remove` guarda quem, perfil, quando e o registro completo, na mesma transação.
+- **Atenção:** câmbio da planilha excluído volta se a mesma planilha for importada de novo com a linha dentro.
 
 ## Pendências
 - Notícias de Mercado, Boletador de cenários com cotação em imagem e exportações Outlook/CSV do CRM de origem.

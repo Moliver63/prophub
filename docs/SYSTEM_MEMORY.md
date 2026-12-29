@@ -210,3 +210,8 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - `shared/calcbase.ts` (regras puras e testes), `server/_core/hub/calcbase.ts` (rotas `calcBase.*`), tela `client/src/pages/admin/CalcBase.tsx`, migração 0024 (aditiva), testes `server/tests/basecalculo.test.ts`.
 - Spread padrão de 1% editável (vazio = 1%); PTAX do dia continua padrão, D-1 como opção. Repartição opcional e só informativa (`economics.calcSplit`).
 - Criado docs/MAPA_DO_SITE.md; daqui pra frente todo commit que mudar o Hub atualiza o mapa.
+
+- **Publicado em 28/12/2026** com autorização do Michel, sem backup (dispensado por ele): main em ca6d180, deploy disparado pela API, inicialização sem erro no log.
+
+## Sessão 28 (28/12/2026): excluir câmbio (ramo excluir-cambio-dez28)
+- `crm.remove` ampliada: em Câmbios o Master exclui também registro da planilha. Regra em `removeBlock` (`shared/crmsync.ts`), diálogo em `CrmEditor.tsx`, testes em `server/tests/excluir-cambio.test.ts`. Sem migração. Sem deploy.

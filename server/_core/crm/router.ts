@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { and, asc, desc, eq, sql, ilike, or, type SQL } from "drizzle-orm";
 import { db } from "../../db";
-import { crmRecords, crmDatasets, crmImports } from "../../schema";
+import { crmRecords, crmDatasets, crmImports, auditLog } from "../../schema";
 import crypto from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { router, staffProcedure, masterProcedure, audit } from "../trpc";
-import { EDITABLE_KINDS, applyEdit } from "../../../shared/crmsync";
+import { EDITABLE_KINDS, applyEdit, removeBlock } from "../../../shared/crmsync";
 import { nameOf } from "../../../shared/crmsheet";
 import { marketNews } from "./news";
 
@@ -94,14 +94,20 @@ export const crmRouter = router({
       throw new TRPCError({ code: "BAD_REQUEST", message: e?.message ?? "Não foi possível salvar." });
     }
   }),
-  /** Só o Master, e só o que a própria equipe criou (planilha volta na reimportação; o do site segue a demanda). */
+  /**
+   * Só o Master. Exclui o que a equipe criou e, em Câmbios, também o que veio da planilha (regra em removeBlock).
+   * O registro completo vai para a auditoria na mesma transação: se a auditoria falhar, nada é excluído.
+   */
   remove: masterProcedure.input(z.object({ id: z.number().int() })).mutation(async ({ input, ctx }) => {
-    const [cur] = await db.select().from(crmRecords).where(eq(crmRecords.id, input.id)).limit(1);
-    if (!cur) throw new TRPCError({ code: "NOT_FOUND", message: "Registro não encontrado." });
-    if (cur.source !== "equipe") throw new TRPCError({ code: "BAD_REQUEST", message: cur.source === "site" ? "Registro do site segue a demanda: encerre ou marque como perdida por lá." : "Registro da planilha volta na próxima importação. Corrija na planilha ou edite aqui." });
-    await db.delete(crmRecords).where(eq(crmRecords.id, cur.id));
-    await audit(ctx.user.email, "crm.remove", cur.kind, cur.id, { nome: cur.name });
-    return { ok: true };
+    return db.transaction(async (tx) => {
+      const [cur] = await tx.select().from(crmRecords).where(eq(crmRecords.id, input.id)).limit(1).for("update");
+      if (!cur) throw new TRPCError({ code: "NOT_FOUND", message: "Registro não encontrado." });
+      const block = removeBlock(cur.kind, cur.source);
+      if (block) throw new TRPCError({ code: "BAD_REQUEST", message: block });
+      await tx.insert(auditLog).values({ actor: ctx.user.email, action: "crm.remove", entity: cur.kind, entityId: String(cur.id), meta: { nome: cur.name, perfil: ctx.user.role, registro: cur } });
+      await tx.delete(crmRecords).where(eq(crmRecords.id, cur.id));
+      return { ok: true };
+    });
   }),
   /** Posições mensais agregadas por cliente (MFO). */
   positions: staffProcedure.input(z.object({ q: z.string().trim().max(120).optional() })).query(async ({ input }) => {

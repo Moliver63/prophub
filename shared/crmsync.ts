@@ -21,6 +21,17 @@ export const isEmpty = (v: unknown) => v == null || (typeof v === "string" && v.
 export const isProtected = (r: { source?: string | null; manualKeys?: string[] | null }) => (r.source ?? "planilha") !== "planilha" || (r.manualKeys?.length ?? 0) > 0;
 
 /**
+ * Motivo para não excluir, ou null se pode. Criado pela equipe: pode. Câmbio vindo da planilha: pode (28/12/2026).
+ * Registro do site nunca: a sincronização o recria. Quem pode excluir (só o Master) é decidido na rota.
+ */
+export function removeBlock(kind: string, source?: string | null): string | null {
+  const src = source ?? "planilha";
+  if (src === "site") return "Registro do site segue a demanda: encerre ou marque como perdida por lá.";
+  if (src === "equipe" || (src === "planilha" && kind === "cambio")) return null;
+  return "Registro da planilha volta na próxima importação. Corrija na planilha ou edite aqui.";
+}
+
+/**
  * Valor que fica num campo quando a planilha traz `incoming`.
  * Sistema prevalece: campo digitado no sistema e já preenchido não muda. Os demais seguem a planilha.
  */
