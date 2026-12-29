@@ -212,9 +212,6 @@ export async function getPtaxD2(symbol: string, now = new Date()): Promise<PtaxD
     return { buy: hit.buy, sell: hit.sell, date: hit.date };
   } catch { return null; }
 }
-/** Lado da PTAX no sentido da operação, como no resto do site: venda na remessa, compra no recebimento. */
-export const ptaxSide = (q: { buy: number; sell: number } | null, direction: string) => (q ? (direction === "saida" ? q.sell : q.buy) : null);
-
 /** Faixa de cotações: último fechamento e variação contra o dia anterior, de todas as moedas. */
 export async function getTicker() {
   const all = await Promise.all(SYMBOLS.map((sym) => getPanel(sym, 7)));

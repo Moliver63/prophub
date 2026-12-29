@@ -44,6 +44,12 @@ export async function referenceQuote(currency: string) {
   return getReferenceQuote(currency, base.ptaxReference);
 }
 
+/** % do spread que o banco repassa à Propósito, da Base de cálculo. null: não cadastrado. */
+export async function bankSharePct(partnerId: number | null | undefined, tx: Tx | typeof db = db): Promise<number | null> {
+  if (partnerId == null) return null;
+  return (await loadCalcBase(tx)).base.institutions[String(partnerId)]?.bankSharePct ?? null;
+}
+
 /** Repartição de uma operação dentro da transação do fechamento. Base incompleta: devolve o aviso, nunca usa padrão. */
 export async function splitForClosingTx(tx: Tx, a: { spread: number; institutionId: number | null; institutionName?: string; partnerId?: number | null }): Promise<SplitOutcome> {
   const { base, version } = await loadCalcBase(tx);

@@ -6,7 +6,7 @@
 import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "../../db";
 import { appSettings, fxBankApprovals, fxBankInstructions, hubClients, partners, users } from "../../schema";
-import { gate1Error, taxRuleError, instructionError, confirmError, maskAccount, normalizeRules, manualFxError, type FxRules, type InstructionInput, type BankApprovalStatus } from "../../../shared/fxbank";
+import { gate1Error, taxRuleError, instructionError, confirmError, maskAccount, normalizeRules, manualFxError, fullyExempt, type TaxExempt, type FxRules, type InstructionInput, type BankApprovalStatus } from "../../../shared/fxbank";
 import { isHouse } from "./manual";
 import { taxFor } from "./taxes";
 
@@ -108,9 +108,11 @@ export async function manualFxGate(role: string, reason?: string | null) {
 }
 
 /** Trava fiscal, ligada pelo Master: IOF e IR têm que vir da tabela por finalidade. Vale na proposta e no fechamento. */
-export async function taxGateError(tx: Tx, a: { purpose?: string | null; direction: string; iofPct: number; irPct: number; partnerId?: number | null }): Promise<string | null> {
+export async function taxGateError(tx: Tx, a: { purpose?: string | null; direction: string; iofPct: number; irPct: number; exempt?: TaxExempt | null }): Promise<string | null> {
   if (!(await getFxRules(tx)).requireTaxRule) return null;
-  return taxRuleError(await taxFor(a.purpose, a.direction as "saida" | "entrada", tx, a.partnerId), { iofPct: a.iofPct, irPct: a.irPct }, a.purpose);
+  if (fullyExempt(a.exempt, a.direction)) return null;
+  const rule = await taxFor(a.purpose, a.direction as "saida" | "entrada", tx);
+  return taxRuleError(rule && { iofPct: a.exempt?.iof ? 0 : rule.iofPct, irPct: a.exempt?.ir ? 0 : rule.irPct }, { iofPct: a.iofPct, irPct: a.irPct }, a.purpose);
 }
 
 /**

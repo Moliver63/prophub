@@ -180,8 +180,8 @@
     {
       "idx": 25,
       "version": "7",
-      "when": 1798559634522,
-      "tag": "0025_aliquota_por_instituicao",
+      "when": 1798563063249,
+      "tag": "0025_sem_imposto",
       "breakpoints": true
     }
   ]

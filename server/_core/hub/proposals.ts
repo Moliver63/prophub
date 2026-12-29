@@ -16,10 +16,11 @@ import { natureError, natureRecord, type NatureInput } from "../../../shared/fxn
 import { proposalError, proposalEconomics, proposalQuote, validityError } from "../../../shared/fxmanual";
 import { computeCommissions, type Party } from "../../../shared/commission";
 import { IR_PTAX_MISSING, type IrPct } from "../../../shared/fxengine";
-import { getPtaxD2, ptaxSide } from "../integrations/ptax";
+import { getPtaxD2 } from "../integrations/ptax";
 import { HOUSE_NAME, isHouse } from "./manual";
 import { closingGateError, taxGateError, getFxRules } from "./bank";
-import { splitForClosingTx } from "./calcbase";
+import { bankSharePct, splitForClosingTx } from "./calcbase";
+import { exemptError, type TaxExempt } from "../../../shared/fxbank";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type User = typeof users.$inferSelect;
@@ -51,6 +52,8 @@ export interface ProposalSave {
   allowLoss?: boolean;
   /** enquadramento cambial (código BCB e equivalente em USD). Obrigatório: sem ele não há proposta firme. */
   nature?: NatureInput | null;
+  /** natureza sem IOF e/ou sem IR, com o motivo */
+  taxExempt?: TaxExempt | null;
 }
 
 /** Valida o enquadramento contra o pedido. Em operação em dólar, o equivalente é o próprio valor (sem fracionar). */
@@ -69,7 +72,7 @@ export async function saveProposal(inp: ProposalSave, user: User) {
   if (inp.irPct > 0) {
     const [q] = await db.select({ params: inquiries.params }).from(inquiries).where(eq(inquiries.id, inp.inquiryId)).limit(1);
     const qp = q?.params as any;
-    irPtaxD2 = qp ? ptaxSide(await getPtaxD2(String(qp.currency)), qp.direction) : null;
+    irPtaxD2 = qp ? (await getPtaxD2(String(qp.currency)))?.sell ?? null : null;
     if (qp && !irPtaxD2) throw new FlowError(IR_PTAX_MISSING);
   }
   const out = await db.transaction(async (tx) => {
@@ -98,11 +101,14 @@ export async function saveProposal(inp: ProposalSave, user: User) {
     if (!manual && offer && offer.partnerId !== inst.id) throw new FlowError("Em oferta de parceiro, a instituição de origem é o próprio parceiro.");
 
     const ref = inq.referenceRate as any;
-    const pin = { direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: inp.clientRate, costRate: inp.costRate ?? null, iofPct: inp.iofPct, irPct: inp.irPct, irPtaxD2, institutionFeesBrl: inp.institutionFeesBrl, passedFeesBrl: inp.passedFeesBrl, settlementDays: inp.settlementDays, referenceRate: ref ? (p.direction === "saida" ? ref.sell : ref.buy) : null };
+    const pin = { direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: inp.clientRate, costRate: inp.costRate ?? null, iofPct: inp.iofPct, irPct: inp.irPct, irPtaxD2, bankSharePct: await bankSharePct(inst.id, tx), institutionFeesBrl: inp.institutionFeesBrl, passedFeesBrl: inp.passedFeesBrl, settlementDays: inp.settlementDays, referenceRate: ref ? (p.direction === "saida" ? ref.sell : ref.buy) : null };
     const err = proposalError(pin) ?? validityError(inp.validUntil);
     if (err) throw new FlowError(err);
     if (manual && pin.costRate == null) throw new FlowError("Informe a taxa de custo da instituição.");
-    const taxErr = await taxGateError(tx, { purpose: p.purpose, direction: p.direction, iofPct: inp.iofPct, irPct: inp.irPct, partnerId: inst.id });
+    const exempt = inp.taxExempt && (inp.taxExempt.iof || inp.taxExempt.ir) ? { ...inp.taxExempt, reason: inp.taxExempt.reason.trim() } : null;
+    const exErr = exemptError(exempt, { iofPct: inp.iofPct, irPct: inp.irPct });
+    if (exErr) throw new FlowError(exErr);
+    const taxErr = await taxGateError(tx, { purpose: p.purpose, direction: p.direction, iofPct: inp.iofPct, irPct: inp.irPct, exempt });
     if (taxErr) throw new FlowError(taxErr);
     const quote = proposalQuote(pin);
     if (!(quote.finalCost > 0)) throw new FlowError("As tarifas repassadas superam o valor da operação. Confira os valores.");
@@ -124,7 +130,7 @@ export async function saveProposal(inp: ProposalSave, user: User) {
       costRate: pin.costRate != null ? String(pin.costRate) : null, clientRate: String(inp.clientRate), iofPct: String(inp.iofPct), irPct: inp.irPct,
       institutionFeesBrl: String(inp.institutionFeesBrl), passedFeesBrl: String(inp.passedFeesBrl), settlementDays: inp.settlementDays, validUntil,
       quote: quote as any, economics: economics as any, clientNote: inp.clientNote ?? null, internalNote: inp.internalNote ?? null,
-      nature: nature as any, createdById: user.id, createdBy: user.email,
+      nature: nature as any, taxExempt: exempt, createdById: user.id, createdBy: user.email,
     }).returning();
     await tx.update(offers).set({
       kind: "proposta", status: op ? "escolhida" : offer.status === "aguardando_parceiro" ? "valida" : offer.status,
@@ -224,7 +230,9 @@ async function createClosingTx(tx: Tx, a: { inquiryId: number; op: typeof operat
   const [inst] = v.partnerId ? await tx.select().from(partners).where(eq(partners.id, v.partnerId)).limit(1) : [];
   const p = inq.params as any; const q = v.quote as any;
   const pin = { direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: Number(v.clientRate), costRate: num(v.costRate) ?? costRateOverride ?? null, iofPct: Number(v.iofPct), irPct: v.irPct, institutionFeesBrl: Number(v.institutionFeesBrl), passedFeesBrl: Number(v.passedFeesBrl), settlementDays: v.settlementDays };
-  const eco = proposalEconomics(pin, otherDirectCostsBrl);
+  // o % do spread é o da proposta aceita; se não estava cadastrado, vale o de agora
+  const share = num((v.economics as any)?.bankSharePct) ?? (await bankSharePct(v.partnerId, tx));
+  const eco = proposalEconomics({ ...pin, bankSharePct: share }, otherDirectCostsBrl);
   const parties: Party[] = [];
   if (cli?.indicatorId) parties.push({ partyType: "indicador", partyId: cli.indicatorId });
   if (cli?.referralPartnerId) parties.push({ partyType: "parceiro", partyId: cli.referralPartnerId });
@@ -232,7 +240,7 @@ async function createClosingTx(tx: Tx, a: { inquiryId: number; op: typeof operat
   const figures = eco ? { gross: eco.revenue, taxes: 0, expenses: eco.directCosts, operatingMargin: eco.operatingMargin } : null;
   const comm = figures ? computeCommissions(parties, rules, "cambio", figures) : { lines: [], missing: parties, total: 0 };
   // repartição pela Base de cálculo: só informação, congelada no fechamento. Base incompleta não trava nem avisa.
-  const calcSplit = eco ? await splitForClosingTx(tx, { spread: eco.spreadRevenue, institutionId: inst?.id ?? null, institutionName: inst?.name, partnerId: cli?.referralPartnerId ?? null }) : { ok: false as const, error: "Sem taxa de custo: spread não calculado.", missing: [] };
+  const calcSplit = eco ? await splitForClosingTx(tx, { spread: eco.spreadTotal, institutionId: inst?.id ?? null, institutionName: inst?.name, partnerId: cli?.referralPartnerId ?? null }) : { ok: false as const, error: "Sem taxa de custo: spread não calculado.", missing: [] };
   const [c] = await tx.insert(closings).values({
     product: "Câmbio", bank: inst?.name ?? null, partnerId: inst?.id ?? null, inquiryId, versionId: v.id, originator: "Hub de câmbio", clientName: cli?.name ?? "",
     currency: p.currency, quantity: String(p.amountForeign), closingRate: String(v.clientRate), coverRate: v.costRate ?? (costRateOverride != null ? String(costRateOverride) : null), totalBrl: String(q.finalCost),
@@ -289,7 +297,7 @@ export async function closeWithInstitution(inquiryId: number, user: User, a: Clo
     const gate = await closingGateError(tx, { clientId: inq.clientId, partnerId: v.partnerId, direction: (inq.params as any).direction, amountForeign: Number((inq.params as any).amountForeign), currency: String((inq.params as any).currency) });
     if (gate) throw new FlowError(gate);
     // trava fiscal: a tabela pode ter mudado depois da proposta, e a proposta firme da API não passa pelo formulário
-    const taxErr = await taxGateError(tx, { purpose: (inq.params as any).purpose, direction: (inq.params as any).direction, iofPct: Number(v.iofPct), irPct: v.irPct, partnerId: v.partnerId });
+    const taxErr = await taxGateError(tx, { purpose: (inq.params as any).purpose, direction: (inq.params as any).direction, iofPct: Number(v.iofPct), irPct: v.irPct, exempt: v.taxExempt });
     if (taxErr) throw new FlowError(taxErr);
     const typed = (a.bankReference ?? "").trim();
     if (typed && v.partnerId) {
@@ -433,7 +441,7 @@ export async function requestFormalOp(inquiryId: number, offerId: number) {
         const internal = (o.metrics as any)?.internal as { costRate: number; institutionFeesBrl: number } | undefined;
         const [inqRow] = await tx.select().from(inquiries).where(eq(inquiries.id, inquiryId)).limit(1);
         const p = inqRow.params as any;
-        const economics = internal ? proposalEconomics({ direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: q.rate, costRate: internal.costRate, iofPct: q.iofPct ?? 0, irPct: q.irPct ?? 0, institutionFeesBrl: internal.institutionFeesBrl, passedFeesBrl: q.fees ?? 0, settlementDays: q.settlementDays ?? 0 }) : null;
+        const economics = internal ? proposalEconomics({ direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: q.rate, costRate: internal.costRate, iofPct: q.iofPct ?? 0, irPct: q.irPct ?? 0, institutionFeesBrl: internal.institutionFeesBrl, passedFeesBrl: q.fees ?? 0, settlementDays: q.settlementDays ?? 0, bankSharePct: await bankSharePct(o.partnerId, tx) }) : null;
         await tx.insert(proposalVersions).values({
           inquiryId, offerId: o.id, version: (last?.version ?? 0) + 1, partnerId: o.partnerId, sourceReference: o.partnerReference, costRate: internal ? String(internal.costRate) : null,
           clientRate: String(q.rate), iofPct: String(q.iofPct ?? 0), irPct: q.irPct ?? 0, institutionFeesBrl: String(internal?.institutionFeesBrl ?? 0), passedFeesBrl: String(q.fees ?? 0),
@@ -455,7 +463,7 @@ export async function versionsFor(inquiryId: number) {
     id: v.id, version: v.version, offerId: v.offerId, institutionId: v.partnerId, institution: inst, sourceReference: v.sourceReference,
     costRate: num(v.costRate), clientRate: Number(v.clientRate), iofPct: Number(v.iofPct), irPct: v.irPct, institutionFeesBrl: Number(v.institutionFeesBrl), passedFeesBrl: Number(v.passedFeesBrl),
     settlementDays: v.settlementDays, validUntil: new Date(v.validUntil).toISOString(), quote: v.quote as any, economics: v.economics as any,
-    clientNote: v.clientNote, internalNote: v.internalNote, nature: (v.nature as Record<string, any> | null) ?? null, createdBy: v.createdBy, createdAt: new Date(v.createdAt).toISOString(),
+    clientNote: v.clientNote, internalNote: v.internalNote, nature: (v.nature as Record<string, any> | null) ?? null, taxExempt: v.taxExempt ?? null, createdBy: v.createdBy, createdAt: new Date(v.createdAt).toISOString(),
     supersededAt: v.supersededAt ? new Date(v.supersededAt).toISOString() : null, current: !v.supersededAt,
   }));
 }

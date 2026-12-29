@@ -13,16 +13,17 @@ import { bankPanel, saveApproval, addInstruction, confirmInstruction, discardIns
 import { BANK_APPROVAL_STATUS, CHARGES } from "../../../shared/fxbank";
 import { customsPanel, customsReport, saveDocument, allocate, reverseAllocation, deliverAllocation, savePendency, followup, ensureAutoPendency, CustomsError } from "./customs";
 import { DOC_TYPES, PENDENCY_STATUS, CRITICALITY } from "../../../shared/customs";
-import { listTaxRates, saveTaxRate, listBankTaxRates, saveBankTaxRate } from "./taxes";
+import { listTaxRates, saveTaxRate } from "./taxes";
 import { listRules, saveRule } from "./commissionRules";
 import { COMMISSION_BASE_LABEL } from "../../../shared/commission";
 import { indicators } from "../../schema";
+import { loadCalcBase } from "./calcbase";
 import { IR_OPTIONS, irBaseRate, irFactor, round2 } from "../../../shared/fxengine";
 import { MANUAL_STATUS_LABEL } from "../../../shared/fxmanual";
 import { evaluateAlerts, checkRule } from "./alerts";
 import { DEFAULT_PRICING } from "./connectors";
 import { activationBlock } from "./connectorsAdmin";
-import { getHistory, getQuote, getPtaxD2, ptaxSide } from "../integrations/ptax";
+import { getHistory, getQuote, getPtaxD2 } from "../integrations/ptax";
 import { isPortfolioRole } from "../../../shared/staff";
 import { canReceiveClients } from "../../../shared/hierarchy";
 import { sendMail, mailLayout, emitEvent, processOutbox } from "../integrations/notify";
@@ -58,8 +59,8 @@ async function irDrift(inquiryId: number): Promise<string | null> {
   const view = await inquiryView(inquiryId); const p = view?.inquiry.params as any;
   const v = (await versionsFor(inquiryId)).find((x) => x.id === view?.operation?.confirmedVersionId);
   if (!v || !(v.irPct > 0)) return null;
-  const d2 = await getPtaxD2(p.currency); const side = ptaxSide(d2, p.direction); if (!d2 || !side) return "Confira o IR com o banco: a PTAX de D-2 não respondeu agora.";
-  const now = round2(round2(Number(p.amountForeign) * irBaseRate(v.clientRate, side)) * irFactor(v.irPct));
+  const d2 = await getPtaxD2(p.currency); if (!d2) return "Confira o IR com o banco: a PTAX de D-2 não respondeu agora.";
+  const now = round2(round2(Number(p.amountForeign) * irBaseRate(v.clientRate, d2.sell)) * irFactor(v.irPct));
   const money = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   return Math.abs(now - v.quote.ir) < 0.01 ? null : `Confira o IR com o banco: a proposta usou ${money(v.quote.ir)} e, pela PTAX de D-2 de hoje (${d2.date.split("-").reverse().join("/")}), daria ${money(now)}.`;
 }
@@ -167,13 +168,15 @@ export const hubRouter = router({
     irPct: z.union([z.literal(0), z.literal(15), z.literal(25)]), institutionFeesBrl: z.number().min(0).max(1e7), passedFeesBrl: z.number().min(0).max(1e7),
     settlementDays: z.number().int().min(0).max(10), validUntil: z.string().min(10).max(40), clientNote: str(300).nullish(), internalNote: str(500).nullish(),
     allowLoss: z.boolean().optional(), nature: natureInput,
+    /** natureza sem IOF e/ou sem IR, com o motivo */
+    taxExempt: z.object({ iof: z.boolean(), ir: z.boolean(), reason: str(300) }).nullish(),
   })).mutation(async ({ input, ctx }) => {
     const r = await saveProposal(input, ctx.user).catch(flow);
     const v = r.version;
     await audit(ctx.user.email, v.version > 1 ? "proposal.version_renew" : "proposal.version_create", "proposal_version", v.id, {
       inquiryId: input.inquiryId, version: v.version, institutionId: input.institutionId, sourceReference: input.sourceReference ?? null, costRate: input.costRate ?? null,
       clientRate: input.clientRate, iofPct: input.iofPct, irPct: input.irPct, institutionFeesBrl: input.institutionFeesBrl, passedFeesBrl: input.passedFeesBrl,
-      settlementDays: input.settlementDays, validUntil: input.validUntil, economics: v.economics, allowLoss: !!input.allowLoss, nature: v.nature,
+      settlementDays: input.settlementDays, validUntil: input.validUntil, economics: v.economics, allowLoss: !!input.allowLoss, nature: v.nature, semImposto: v.taxExempt ?? null,
     });
     await notifyCase(r.inq.clientId, r.renewed ? "Proposta atualizada" : "Proposta de câmbio disponível", `Protocolo ${r.inq.protocol}. Confira a taxa, o custo total e a validade e confirme se quiser seguir.`, `/hub/consulta/${r.inq.id}`);
     emitEvent("proposal.received", { protocol: r.inq.protocol, version: v.version });
@@ -189,19 +192,15 @@ export const hubRouter = router({
   }),
   /** PTAX de D-2 da moeda, para a prévia do IR na tela da equipe. */
   ptaxD2: staffProcedure.input(z.object({ currency: z.enum(FX_CURRENCIES) })).query(({ input }) => getPtaxD2(input.currency)),
-  /** Alíquota própria de cada instituição. Vem antes da tabela geral. */
-  bankTaxRates: staffProcedure.query(async () => (await listBankTaxRates()).map(({ t, institution }) => ({ ...t, institution, direction: t.direction as "saida" | "entrada", iofPct: Number(t.iofPct) }))),
-  saveBankTaxRate: masterProcedure.input(z.object({ partnerId: z.number().int(), purpose: str(80).min(2), direction: z.enum(["saida", "entrada"]), iofPct: z.number().min(0).max(99.99), irPct: z.union([z.literal(0), z.literal(15), z.literal(25)]), note: str(300).nullish(), active: z.boolean().default(true) }))
-    .mutation(async ({ input, ctx }) => { try { return { id: (await saveBankTaxRate(input, ctx.user.email)).id }; } catch (e: any) { return fail("BAD_REQUEST", e.message); } }),
   /** Instituições financeiras cadastradas, para escolher a origem da cotação. */
-  institutions: staffProcedure.query(async () => (await db.select().from(partners).orderBy(partners.name)).filter((p) => !isHouse(p) && (p.roles ?? []).includes("instituicao")).map((p) => ({ id: p.id, name: p.name, kind: p.kind, active: p.active }))),
+  institutions: staffProcedure.query(async () => { const { base } = await loadCalcBase(); return (await db.select().from(partners).orderBy(partners.name)).filter((p) => !isHouse(p) && (p.roles ?? []).includes("instituicao")).map((p) => ({ id: p.id, name: p.name, kind: p.kind, active: p.active, bankSharePct: base.institutions[String(p.id)]?.bankSharePct ?? null })); }),
   /** "Falta fazer" do painel, só para o Master. */
   pending: masterProcedure.query(async () => (await import("./pending")).pendingItems()),
   /** A trava do IOF/IR está ligada? (telas da equipe) */
   fxRules: staffProcedure.query(() => getFxRules()),
   taxRates: authed.query(async ({ ctx }) => (await listTaxRates()).map((r) => ({ id: r.id, purpose: r.purpose, direction: r.direction as "saida" | "entrada", iofPct: Number(r.iofPct), irPct: r.irPct, active: r.active, ...(isStaff(ctx.user) ? { note: r.note, updatedBy: r.updatedBy, updatedAt: r.updatedAt } : { note: null, updatedBy: null, updatedAt: null }) }))),
   saveTaxRate: masterProcedure.input(z.object({ purpose: str(80).min(2), direction: z.enum(["saida", "entrada"]), iofPct: z.number().min(0).max(99.99), irPct: z.union([z.literal(0), z.literal(15), z.literal(25)]), note: str(300).nullish(), active: z.boolean().default(true) }))
-    .mutation(async ({ input, ctx }) => { const r = await saveTaxRate(input, ctx.user.email); return { id: r.id }; }),
+    .mutation(async ({ input, ctx }) => { try { return { id: (await saveTaxRate(input, ctx.user.email)).id }; } catch (e: any) { return fail("BAD_REQUEST", e.message); } }),
   irOptions: authed.query(() => [...IR_OPTIONS]),
 
   // ===== Comissões e origem dos clientes =====

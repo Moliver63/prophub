@@ -26,7 +26,9 @@ export interface ProposalInput {
   costRate?: number | null;
   iofPct: number;
   irPct: number;
-  /** PTAX de D-2 para a base do IR; o servidor sempre usa a dele */
+  /** % do spread que o banco repassa à Propósito */
+  bankSharePct?: number | null;
+  /** PTAX de venda de D-2 para a base do IR; o servidor sempre usa a dele */
   irPtaxD2?: number | null;
   /** tarifas que a instituição cobra da Propósito (internas) */
   institutionFeesBrl: number;
@@ -38,7 +40,7 @@ export interface ProposalInput {
 
 /** Erro de validação legível, ou null. Não compara com a PTAX nem com a meta do cliente. */
 export function proposalError(p: Partial<ProposalInput>): string | null {
-  const e = calcError({ amountForeign: p.amountForeign, rate: p.clientRate, iofPct: p.iofPct, irPct: p.irPct, feesBrl: p.passedFeesBrl, settlementDays: p.settlementDays });
+  const e = calcError({ direction: p.direction, amountForeign: p.amountForeign, rate: p.clientRate, iofPct: p.iofPct, irPct: p.irPct, feesBrl: p.passedFeesBrl, settlementDays: p.settlementDays });
   if (e) return e === "Informe a taxa de câmbio." ? "Informe a taxa ao cliente." : e;
   if (p.iofPct != null && p.iofPct > PROPOSAL_LIMITS.maxIofPct) return `IOF acima de ${PROPOSAL_LIMITS.maxIofPct}% não é aceito. Confira o percentual digitado.`;
   if (p.costRate != null && !(p.costRate > 0)) return "A taxa de custo precisa ser maior que zero.";
@@ -62,7 +64,7 @@ export function proposalQuote(p: ProposalInput): FxQuote {
 /** Resultado previsto da Propósito (interno). Sem taxa de custo, não há margem a calcular. */
 export function proposalEconomics(p: ProposalInput, otherDirectCostsBrl = 0): Economics | null {
   if (p.costRate == null) return null;
-  return fxEconomics({ direction: p.direction, amountForeign: p.amountForeign, clientRate: p.clientRate, costRate: p.costRate, institutionFeesBrl: p.institutionFeesBrl, passedFeesBrl: p.passedFeesBrl, otherDirectCostsBrl });
+  return fxEconomics({ direction: p.direction, amountForeign: p.amountForeign, clientRate: p.clientRate, costRate: p.costRate, institutionFeesBrl: p.institutionFeesBrl, passedFeesBrl: p.passedFeesBrl, otherDirectCostsBrl, bankSharePct: p.bankSharePct });
 }
 
 /** Situação de um pedido manual: sem proposta, proposta válida ou vencida. */

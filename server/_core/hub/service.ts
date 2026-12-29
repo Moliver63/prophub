@@ -87,7 +87,7 @@ export async function simulateFx(params: { direction: "saida" | "entrada"; curre
   const request: FxRequest = { direction: params.direction, currency: params.currency as any, amountForeign: params.amountForeign };
   const quotes: { partnerId: number; partnerName: string; effectiveRate: number }[] = [];
   for (const p of eligible) {
-    const tax = await taxWithPtax(params.purpose, params.direction, params.currency, p.id);
+    const tax = await taxWithPtax(params.purpose, params.direction, params.currency);
     const res = await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: String(ref.source).startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol: "SIMULACAO", purpose: params.purpose ?? undefined, tax }).catch(() => null);
     if (res && res.type === "offer" && res.quote) quotes.push({ partnerId: p.id, partnerName: p.name, effectiveRate: res.quote.effectiveRate });
   }
@@ -110,7 +110,7 @@ export async function createFxInquiry(inp: CreateInquiryInput) {
   // em paralelo: uma API lenta não soma tempo às outras
   const results = await Promise.all(eligible.map(async (p) => ({
     p,
-    res: await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: ref.source.startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol, purpose: inp.params.purpose, tax: await taxWithPtax(inp.params.purpose, inp.params.direction, inp.params.currency, p.id), maxSettlementDays: prefs.maxSettlementDays ?? null })
+    res: await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: ref.source.startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol, purpose: inp.params.purpose, tax: await taxWithPtax(inp.params.purpose, inp.params.direction, inp.params.currency), maxSettlementDays: prefs.maxSettlementDays ?? null })
       .catch((e: any) => ({ type: "skip" as const, reason: String(e?.message ?? e) })),
   })));
   if (!results.some((r) => r.res.type === "offer")) {

@@ -224,5 +224,7 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - **Publicado em 28/12/2026** com autorização do Michel: main em f86fc7a, inicialização sem erro no log; "Falta fazer" conferido no ar com 3 itens.
 
 ## Sessão 30 (29/12/2026): respostas do Eduardo (ramo respostas-eduardo-dez29)
-- IR pela maior entre fechamento e PTAX D-2 (motor, proposta, consulta automática, API de instituição, Boletador, MCP); alíquota por instituição; enquadramento manual editável; removida da documentação a menção à simplificação por faixa de valor (não havia regra no código).
-- Testes: `server/tests/eduardo.test.ts`, `shared/fxengine.test.ts`, `shared/fxnature.test.ts`. Migração 0025 aditiva. Sem deploy.
+- IR só na saída, pela maior entre taxa final do cliente e PTAX de venda D-2 (motor, proposta, consulta automática, API de instituição, Boletador, MCP). Entrada sem IR.
+- % do spread repassado por banco define a receita de spread (`fxEconomics`, `bankSharePct` da Base de cálculo). A alíquota de imposto por banco, feita na primeira leitura, foi retirada antes de publicar.
+- Opção de operação sem IOF e/ou sem IR com motivo; enquadramento manual editável; removida da documentação a menção à simplificação por faixa de valor.
+- Testes: `server/tests/eduardo.test.ts`, `shared/fxengine.test.ts`, `shared/fxnature.test.ts`. Migração 0025 aditiva (`tax_exempt`). Sem deploy.

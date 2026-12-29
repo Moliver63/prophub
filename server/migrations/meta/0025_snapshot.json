@@ -1,5 +1,5 @@
 {
-  "id": "21f96cbe-37fa-4c3e-aba1-0e3297f63cd3",
+  "id": "ce17b289-4c97-4cb7-9309-94d1783db854",
   "prevId": "a4bc8ce8-33af-4377-8ac1-357d54d7ac21",
   "version": "7",
   "dialect": "postgresql",
@@ -3250,124 +3250,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.fx_bank_tax_rates": {
-      "name": "fx_bank_tax_rates",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "partner_id": {
-          "name": "partner_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "direction": {
-          "name": "direction",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "iof_pct": {
-          "name": "iof_pct",
-          "type": "numeric(6, 3)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ir_pct": {
-          "name": "ir_pct",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "active": {
-          "name": "active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "fx_bank_tax_rates_uq": {
-          "name": "fx_bank_tax_rates_uq",
-          "columns": [
-            {
-              "expression": "partner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "purpose",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "direction",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "fx_bank_tax_rates_partner_id_partners_id_fk": {
-          "name": "fx_bank_tax_rates_partner_id_partners_id_fk",
-          "tableFrom": "fx_bank_tax_rates",
-          "tableTo": "partners",
-          "columnsFrom": [
-            "partner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.fx_tax_rates": {
       "name": "fx_tax_rates",
       "schema": "",
@@ -5193,6 +5075,12 @@
         },
         "nature": {
           "name": "nature",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tax_exempt": {
+          "name": "tax_exempt",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

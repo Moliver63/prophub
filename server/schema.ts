@@ -371,6 +371,8 @@ export const proposalVersions = pgTable("proposal_versions", {
   internalNote: text("internal_note"),
   /** enquadramento cambial desta versão (shared/fxnature.ts): sem ele não há proposta firme */
   nature: jsonb("nature").$type<Record<string, any>>(),
+  /** natureza sem IOF e/ou sem IR, marcada pela equipe: { iof, ir, reason } (shared/fxbank.ts) */
+  taxExempt: jsonb("tax_exempt").$type<{ iof: boolean; ir: boolean; reason: string }>(),
   createdById: integer("created_by_id").references(() => users.id),
   createdBy: text("created_by").notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -527,23 +529,6 @@ export const fxTaxRates = pgTable("fx_tax_rates", {
   updatedBy: text("updated_by").notNull(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (t) => ({ uq: uniqueIndex("fx_tax_rates_purpose_dir_uq").on(t.purpose, t.direction) }));
-
-/**
- * Alíquota de IOF e IR própria de uma instituição (cada banco repassa um percentual). Vem antes da tabela geral por finalidade.
- * Nenhum percentual vem do código: o Master preenche em Alíquotas e comissões.
- */
-export const fxBankTaxRates = pgTable("fx_bank_tax_rates", {
-  id: serial("id").primaryKey(),
-  partnerId: integer("partner_id").notNull().references(() => partners.id),
-  purpose: text("purpose").notNull(),
-  direction: text("direction").notNull(), // saida | entrada
-  iofPct: numeric("iof_pct", { precision: 6, scale: 3 }).notNull(),
-  irPct: integer("ir_pct").notNull().default(0),
-  note: text("note"),
-  active: boolean("active").notNull().default(true),
-  updatedBy: text("updated_by").notNull(),
-  updatedAt: timestamp("updated_at").notNull().defaultNow(),
-}, (t) => ({ uq: uniqueIndex("fx_bank_tax_rates_uq").on(t.partnerId, t.purpose, t.direction) }));
 
 export const caseEvents = pgTable("case_events", {
   id: serial("id").primaryKey(),

@@ -4,7 +4,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "../db";
 import { apiKeys, demands } from "../schema";
 import { demandReadiness, moveDemandStage } from "./services";
-import { getQuote, getPtaxD2, ptaxSide, SYMBOLS } from "./integrations/ptax";
+import { getQuote, getPtaxD2, SYMBOLS } from "./integrations/ptax";
 import { calcBoleta } from "../../shared/boleta";
 import { institutionFeeByName } from "./hub/commissionRules";
 import { STAGES } from "../../shared/catalog";
@@ -28,7 +28,7 @@ const TOOLS: Tool[] = [
     run: async (a) => getQuote(a.symbol) },
   { name: "simulate_boleta", description: "Simula uma operação de câmbio (boletador): taxa, IOF, IR, tarifa e total.", scope: "read",
     schema: { type: "object", required: ["type", "currency", "amount", "priceMode", "bank", "fixedIof", "quoteIof", "ir"], properties: { type: { type: "string", enum: ["Entrada", "Saída"] }, currency: { type: "string" }, amount: { type: "number" }, priceMode: { type: "string", enum: ["spread", "client"] }, rate: { type: "number" }, spread: { type: "number" }, clientRate: { type: "number" }, bank: { type: "string" }, fixedIof: { type: "number" }, quoteIof: { type: "number" }, ir: { type: "string", enum: ["0", "15", "25"] }, tariffMode: { type: "string" }, tariff: { type: "number" }, ptax: { type: "number" } } },
-    run: async (a) => calcBoleta({ ...a, irPtaxD2: String(a.ir) === "0" ? null : ptaxSide(await getPtaxD2(String(a.currency).toUpperCase()), a.type === "Saída" ? "saida" : "entrada") }, await institutionFeeByName(a.bank)) },
+    run: async (a) => calcBoleta({ ...a, irPtaxD2: String(a.ir) === "0" || a.type === "Entrada" ? null : (await getPtaxD2(String(a.currency).toUpperCase()))?.sell }, await institutionFeeByName(a.bank)) },
   { name: "move_demand_stage", description: "Move uma demanda de etapa no pipeline.", scope: "write",
     schema: { type: "object", required: ["protocol", "stage"], properties: { protocol: { type: "string" }, stage: { type: "string", enum: STAGES.map((s) => s.key) } } },
     run: async (a) => {

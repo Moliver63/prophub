@@ -77,9 +77,9 @@ test("Boletador: tarifa cadastrada vem da instituição, sem tabela no código",
   assert.equal(r.fee, 125);
 });
 
-test("IR: base na maior entre a taxa de fechamento e a PTAX de D-2; IOF e valor convertido não mudam", () => {
+test("IR: base na maior entre a taxa final do cliente e a PTAX de venda D-2; IOF e valor convertido não mudam", () => {
   const base = { direction: "saida" as const, amountForeign: 10000, iofPct: 1, irPct: 15, feesBrl: 0, settlementDays: 1 };
-  const a = fxCalc({ ...base, rate: 5.5, irPtaxD2: 5.4 }); // (a) fechamento maior
+  const a = fxCalc({ ...base, rate: 5.5, irPtaxD2: 5.4 }); // (a) taxa do cliente maior
   assert.deepEqual([a.irRate, a.gross, a.iof, a.ir, a.finalCost], [5.5, 55000, 550, 9705.88, 65255.88]);
   const b = fxCalc({ ...base, rate: 5.5, irPtaxD2: 5.6 }); // (b) PTAX D-2 maior
   assert.deepEqual([b.irRate, b.gross, b.iof, b.ir, b.finalCost], [5.6, 55000, 550, 9882.35, 65432.35]);
@@ -87,9 +87,16 @@ test("IR: base na maior entre a taxa de fechamento e a PTAX de D-2; IOF e valor 
   assert.equal(fxCalc({ ...base, rate: 5.5, irPct: 0 }).irRate, undefined);
 });
 
-test("saída soma os impostos; entrada desconta os mesmos impostos", () => {
-  const base = { amountForeign: 10000, rate: 5.5, iofPct: 1, irPct: 15, irPtaxD2: 5.4, feesBrl: 0, settlementDays: 1 };
-  const out = fxCalc({ ...base, direction: "saida" }), inn = fxCalc({ ...base, direction: "entrada" });
-  assert.equal(out.finalCost, 55000 + 550 + 9705.88);
-  assert.equal(inn.finalCost, 55000 - 550 - 9705.88);
+test("saída soma IOF e IR; entrada desconta só o IOF e não aceita IR", () => {
+  const base = { amountForeign: 10000, rate: 5.5, iofPct: 1, feesBrl: 0, settlementDays: 1 };
+  assert.equal(fxCalc({ ...base, direction: "saida", irPct: 15, irPtaxD2: 5.4 }).finalCost, 55000 + 550 + 9705.88);
+  const inn = fxCalc({ ...base, direction: "entrada", irPct: 0 });
+  assert.deepEqual([inn.ir, inn.finalCost], [0, 55000 - 550]);
+  assert.throws(() => fxCalc({ ...base, direction: "entrada", irPct: 15, irPtaxD2: 5.4 }), /Não existe IR/);
+});
+
+test("receita de spread = spread total × % repassado pelo banco; sem % mostra o spread inteiro; prejuízo não encolhe", () => {
+  const base = { direction: "saida" as const, amountForeign: 10000, clientRate: 5.5, costRate: 5.4, institutionFeesBrl: 0, passedFeesBrl: 0 };
+  assert.deepEqual([70, 50, null].map((bankSharePct) => fxEconomics({ ...base, bankSharePct }).spreadRevenue), [700, 500, 1000]);
+  assert.equal(fxEconomics({ ...base, costRate: 5.6, bankSharePct: 50 }).spreadRevenue, -1000);
 });

@@ -8,7 +8,7 @@ import { proposalEconomics, proposalError, proposalQuote, validityError, vsTarge
 import { IR_PTAX_MISSING } from "@shared/fxengine";
 import { ANNEX_III, ANNEX_IV, ANNEX_III_LIMIT_USD, annexFor, codesOf, findNature, natureError, type NatureInput } from "@shared/fxnature";
 import { CustomsPanel } from "./Customs";
-import { BANK_APPROVAL_LABEL, BANK_APPROVAL_STATUS, CHARGES, gate1Error, instructionError } from "@shared/fxbank";
+import { exemptError, fullyExempt, BANK_APPROVAL_LABEL, BANK_APPROVAL_STATUS, CHARGES, gate1Error, instructionError } from "@shared/fxbank";
 
 type View = Out["hub"]["inquiry"];
 type Version = NonNullable<View["versions"]>[number];
@@ -27,7 +27,7 @@ function ClientBreakdown({ q, iofPct, irPct, currency, out }: { q: { rate: numbe
         <tr><th scope="row">Taxa de câmbio</th><td className="num">{rate4(q.rate)}</td></tr>
         <tr><th scope="row">Valor convertido em reais</th><td className="num">{brl(q.gross)}</td></tr>
         <tr><th scope="row">IOF ({num(iofPct, 2)}%)</th><td className="num">{sign(out)}{brl(q.iof)}</td></tr>
-        {irPct > 0 && <tr><th scope="row">IR ({irPct}%){q.irRate != null && <span className="muted small"><br />Base à taxa {num(q.irRate, 4)} ({q.irRate > q.rate ? "PTAX de D-2" : "taxa de fechamento"})</span>}</th><td className="num">{sign(out)}{brl(q.ir)}</td></tr>}
+        {irPct > 0 && <tr><th scope="row">IR ({irPct}%){q.irRate != null && <span className="muted small"><br />Base à taxa {num(q.irRate, 4)} ({q.irRate > q.rate ? "PTAX de venda de D-2" : "taxa do cliente"})</span>}</th><td className="num">{sign(out)}{brl(q.ir)}</td></tr>}
         <tr><th scope="row">Tarifas</th><td className="num">{sign(out)}{brl(q.fees)}</td></tr>
         <tr className="total"><th scope="row">{out ? "Total a pagar" : "Total líquido a receber"}</th><td className="num">{brl(q.finalCost)}</td></tr>
       </tbody>
@@ -270,7 +270,7 @@ export function VersionHistory({ v }: { v: View }) {
             <td>{x.institution ?? "—"}{x.sourceReference ? <span className="muted small"><br />ref. {x.sourceReference}</span> : null}</td>
             <td className="num">{x.costRate != null ? num(x.costRate, 4) : "Não informado"}</td>
             <td className="num">{num(x.clientRate, 4)}</td>
-            <td className="num">{num(x.iofPct, 2)}%</td>
+            <td className="num">{num(x.iofPct, 2)}%{x.taxExempt && <span className="muted small"><br />{x.taxExempt.iof && x.taxExempt.ir ? "Sem IOF e IR" : x.taxExempt.iof ? "Sem IOF" : "Sem IR"}</span>}</td>
             <td className="num">{x.economics ? brl(x.economics.operatingMargin) : "—"}</td>
             <td>{fullDate(x.validUntil)}</td>
             <td className="small">{x.createdBy}<br /><span className="muted">{fullDate(x.createdAt)}</span></td>
@@ -293,8 +293,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
   const ref = v.inquiry.referenceRate as any;
   const insts = trpc.hub.institutions.useQuery();
   const taxes = trpc.hub.taxRates.useQuery();
-  const bankTaxes = trpc.hub.bankTaxRates.useQuery();
-  const d2 = trpc.hub.ptaxD2.useQuery({ currency: p.currency });
+  const d2 = trpc.hub.ptaxD2.useQuery({ currency: p.currency }, { enabled: out });
   const offer = offerId != null ? v.offers.find((o) => o.id === offerId) : undefined;
   const last = (v.versions ?? []).find((x) => x.current && (offerId == null || x.offerId === offerId));
   const [f, setF] = useState(() => ({
@@ -303,16 +302,14 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
     iof: last ? num(last.iofPct, 2) : "", ir: String(last?.irPct ?? ""), instFees: last ? num(last.institutionFeesBrl, 2) : "0", passed: last ? num(last.passedFeesBrl, 2) : "0",
     days: String(last?.settlementDays ?? offer?.quote?.settlementDays ?? 1), until: localInput(new Date(Date.now() + 2 * 3600_000)), note: last?.clientNote ?? "", internal: "",
   }));
-  // a alíquota própria da instituição escolhida vem antes da tabela geral, como no servidor
-  const sameTax = (t: { active: boolean; direction: string; purpose: string }) => t.active && t.direction === p.direction && t.purpose.trim().toLowerCase() === String(p.purpose ?? "").trim().toLowerCase();
-  const bankTax = bankTaxes.data?.find((t) => String(t.partnerId) === f.inst && sameTax(t));
-  const tax = bankTax ?? taxes.data?.find(sameTax);
+  const tax = taxes.data?.find((t) => t.active && t.direction === p.direction && t.purpose.trim().toLowerCase() === String(p.purpose ?? "").trim().toLowerCase());
+  // natureza sem IOF e/ou sem IR: marcação explícita, com motivo. Na entrada nunca há IR.
+  const [ex, setEx] = useState(() => ({ iof: !!last?.taxExempt?.iof, ir: !!last?.taxExempt?.ir, reason: last?.taxExempt?.reason ?? "" }));
   // com a trava ligada, IOF e IR vêm só da tabela; desligada, a tabela preenche o campo vazio
   const taxLocked = trpc.hub.fxRules.useQuery().data?.requireTaxRule !== false;
-  // banco ainda não escolhido: alguma instituição pode ter alíquota própria
-  const taxMissing = taxLocked && taxes.isSuccess && bankTaxes.isSuccess && !tax && !(!f.inst && bankTaxes.data.some(sameTax));
-  const iofVal = tax && (taxLocked || f.iof === "") ? num(tax.iofPct, 3) : taxLocked ? "" : f.iof;
-  const irVal = tax && (taxLocked || f.ir === "") ? String(tax.irPct) : taxLocked ? "" : f.ir;
+  const taxMissing = taxLocked && taxes.isSuccess && !tax && !fullyExempt(ex, p.direction);
+  const iofVal = ex.iof ? "0" : tax && (taxLocked || f.iof === "") ? num(tax.iofPct, 3) : taxLocked ? "" : f.iof;
+  const irVal = !out || ex.ir ? "0" : tax && (taxLocked || f.ir === "") ? String(tax.irPct) : taxLocked ? "" : f.ir;
   const [step, setStep] = useState<"form" | "preview">("form");
   const [err, setErr] = useState("");
   const [allowLoss, setAllowLoss] = useState(false);
@@ -321,16 +318,17 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
   const send = trpc.hub.saveProposal.useMutation({ onSuccess: (r) => onSent(r.renewed), onError: (e) => { setErr(errMsg(e)); setStep("form"); } });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => { setF({ ...f, [k]: e.target.value }); setErr(""); };
   const nOr = (s: string) => (s.trim() === "" ? NaN : parseNum(s));
+  const inst = insts.data?.find((i) => String(i.id) === f.inst);
   const vals = {
     direction: p.direction as "saida" | "entrada", amountForeign: Number(p.amountForeign), clientRate: parseNum(f.rate), costRate: f.cost.trim() === "" ? null : parseNum(f.cost),
-    iofPct: nOr(iofVal), irPct: (irVal === "" ? NaN : Number(irVal)) as 0 | 15 | 25, irPtaxD2: d2.data ? (out ? d2.data.sell : d2.data.buy) : null, institutionFeesBrl: nOr(f.instFees), passedFeesBrl: nOr(f.passed), settlementDays: Number(f.days),
+    iofPct: nOr(iofVal), irPct: (irVal === "" ? NaN : Number(irVal)) as 0 | 15 | 25, irPtaxD2: d2.data?.sell ?? null, bankSharePct: inst?.bankSharePct ?? null, institutionFeesBrl: nOr(f.instFees), passedFeesBrl: nOr(f.passed), settlementDays: Number(f.days),
     referenceRate: ref ? (out ? ref.sell : ref.buy) : null,
   };
   const validIso = f.until ? new Date(f.until).toISOString() : "";
   const manual = v.manual;
-  const problem = (taxMissing ? `Falta cadastrar o IOF e o IR de "${p.purpose || "finalidade não informada"}". ${isMaster ? "Cadastre em Alíquotas e comissões." : "Peça ao Master para cadastrar em Alíquotas e comissões."}` : null) ?? (!f.inst ? "Escolha a instituição de origem da cotação." : null) ?? (manual && vals.costRate == null ? "Informe a taxa de custo da instituição." : null) ?? proposalError(vals) ?? (vals.irPct > 0 && !vals.irPtaxD2 ? (d2.isLoading ? "Buscando a PTAX de D-2 para o IR." : IR_PTAX_MISSING) : null) ?? validityError(validIso || null) ?? natureProblem(nat, p);
-  const q = useMemo(() => (problem ? null : proposalQuote(vals)), [problem, f, iofVal, irVal, nat, vals.irPtaxD2]);
-  const eco = useMemo(() => (problem ? null : proposalEconomics(vals)), [problem, f, iofVal, irVal, nat]);
+  const problem = (taxMissing ? `Falta cadastrar o IOF e o IR de "${p.purpose || "finalidade não informada"}". ${isMaster ? "Cadastre em Alíquotas e comissões." : "Peça ao Master para cadastrar em Alíquotas e comissões."}` : null) ?? (!f.inst ? "Escolha a instituição de origem da cotação." : null) ?? (manual && vals.costRate == null ? "Informe a taxa de custo da instituição." : null) ?? exemptError(ex, { iofPct: vals.iofPct, irPct: vals.irPct }) ?? proposalError(vals) ?? (vals.irPct > 0 && !vals.irPtaxD2 ? (d2.isLoading ? "Buscando a PTAX de D-2 para o IR." : IR_PTAX_MISSING) : null) ?? validityError(validIso || null) ?? natureProblem(nat, p);
+  const q = useMemo(() => (problem ? null : proposalQuote(vals)), [problem, f, iofVal, irVal, nat, vals.irPtaxD2, ex]);
+  const eco = useMemo(() => (problem ? null : proposalEconomics(vals)), [problem, f, iofVal, irVal, nat, vals.bankSharePct, ex]);
   const natPicked = !problem ? (() => { const n = toNature(nat); return n.manual ? { code: n.code, label: n.label ?? "" } : findNature(annexFor(n.usdEquivalent, n), n.code); })() : undefined;
   const review = (e: React.FormEvent) => { e.preventDefault(); if (problem) return setErr(problem); setStep("preview"); };
   const instOptions = (insts.data ?? []).filter((i) => i.active || String(i.id) === f.inst);
@@ -356,16 +354,23 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
           <p className="eyebrow" style={{ margin: "16px 0 8px" }}>Preço ao cliente</p>
           <div className="grid3">
             <Field label="Taxa ao cliente (R$)"><input inputMode="decimal" value={f.rate} onChange={set("rate")} placeholder="5,4800" autoFocus /></Field>
-            <Field label="IOF (%)" hint={tax ? `Alíquota ${bankTax ? "desta instituição" : "geral"} para ${tax.purpose}: ${num(tax.iofPct, 3)}%` : taxLocked ? "Sem alíquota cadastrada para esta finalidade." : "Sem alíquota cadastrada para esta finalidade. Confira e informe."}><input inputMode="decimal" value={iofVal} onChange={set("iof")} readOnly={taxLocked} /></Field>
-            <Field label="IR" hint={Number(irVal) > 0 && d2.data ? `Base: a maior entre a taxa ao cliente e a PTAX de D-2 (${num(out ? d2.data.sell : d2.data.buy, 4)}, de ${d2.data.date.split("-").reverse().join("/")}).` : undefined}>
-              <select value={irVal} onChange={set("ir")} disabled={taxLocked}><option value="">Escolha…</option><option value="0">Sem IR</option><option value="15">15%</option><option value="25">25%</option></select>
-            </Field>
+            <Field label="IOF (%)" hint={ex.iof ? "Operação marcada sem IOF." : tax ? `Alíquota cadastrada para ${tax.purpose}: ${num(tax.iofPct, 3)}%` : taxLocked ? "Sem alíquota cadastrada para esta finalidade." : "Sem alíquota cadastrada para esta finalidade. Confira e informe."}><input inputMode="decimal" value={iofVal} onChange={set("iof")} readOnly={taxLocked || ex.iof} /></Field>
+            {out && <Field label="IR" hint={ex.ir ? "Operação marcada sem IR." : Number(irVal) > 0 && d2.data ? `Base: a maior entre a taxa final do cliente e a PTAX de venda de D-2 (${num(d2.data.sell, 4)}, de ${d2.data.date.split("-").reverse().join("/")}).` : undefined}>
+              <select value={irVal} onChange={set("ir")} disabled={taxLocked || ex.ir}><option value="">Escolha…</option><option value="0">Sem IR</option><option value="15">15%</option><option value="25">25%</option></select>
+            </Field>}
             <Field label="Tarifas repassadas ao cliente (R$)"><input inputMode="decimal" value={f.passed} onChange={set("passed")} /></Field>
             <Field label="Prazo de liquidação (D+)"><input inputMode="numeric" value={f.days} onChange={set("days")} /></Field>
             <Field label="Proposta válida até"><input type="datetime-local" value={f.until} onChange={set("until")} /></Field>
             <Field label="Observação ao cliente (opcional)" className="full"><input value={f.note} onChange={set("note")} maxLength={300} /></Field>
           </div>
           <NatureFields p={p} d={nat} set={(d) => { setNat(d); setErr(""); }} />
+          <p className="eyebrow" style={{ margin: "16px 0 8px" }}>Natureza sem imposto</p>
+          <div className="row" style={{ gap: 12 }}>
+            {out && <label className="check"><input type="checkbox" checked={ex.iof && ex.ir} onChange={(e) => { setEx({ ...ex, iof: e.target.checked, ir: e.target.checked }); setErr(""); }} /><span>Não haverá IR nem IOF</span></label>}
+            <label className="check"><input type="checkbox" checked={ex.iof} onChange={(e) => { setEx({ ...ex, iof: e.target.checked }); setErr(""); }} /><span>Sem IOF</span></label>
+            {out && <label className="check"><input type="checkbox" checked={ex.ir} onChange={(e) => { setEx({ ...ex, ir: e.target.checked }); setErr(""); }} /><span>Sem IR</span></label>}
+          </div>
+          {(ex.iof || ex.ir) && <Field label="Por que não há imposto" hint="O que a lei prevê para esta natureza. Fica na auditoria; o cliente não vê."><input value={ex.reason} onChange={(e) => { setEx({ ...ex, reason: e.target.value }); setErr(""); }} maxLength={300} /></Field>}
         </>
       )}
       {q && (
@@ -381,7 +386,8 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
             {eco ? (
               <table className="breakdown">
                 <tbody>
-                  <tr><th scope="row">Receita de spread</th><td className="num">{brl(eco.spreadRevenue)}</td></tr>
+                  <tr><th scope="row">Spread total da operação</th><td className="num">{brl(eco.spreadTotal)}</td></tr>
+                  <tr><th scope="row">{eco.bankSharePct != null ? `Repasse do banco (${num(eco.bankSharePct, 2)}% do spread)` : "Repasse do banco (sem percentual cadastrado)"}</th><td className="num">{brl(eco.spreadRevenue)}</td></tr>
                   <tr><th scope="row">Tarifas repassadas</th><td className="num">{brl(eco.passedFees)}</td></tr>
                   <tr><th scope="row">Receita</th><td className="num">{brl(eco.revenue)}</td></tr>
                   <tr><th scope="row">Tarifas da instituição</th><td className="num">− {brl(eco.institutionFees)}</td></tr>
@@ -389,6 +395,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
                 </tbody>
               </table>
             ) : <p className="muted small">Sem taxa de custo, a margem não é calculada nesta versão.</p>}
+            {eco && eco.bankSharePct == null && <p className="err">Este banco não tem o percentual do spread cadastrado. A receita acima mostra o spread inteiro, não a parte da Propósito. Cadastre na Base de cálculo.</p>}
             {eco && eco.operatingMargin < 0 && <p className="err">Margem negativa: a Propósito perde dinheiro nesta proposta. {isMaster ? "Para enviar, marque a autorização abaixo." : "Só o master pode autorizar o envio."}</p>}
             {eco && eco.operatingMargin < 0 && isMaster && <label className="check"><input type="checkbox" checked={allowLoss} onChange={(e) => setAllowLoss(e.target.checked)} /><span>Autorizo enviar esta proposta com prejuízo</span></label>}
           </div>
@@ -401,7 +408,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
           <button type="button" className="btn primary sm" disabled={send.isPending} onClick={() => send.mutate({
             inquiryId: v.inquiry.id, offerId, institutionId: Number(f.inst), sourceReference: f.sref || null, costRate: vals.costRate, clientRate: vals.clientRate,
             iofPct: vals.iofPct, irPct: vals.irPct, institutionFeesBrl: vals.institutionFeesBrl, passedFeesBrl: vals.passedFeesBrl, settlementDays: vals.settlementDays,
-            validUntil: validIso, clientNote: f.note || null, internalNote: f.internal || null, allowLoss: allowLoss || undefined, nature: toNature(nat),
+            validUntil: validIso, clientNote: f.note || null, internalNote: f.internal || null, allowLoss: allowLoss || undefined, nature: toNature(nat), taxExempt: ex.iof || ex.ir ? ex : null,
           })}>{send.isPending ? "Enviando…" : last ? "Enviar nova versão" : "Enviar proposta"}</button>
           <button type="button" className="btn sm" disabled={send.isPending} onClick={() => setStep("form")}>Voltar e ajustar</button>
         </>}

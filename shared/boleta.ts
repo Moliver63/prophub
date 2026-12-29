@@ -73,7 +73,7 @@ export function calcBoleta(b: BoletaInput, inst?: InstitutionFee | null): Boleta
     fee = (inst.feeBrl ?? 0) + (inst.feeForeign ?? 0) * (feeRate || 0);
   }
   const foreign = foreignFromFixedBrl(b.amount, fee, b.fixedIof, conversion);
-  const irPct = Number(b.ir);
+  const irPct = incoming ? 0 : Number(b.ir); // IR só existe na saída
   const q = fxCalc({ direction: incoming ? "entrada" : "saida", amountForeign: foreign, rate: conversion, iofPct: b.quoteIof, irPct, irPtaxD2: b.irPtaxD2, feesBrl: fee, settlementDays: 0 });
   return { entry, exit, conversion, foreign, gross: q.gross, iof: q.iof, ir: q.ir, fee: q.fees, total: q.finalCost, difference: q.finalCost - b.amount, incoming, irRate: q.irRate, irPtaxD2: q.irPtaxD2 };
 }
