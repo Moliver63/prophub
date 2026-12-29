@@ -62,7 +62,8 @@ export default function CalcBasePage() {
   const [f, setF] = useState<Form | null>(null); const [err, setErr] = useState("");
   useEffect(() => { if (q.data && !f) setF(toForm(q.data.base, q.data.cadastro.institutions, q.data.cadastro.partners)); }, [q.data, f]);
   const save = trpc.calcBase.save.useMutation({
-    onSuccess: (r) => { setF(null); utils.calcBase.get.invalidate(); utils.calcBase.history.invalidate(); toast.show(r.changed ? `Base salva (versão ${r.version}). Vale para as operações novas.` : "Nada mudou."); },
+    // relê a base antes de remontar o formulário: com os dados antigos ele voltaria vazio, e salvar de novo apagaria tudo
+    onSuccess: async (r) => { await utils.calcBase.get.invalidate(); setF(null); utils.calcBase.history.invalidate(); utils.hub.institutions.invalidate(); toast.show(r.changed ? `Base salva (versão ${r.version}). Vale para as operações novas.` : "Nada mudou."); },
     onError: (e) => setErr(errMsg(e)),
   });
   if (q.error) return <div className="card"><h1 className="h2">Base de cálculo</h1><p className="err">{errMsg(q.error)}</p></div>;
@@ -79,8 +80,8 @@ export default function CalcBasePage() {
   return (
     <div>
       <h1 className="h2">Base de cálculo</h1>
-      <p className="muted small">Os percentuais que o site já usa, agora editáveis aqui. A conta do site continua a mesma: o que vem preenchido é o valor de hoje, e campo vazio também vale o valor de hoje. Cada mudança fica no histórico e vale para as operações novas. {d.version ? <>Versão {d.version}, salva por {d.updatedBy} em {dt(d.updatedAt as any)}.</> : "Ainda não salva: os valores mostrados são os de hoje."}</p>
-      <p className="muted small">Repartição (opcional, só informação): lucro da casa = spread × % da instituição × (1 − imposto da casa); base = lucro × (1 − desconto-base); fatias e comissão do parceiro saem da base. Quando tudo estiver preenchido, cada fechamento guarda essa repartição. Não muda o custo do cliente nem a receita do fechamento.</p>
+      <p className="muted small">Os percentuais que o site já usa, agora editáveis aqui. O spread padrão e a PTAX vazios valem o de hoje. O % sobre o spread de cada banco define a receita da Propósito. Cada mudança fica no histórico e vale para as operações novas. {d.version ? <>Versão {d.version}, salva por {d.updatedBy} em {dt(d.updatedAt as any)}.</> : "Ainda não salva: os valores mostrados são os de hoje."}</p>
+      <p className="muted small">Repartição (opcional, só informação): lucro da casa = spread × % da instituição × (1 − imposto da casa); base = lucro × (1 − desconto-base); fatias e comissão do parceiro saem da base. Quando tudo estiver preenchido, cada fechamento guarda essa repartição. A repartição não muda o custo do cliente nem a receita.</p>
 
       <form onSubmit={submit}>
         <section className="card" style={{ marginTop: 16 }}>
