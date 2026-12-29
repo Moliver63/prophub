@@ -218,4 +218,5 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - **Publicado em 28/12/2026** com autorização do Michel: main em 2440b23, inicialização sem erro no log.
 
 ## Sessão 29 (28/12/2026): trava do IOF/IR (ramo trava-iof-dez28)
-- `requireTaxRule` em `fx_rules`; regra em `taxRuleError` (`shared/fxbank.ts`), aplicada em `saveProposal` e `closeWithInstitution`. Desligada por padrão. Sem migração. Sem deploy.
+- `requireTaxRule` em `fx_rules`; regra em `taxRuleError` (`shared/fxbank.ts`), aplicada em `saveProposal` e `closeWithInstitution`. Ligada por padrão (manual, cenário 11). Sem migração.
+- A pedido do Michel (ligação): "Falta fazer" no Início do Master e resumo por e-mail. `shared/pending.ts`, `server/_core/hub/pending.ts`, rotas `hub.pending` (Master) e `hub.fxRules` (equipe). Estado do e-mail em `app_settings` (`pending_reminder`). Sem deploy.

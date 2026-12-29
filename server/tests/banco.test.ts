@@ -16,6 +16,8 @@ const future = (min: number) => new Date(Date.now() + min * 60_000).toISOString(
 
 before(async () => {
   const dbm = await import("../db"); await dbm.initDb();
+  // estes cenários usam alíquota digitada; a trava do IOF/IR (ligada por padrão) tem teste próprio em banco.test.ts
+  await dbm.db.insert((await import("../schema")).appSettings).values({ key: "fx_rules", value: { requireTaxRule: false }, updatedBy: "teste" });
   const s = await import("../schema"); const r = await import("../_core/router");
   M = { db: dbm.db, s, appRouter: r.appRouter };
   const mk = async (email: string, role: string) => (await M.db.insert(s.users).values({ email, name: email.split("@")[0], passwordHash: "x", role }).returning())[0];
@@ -111,4 +113,19 @@ test("trava do IOF/IR: sem regra ativa ou com alíquota diferente da tabela, pro
   assert.equal((await caller(master).hub.bankPanel({ clientId })).rules.requireTaxRule, true);
   await caller(master).hub.saveFxRules({ ...rules, requireTaxRule: false });
   assert.ok((await caller(staff).hub.advance({ inquiryId: semTrava.id, to: "contratada" })).closingId, "desligada, fecha como hoje");
+});
+
+test("Falta fazer: só o Master vê; e-mail só aos Masters, uma vez, e some quando resolve", async () => {
+  await assert.rejects(caller(staff).hub.pending(), /Master/);
+  await caller(master).hub.saveFxRules({ requireBankApproval: false, requireConfirmedInstruction: false, requireTaxRule: true });
+  const keys = async () => (await caller(master).hub.pending()).map((i: any) => i.key);
+  const k = await keys(); assert.ok(k.includes("aliquotas") && k.includes("instituicoes"), k.join());
+  const { sendPendingReminder } = await import("../_core/hub/pending");
+  const now = new Date();
+  assert.equal(await sendPendingReminder(now), 2, "dois Masters ativos");
+  assert.equal(await sendPendingReminder(now), 0, "não repete");
+  assert.equal(await sendPendingReminder(new Date(now.getTime() + 8 * 86_400_000)), 2, "lembrete semanal");
+  const { FX_PURPOSES } = await import("../../shared/products");
+  for (const purpose of FX_PURPOSES) for (const direction of ["saida", "entrada"] as const) await caller(master).hub.saveTaxRate({ purpose, direction, iofPct: 1, irPct: 0 });
+  assert.ok(!(await keys()).includes("aliquotas"));
 });

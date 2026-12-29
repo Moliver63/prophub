@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "wouter";
 import { trpc, errMsg, type Out } from "../../lib/trpc";
 import { Field } from "../../components/ui";
 import { Countdown, StatusPill } from "./parts";
@@ -270,9 +271,11 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
     iof: last ? num(last.iofPct, 2) : "", ir: String(last?.irPct ?? ""), instFees: last ? num(last.institutionFeesBrl, 2) : "0", passed: last ? num(last.passedFeesBrl, 2) : "0",
     days: String(last?.settlementDays ?? offer?.quote?.settlementDays ?? 1), until: localInput(new Date(Date.now() + 2 * 3600_000)), note: last?.clientNote ?? "", internal: "",
   }));
-  // alíquota da finalidade preenche IOF e IR quando o campo ainda está vazio
-  const iofVal = f.iof !== "" ? f.iof : tax ? num(tax.iofPct, 2) : "";
-  const irVal = f.ir !== "" ? f.ir : tax ? String(tax.irPct) : "";
+  // com a trava ligada, IOF e IR vêm só da tabela; desligada, a tabela preenche o campo vazio
+  const taxLocked = trpc.hub.fxRules.useQuery().data?.requireTaxRule !== false;
+  const taxMissing = taxLocked && taxes.isSuccess && !tax;
+  const iofVal = tax && (taxLocked || f.iof === "") ? num(tax.iofPct, 3) : taxLocked ? "" : f.iof;
+  const irVal = tax && (taxLocked || f.ir === "") ? String(tax.irPct) : taxLocked ? "" : f.ir;
   const [step, setStep] = useState<"form" | "preview">("form");
   const [err, setErr] = useState("");
   const [allowLoss, setAllowLoss] = useState(false);
@@ -288,7 +291,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
   };
   const validIso = f.until ? new Date(f.until).toISOString() : "";
   const manual = v.manual;
-  const problem = (!f.inst ? "Escolha a instituição de origem da cotação." : null) ?? (manual && vals.costRate == null ? "Informe a taxa de custo da instituição." : null) ?? proposalError(vals) ?? validityError(validIso || null) ?? natureProblem(nat, p);
+  const problem = (taxMissing ? `Falta cadastrar o IOF e o IR de "${p.purpose || "finalidade não informada"}". ${isMaster ? "Cadastre em Alíquotas e comissões." : "Peça ao Master para cadastrar em Alíquotas e comissões."}` : null) ?? (!f.inst ? "Escolha a instituição de origem da cotação." : null) ?? (manual && vals.costRate == null ? "Informe a taxa de custo da instituição." : null) ?? proposalError(vals) ?? validityError(validIso || null) ?? natureProblem(nat, p);
   const q = useMemo(() => (problem ? null : proposalQuote(vals)), [problem, f, iofVal, irVal, nat]);
   const eco = useMemo(() => (problem ? null : proposalEconomics(vals)), [problem, f, iofVal, irVal, nat]);
   const natPicked = !problem ? (() => { const n = toNature(nat); return findNature(annexFor(n.usdEquivalent, n), n.code); })() : undefined;
@@ -297,6 +300,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
   return (
     <form className="staffform" onSubmit={review} style={{ display: "block" }}>
       {ref && <p className="muted small" style={{ margin: "0 0 10px" }}>PTAX no momento do pedido: {ref.symbol} {num(out ? ref.sell : ref.buy, 4)}. {p.targetEffectiveRate ? `Meta do cliente: ${rate4(p.targetEffectiveRate)} (só referência).` : ""}</p>}
+      {taxMissing && <div className="home-alert" role="status" style={{ margin: "0 0 14px" }}><b>Proposta bloqueada: falta a alíquota de IOF e IR desta finalidade.</b> {isMaster ? <Link href="/admin/aliquotas">Cadastrar alíquotas</Link> : "Avise o Master para cadastrar em Alíquotas e comissões."}</div>}
       {step === "form" && (
         <>
           <p className="eyebrow" style={{ margin: "4px 0 8px" }}>Origem e custo (interno)</p>
@@ -315,9 +319,9 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
           <p className="eyebrow" style={{ margin: "16px 0 8px" }}>Preço ao cliente</p>
           <div className="grid3">
             <Field label="Taxa ao cliente (R$)"><input inputMode="decimal" value={f.rate} onChange={set("rate")} placeholder="5,4800" autoFocus /></Field>
-            <Field label="IOF (%)" hint={tax ? `Alíquota cadastrada para ${tax.purpose}: ${num(tax.iofPct, 2)}%` : "Sem alíquota cadastrada para esta finalidade. Confira e informe."}><input inputMode="decimal" value={iofVal} onChange={set("iof")} /></Field>
+            <Field label="IOF (%)" hint={tax ? `Alíquota cadastrada para ${tax.purpose}: ${num(tax.iofPct, 2)}%` : taxLocked ? "Sem alíquota cadastrada para esta finalidade." : "Sem alíquota cadastrada para esta finalidade. Confira e informe."}><input inputMode="decimal" value={iofVal} onChange={set("iof")} readOnly={taxLocked} /></Field>
             <Field label="IR">
-              <select value={irVal} onChange={set("ir")}><option value="">Escolha…</option><option value="0">Sem IR</option><option value="15">15%</option><option value="25">25%</option></select>
+              <select value={irVal} onChange={set("ir")} disabled={taxLocked}><option value="">Escolha…</option><option value="0">Sem IR</option><option value="15">15%</option><option value="25">25%</option></select>
             </Field>
             <Field label="Tarifas repassadas ao cliente (R$)"><input inputMode="decimal" value={f.passed} onChange={set("passed")} /></Field>
             <Field label="Prazo de liquidação (D+)"><input inputMode="numeric" value={f.days} onChange={set("days")} /></Field>

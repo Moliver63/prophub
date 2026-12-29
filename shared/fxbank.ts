@@ -10,12 +10,12 @@ export const BANK_APPROVAL_LABEL: Record<BankApprovalStatus, string> = {
   aguardando_documentos: "Aguardando documentos", em_analise_banco: "Em análise no banco", pendencia_cadastral: "Pendência cadastral", aprovado: "Aprovado", recusado: "Recusado",
 };
 
-/** Regras ligadas pelo Master. Desligadas por padrão até os cadastros estarem preenchidos. */
+/** Regras do fechamento, na mão do Master. A do IOF/IR nasce ligada (manual, cenário 11); as outras, desligadas até os cadastros estarem preenchidos. */
 export interface FxRules { requireBankApproval: boolean; requireConfirmedInstruction: boolean; requireTaxRule: boolean }
-export const FX_RULES_DEFAULT: FxRules = { requireBankApproval: false, requireConfirmedInstruction: false, requireTaxRule: false };
+export const FX_RULES_DEFAULT: FxRules = { requireBankApproval: false, requireConfirmedInstruction: false, requireTaxRule: true };
 export const normalizeRules = (v: unknown): FxRules => {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-  return { requireBankApproval: o.requireBankApproval === true, requireConfirmedInstruction: o.requireConfirmedInstruction === true, requireTaxRule: o.requireTaxRule === true };
+  return { requireBankApproval: o.requireBankApproval === true, requireConfirmedInstruction: o.requireConfirmedInstruction === true, requireTaxRule: o.requireTaxRule !== false };
 };
 
 /**
