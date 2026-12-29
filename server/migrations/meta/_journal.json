@@ -176,6 +176,13 @@
       "when": 1798494712467,
       "tag": "0024_base_calculo",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798563063249,
+      "tag": "0025_sem_imposto",
+      "breakpoints": true
     }
   ]
 }

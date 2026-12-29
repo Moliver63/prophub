@@ -51,6 +51,18 @@ export function taxRuleError(rule: { iofPct: number; irPct: number } | null, use
   return null;
 }
 
+/** Natureza sem IOF e/ou sem IR: marcação explícita na operação, com o motivo (o que a lei diz para o enquadramento). */
+export interface TaxExempt { iof: boolean; ir: boolean; reason: string }
+export const EXEMPT_REASON_MIN = 10;
+export function exemptError(x: TaxExempt | null | undefined, used: { iofPct: number; irPct: number }): string | null {
+  if (!x || (!x.iof && !x.ir)) return null;
+  if (x.reason.trim().length < EXEMPT_REASON_MIN) return `Explique por que a operação não tem ${x.iof && x.ir ? "IOF nem IR" : x.iof ? "IOF" : "IR"} (mínimo de ${EXEMPT_REASON_MIN} caracteres).`;
+  if ((x.iof && used.iofPct !== 0) || (x.ir && used.irPct !== 0)) return "Operação marcada sem imposto precisa ter a alíquota zerada.";
+  return null;
+}
+/** A marcação dispensa a tabela inteira? Na entrada não há IR, então basta não haver IOF. */
+export const fullyExempt = (x: TaxExempt | null | undefined, direction: string) => !!x?.iof && (x.ir || direction === "entrada");
+
 export interface BankApprovalLike {
   status: string;
   validUntil?: string | Date | null;

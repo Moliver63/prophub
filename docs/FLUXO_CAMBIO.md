@@ -29,12 +29,20 @@ Na tela da consulta, "Cadastro na instituição e instruções bancárias": **tr
 
 **Trava do lançamento à mão** (nasce ligada): câmbio fechado registrado em Fechamentos, ou criado/alterado em Câmbios da Base CRM, não passa por aceite, cadastro nem alíquota. Por isso só o Master faz, com motivo (mínimo de 10 caracteres). A auditoria guarda o motivo e, na Base CRM, o valor de antes e o de depois. Linha sem data (em negociação), originador, tipo e os outros produtos seguem livres para a equipe. **Trava do número do banco** (nasce ligada): a operação pode fechar com referência provisória, mas só liquida com o número dado pelo banco. O mesmo número não entra em duas operações do mesmo banco, nem em gravação simultânea.
 
+## Impostos, spread e enquadramento (respostas da operação, 29/12/2026)
+- **IR só na saída (remessa)**: a base usa a maior entre a taxa final do cliente, já com spread, e a PTAX de venda de D-2 (`irBaseRate` em `shared/fxengine.ts`). D-2 é o penúltimo dia com boletim do Banco Central antes de hoje (`getPtaxD2`), então feriado não conta. Sem a PTAX de D-2 a conta com IR é recusada. Valor convertido e IOF seguem a taxa do cliente. O IR aceito fica congelado na proposta; se no fechamento a D-2 mudar o valor, a equipe recebe um aviso.
+- **Entrada (recebimento)**: não existe IR. Desconta só o IOF. Alíquota ou proposta de entrada com IR é recusada.
+- **IOF e IR são impostos definidos em lei pela natureza** (tabela por finalidade). Não dependem do banco nem do spread.
+- **% do spread por banco** (Base de cálculo, por instituição): é a remuneração da Propósito. Receita de spread = spread total × %. Vale para propostas e fechamentos novos, e o % da proposta aceita fica congelado. Sem percentual cadastrado, a receita mostra o spread inteiro e a tela avisa. Margem e comissões partem dessa receita. Os percentuais reais ficam só no banco de dados.
+- **Operação sem IOF e/ou sem IR**: marcação explícita na proposta, com motivo (mínimo de 10 caracteres), gravada em `proposal_versions.tax_exempt` (migração 0025, aditiva) e na auditoria. O imposto não marcado continua vindo da tabela pela trava fiscal.
+- **Enquadramento não corriqueiro**: inserido à mão (código e descrição como o banco informou), editável na proposta e depois do fechamento (`hub.saveNature`), com antes e depois na auditoria. Não muda valores.
+- Não há regra por faixa de valor interna das instituições. O limite de US$ 50 mil é outro: separa os Anexos III e IV da Resolução BCB 277/2022.
+
 ## Ficou de fora (e por quê)
 - **Integração do DI/DUIMP/DU-E com o Portal Único** e prazo padrão por banco (15.1): o controle é manual, o prazo de cada pendência é combinado e lançado à mão.
 - **E-mail formal automático** no fechamento: proibido antes da homologação (8).
 - **Receita pelo demonstrativo do banco, repasses por contrato congelados e conciliação** (12): depende do Financeiro e da base de comissão (resultado líquido × margem operacional), que segue em aberto.
 - **Tributação com norma, artigo e vigência por regra** (6): as alíquotas já vivem em tabela editável por finalidade; falta o parecer do fiscal para o catálogo completo.
-- **Regra interna de simplificação abaixo de US$ 10 mil** (9): depende do procedimento de cada banco.
 - **Pipeline com os 12 status do manual** (11.1): a Base CRM usa as etapas da planilha antiga; trocar mexe nos relatórios.
 
 ## Onde está no código

@@ -6,7 +6,7 @@ import { db } from "../../db";
 import { hubClients, partners, inquiries, offers, operations, caseEvents, notifications, alertRules, shares, outbox, dataFlows, users } from "../../schema";
 import { clientAccess, myClients, createFxInquiry, inquiryView, offerSummary, logEvent, notifyCase, isStaff, NoOffersError } from "./service";
 import { createManualRequest, statusMap, displayStatus, isHouse, manualPendingCount } from "./manual";
-import { saveProposal, confirmVersion, settle, moveOperation, closeWithInstitution, setBankReference, requestFormalOp, versionsFor, publicVersion, FlowError } from "./proposals";
+import { saveProposal, confirmVersion, settle, moveOperation, closeWithInstitution, setBankReference, requestFormalOp, updateNature, versionsFor, publicVersion, FlowError } from "./proposals";
 import { ensureClosingGroup, groupOnReversal } from "./groups";
 import { syncClosing } from "../crm/sync";
 import { bankPanel, saveApproval, addInstruction, confirmInstruction, discardInstruction, saveFxRules, getFxRules, BankError } from "./bank";
@@ -17,12 +17,13 @@ import { listTaxRates, saveTaxRate } from "./taxes";
 import { listRules, saveRule } from "./commissionRules";
 import { COMMISSION_BASE_LABEL } from "../../../shared/commission";
 import { indicators } from "../../schema";
-import { IR_OPTIONS } from "../../../shared/fxengine";
+import { loadCalcBase } from "./calcbase";
+import { IR_OPTIONS, irBaseRate, irFactor, round2 } from "../../../shared/fxengine";
 import { MANUAL_STATUS_LABEL } from "../../../shared/fxmanual";
 import { evaluateAlerts, checkRule } from "./alerts";
 import { DEFAULT_PRICING } from "./connectors";
 import { activationBlock } from "./connectorsAdmin";
-import { getHistory, getQuote } from "../integrations/ptax";
+import { getHistory, getQuote, getPtaxD2 } from "../integrations/ptax";
 import { isPortfolioRole } from "../../../shared/staff";
 import { canReceiveClients } from "../../../shared/hierarchy";
 import { sendMail, mailLayout, emitEvent, processOutbox } from "../integrations/notify";
@@ -35,7 +36,7 @@ import { env } from "../../env";
 const str = (n: number) => z.string().trim().max(n);
 /** enquadramento cambial informado pela equipe (regras em shared/fxnature.ts) */
 const natureInput = z.object({
-  code: z.string().trim().min(5).max(5), usdEquivalent: z.number().positive().max(1e10), usdSource: z.string().trim().max(120).nullish(),
+  code: z.string().trim().min(2).max(20), manual: z.boolean().optional(), label: z.string().trim().max(200).nullish(), usdEquivalent: z.number().positive().max(1e10), usdSource: z.string().trim().max(120).nullish(),
   preferIV: z.boolean().optional(), bankAgreed: z.boolean().optional(), subnature: z.string().trim().max(160).nullish(), reviewNote: z.string().trim().max(300).nullish(),
 });
 const fail = (code: "NOT_FOUND" | "FORBIDDEN" | "BAD_REQUEST", message: string): never => { throw new TRPCError({ code, message }); };
@@ -52,6 +53,17 @@ const customsFail = (e: unknown): never => { if (e instanceof CustomsError) retu
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: "Data no formato AAAA-MM-DD." });
 const bankFail = (e: unknown): never => { if (e instanceof BankError) return fail("BAD_REQUEST", e.message); throw e; };
 const flow = (e: unknown): never => { if (e instanceof FlowError) return fail("BAD_REQUEST", e.message); throw e; };
+
+/** O IR foi aceito com a PTAX de D-2 do dia da proposta. Se no fechamento ela mudou a conta, a equipe é avisada; o valor aceito não muda sozinho. */
+async function irDrift(inquiryId: number): Promise<string | null> {
+  const view = await inquiryView(inquiryId); const p = view?.inquiry.params as any;
+  const v = (await versionsFor(inquiryId)).find((x) => x.id === view?.operation?.confirmedVersionId);
+  if (!v || !(v.irPct > 0)) return null;
+  const d2 = await getPtaxD2(p.currency); if (!d2) return "Confira o IR com o banco: a PTAX de D-2 não respondeu agora.";
+  const now = round2(round2(Number(p.amountForeign) * irBaseRate(v.clientRate, d2.sell)) * irFactor(v.irPct));
+  const money = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return Math.abs(now - v.quote.ir) < 0.01 ? null : `Confira o IR com o banco: a proposta usou ${money(v.quote.ir)} e, pela PTAX de D-2 de hoje (${d2.date.split("-").reverse().join("/")}), daria ${money(now)}.`;
+}
 
 type FullView = NonNullable<Awaited<ReturnType<typeof inquiryView>>>;
 /**
@@ -156,28 +168,39 @@ export const hubRouter = router({
     irPct: z.union([z.literal(0), z.literal(15), z.literal(25)]), institutionFeesBrl: z.number().min(0).max(1e7), passedFeesBrl: z.number().min(0).max(1e7),
     settlementDays: z.number().int().min(0).max(10), validUntil: z.string().min(10).max(40), clientNote: str(300).nullish(), internalNote: str(500).nullish(),
     allowLoss: z.boolean().optional(), nature: natureInput,
+    /** natureza sem IOF e/ou sem IR, com o motivo */
+    taxExempt: z.object({ iof: z.boolean(), ir: z.boolean(), reason: str(300) }).nullish(),
   })).mutation(async ({ input, ctx }) => {
     const r = await saveProposal(input, ctx.user).catch(flow);
     const v = r.version;
     await audit(ctx.user.email, v.version > 1 ? "proposal.version_renew" : "proposal.version_create", "proposal_version", v.id, {
       inquiryId: input.inquiryId, version: v.version, institutionId: input.institutionId, sourceReference: input.sourceReference ?? null, costRate: input.costRate ?? null,
       clientRate: input.clientRate, iofPct: input.iofPct, irPct: input.irPct, institutionFeesBrl: input.institutionFeesBrl, passedFeesBrl: input.passedFeesBrl,
-      settlementDays: input.settlementDays, validUntil: input.validUntil, economics: v.economics, allowLoss: !!input.allowLoss, nature: v.nature,
+      settlementDays: input.settlementDays, validUntil: input.validUntil, economics: v.economics, allowLoss: !!input.allowLoss, nature: v.nature, semImposto: v.taxExempt ?? null,
     });
     await notifyCase(r.inq.clientId, r.renewed ? "Proposta atualizada" : "Proposta de câmbio disponível", `Protocolo ${r.inq.protocol}. Confira a taxa, o custo total e a validade e confirme se quiser seguir.`, `/hub/consulta/${r.inq.id}`);
     emitEvent("proposal.received", { protocol: r.inq.protocol, version: v.version });
     void syncInquiry(input.inquiryId);
     return { versionId: v.id, version: v.version, renewed: r.renewed };
   }),
+  /** Edita o enquadramento da operação (do catálogo ou inserido à mão), antes ou depois do fechamento. Não muda valores. */
+  saveNature: staffProcedure.input(z.object({ inquiryId: z.number(), nature: natureInput })).mutation(async ({ input, ctx }) => {
+    const r = await updateNature(input.inquiryId, input.nature, ctx.user).catch(flow);
+    await audit(ctx.user.email, "operation.nature", "proposal_version", r.versionId, { inquiryId: input.inquiryId, before: r.before, after: r.after });
+    if (r.closed) await ensureAutoPendency(input.inquiryId, ctx.user.email);
+    return { ok: true, nature: r.after };
+  }),
+  /** PTAX de D-2 da moeda, para a prévia do IR na tela da equipe. */
+  ptaxD2: staffProcedure.input(z.object({ currency: z.enum(FX_CURRENCIES) })).query(({ input }) => getPtaxD2(input.currency)),
   /** Instituições financeiras cadastradas, para escolher a origem da cotação. */
-  institutions: staffProcedure.query(async () => (await db.select().from(partners).orderBy(partners.name)).filter((p) => !isHouse(p) && (p.roles ?? []).includes("instituicao")).map((p) => ({ id: p.id, name: p.name, kind: p.kind, active: p.active }))),
+  institutions: staffProcedure.query(async () => { const { base } = await loadCalcBase(); return (await db.select().from(partners).orderBy(partners.name)).filter((p) => !isHouse(p) && (p.roles ?? []).includes("instituicao")).map((p) => ({ id: p.id, name: p.name, kind: p.kind, active: p.active, bankSharePct: base.institutions[String(p.id)]?.bankSharePct ?? null })); }),
   /** "Falta fazer" do painel, só para o Master. */
   pending: masterProcedure.query(async () => (await import("./pending")).pendingItems()),
   /** A trava do IOF/IR está ligada? (telas da equipe) */
   fxRules: staffProcedure.query(() => getFxRules()),
   taxRates: authed.query(async ({ ctx }) => (await listTaxRates()).map((r) => ({ id: r.id, purpose: r.purpose, direction: r.direction as "saida" | "entrada", iofPct: Number(r.iofPct), irPct: r.irPct, active: r.active, ...(isStaff(ctx.user) ? { note: r.note, updatedBy: r.updatedBy, updatedAt: r.updatedAt } : { note: null, updatedBy: null, updatedAt: null }) }))),
   saveTaxRate: masterProcedure.input(z.object({ purpose: str(80).min(2), direction: z.enum(["saida", "entrada"]), iofPct: z.number().min(0).max(99.99), irPct: z.union([z.literal(0), z.literal(15), z.literal(25)]), note: str(300).nullish(), active: z.boolean().default(true) }))
-    .mutation(async ({ input, ctx }) => { const r = await saveTaxRate(input, ctx.user.email); return { id: r.id }; }),
+    .mutation(async ({ input, ctx }) => { try { return { id: (await saveTaxRate(input, ctx.user.email)).id }; } catch (e: any) { return fail("BAD_REQUEST", e.message); } }),
   irOptions: authed.query(() => [...IR_OPTIONS]),
 
   // ===== Comissões e origem dos clientes =====
@@ -269,7 +292,8 @@ export const hubRouter = router({
       await notifyCase(view.inquiry.clientId, "Câmbio fechado com a instituição", `Protocolo ${view.inquiry.protocol}. A operação foi fechada nas condições que você confirmou e segue para formalização e liquidação.${input.note ? " " + input.note : ""}`, link);
       emitEvent("operation.contratada", { protocol: view.inquiry.protocol });
       void syncInquiry(input.inquiryId);
-      const warn = [r.reason, r.bankReferenceTemp ? `Referência provisória ${r.bankReference}: registre o número da instituição assim que ele chegar.` : null].filter(Boolean).join(" ");
+      const drift = await irDrift(input.inquiryId).catch(() => null);
+      const warn = [r.reason, drift, r.bankReferenceTemp ? `Referência provisória ${r.bankReference}: registre o número da instituição assim que ele chegar.` : null].filter(Boolean).join(" ");
       return { ok: true, closingId: r.closing?.id ?? null, warning: warn || null };
     }
     if (input.to === "liquidada") {

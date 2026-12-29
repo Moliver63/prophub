@@ -49,7 +49,7 @@ export async function runConnector(p: Partner, ctx: QuoteContext): Promise<Conne
     if (!res.ok) return { type: "pending", source: "API do parceiro", reason: "Cotação automática indisponível. A etapa passou para a equipe.", pendencies: ["Resposta automática do parceiro indisponível."], apiFailed: true, sent: res.outcome === "circuito" || res.outcome === "config" ? undefined : sent };
     const d = res.data;
     // A resposta passa pelo motor único: IOF em reais vira percentual; IR segue a tabela da finalidade.
-    const quote: FxQuote = fxCalc({ direction: ctx.request.direction, amountForeign: ctx.request.amountForeign, rate: d.rate, iofPct: iofPctFromAmount(d.iof, round2(ctx.request.amountForeign * d.rate)), irPct: ctx.tax?.irPct ?? 0, feesBrl: d.fees, referenceRate: out ? ctx.ref.sell : ctx.ref.buy, settlementDays: d.settlementDays });
+    const quote: FxQuote = fxCalc({ direction: ctx.request.direction, amountForeign: ctx.request.amountForeign, rate: d.rate, iofPct: iofPctFromAmount(d.iof, round2(ctx.request.amountForeign * d.rate)), irPct: ctx.tax?.irPct ?? 0, irPtaxD2: ctx.tax?.irPtaxD2, feesBrl: d.fees, referenceRate: out ? ctx.ref.sell : ctx.ref.buy, settlementDays: d.settlementDays });
     quote.iofPct = Math.round(quote.iofPct * 1e4) / 1e4; // só exibição: o valor em reais já saiu exato
     if (d.recipientReceives) quote.recipientReceives = d.recipientReceives;
     return { type: "offer", kind: "proposta", quote, expiresAt: new Date(d.validUntil), source: "API do parceiro", reference: d.reference, pendencies: d.pendencies ?? [], sent, internal: d.costRate != null ? { costRate: d.costRate, institutionFeesBrl: d.institutionFees ?? 0 } : undefined };

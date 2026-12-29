@@ -9,7 +9,7 @@ import { priceFx, rankOffers, summaryText, type FxQuote, type FxRequest, type Pr
 import { env } from "../../env";
 import crypto from "node:crypto";
 import { MANUAL_UNAVAILABLE } from "../../../shared/fxmanual";
-import { taxFor } from "./taxes";
+import { taxWithPtax } from "./taxes";
 import { isTeamRole, isPortfolioRole } from "../../../shared/staff";
 
 /** A consulta automática não trouxe nenhuma oferta. Nada foi gravado; o cliente pode pedir cotação à equipe. */
@@ -84,10 +84,10 @@ export async function simulateFx(params: { direction: "saida" | "entrada"; curre
   if (ref.buy == null || ref.sell == null) return { ok: false as const, reason: "Cotação de referência indisponível no momento." };
   const eligible = (await db.select().from(partners).where(eq(partners.active, true))).filter((p) => p.products.includes("cambio") && p.connectorMode === "parametrizado");
   if (eligible.length === 0) return { ok: false as const, reason: "Nenhuma instituição com condições cadastradas para cotação automática." };
-  const tax = await taxFor(params.purpose, params.direction);
   const request: FxRequest = { direction: params.direction, currency: params.currency as any, amountForeign: params.amountForeign };
   const quotes: { partnerId: number; partnerName: string; effectiveRate: number }[] = [];
   for (const p of eligible) {
+    const tax = await taxWithPtax(params.purpose, params.direction, params.currency);
     const res = await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: String(ref.source).startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol: "SIMULACAO", purpose: params.purpose ?? undefined, tax }).catch(() => null);
     if (res && res.type === "offer" && res.quote) quotes.push({ partnerId: p.id, partnerName: p.name, effectiveRate: res.quote.effectiveRate });
   }
@@ -107,11 +107,10 @@ export async function createFxInquiry(inp: CreateInquiryInput) {
   // Consulta os parceiros antes de gravar: sem nenhuma oferta, nada fica registrado e o cliente pode pedir cotação à equipe.
   const protocol = protocolOf();
   const request: FxRequest = { direction: inp.params.direction, currency: inp.params.currency, amountForeign: inp.params.amountForeign };
-  const tax = await taxFor(inp.params.purpose, inp.params.direction);
   // em paralelo: uma API lenta não soma tempo às outras
   const results = await Promise.all(eligible.map(async (p) => ({
     p,
-    res: await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: ref.source.startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol, purpose: inp.params.purpose, tax, maxSettlementDays: prefs.maxSettlementDays ?? null })
+    res: await runConnector(p, { request, ref: { buy: ref.buy, sell: ref.sell, source: ref.source.startsWith("BCB") ? "PTAX BCB" : ref.source }, protocol, purpose: inp.params.purpose, tax: await taxWithPtax(inp.params.purpose, inp.params.direction, inp.params.currency), maxSettlementDays: prefs.maxSettlementDays ?? null })
       .catch((e: any) => ({ type: "skip" as const, reason: String(e?.message ?? e) })),
   })));
   if (!results.some((r) => r.res.type === "offer")) {

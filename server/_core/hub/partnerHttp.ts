@@ -4,6 +4,7 @@
  * resposta validada em formato estrito, retentativa apenas em falha de rede e disjuntor por instituição.
  * Nenhum segredo, corpo de mensagem ou dado do cliente vai para o log.
  */
+import { bankSharePct } from "./calcbase";
 import crypto from "node:crypto";
 import { z } from "zod";
 import { db } from "../../db";
@@ -114,7 +115,7 @@ async function readLimited(r: Response) {
   return text;
 }
 
-function check(data: QuoteResponseData, q: QuoteRequest, cfg: HttpCfg) {
+function check(data: QuoteResponseData, q: QuoteRequest, cfg: HttpCfg, sharePct: number | null) {
   if (data.protocol !== q.protocol) throw new Fail("formato", "O protocolo da resposta não é o do pedido.");
   if (data.currency !== q.currency) throw new Fail("formato", "A moeda da resposta não é a do pedido.");
   if (new Date(data.validUntil).getTime() <= Date.now() + 30_000) throw new Fail("vencida", "A cotação chegou vencida ou com menos de 30 segundos de validade.");
@@ -122,7 +123,7 @@ function check(data: QuoteResponseData, q: QuoteRequest, cfg: HttpCfg) {
   const expected = q.direction === "saida" ? gross + data.iof + data.fees : gross - data.iof - data.fees;
   if (Math.abs(expected - data.netAmount) > 0.05) throw new Fail("formato", "O valor líquido não fecha com taxa, IOF e tarifas.");
   if (data.costRate == null) return false;
-  const eco = fxEconomics({ direction: q.direction, amountForeign: q.amount, clientRate: data.rate, costRate: data.costRate, institutionFeesBrl: data.institutionFees ?? 0, passedFeesBrl: data.fees });
+  const eco = fxEconomics({ direction: q.direction, amountForeign: q.amount, clientRate: data.rate, costRate: data.costRate, institutionFeesBrl: data.institutionFees ?? 0, passedFeesBrl: data.fees, bankSharePct: sharePct });
   if (eco.operatingMargin >= 0) return false;
   const rel = cfg.marginRelease;
   if (rel && new Date(rel.until).getTime() > Date.now()) return true;
@@ -174,7 +175,7 @@ export async function callPartner(partnerId: number, cfg: HttpCfg, q: QuoteReque
       const fields = [...new Set(parsed.error.issues.flatMap((i: any) => (i.keys ?? [i.path.join(".") || "corpo"])))];
       throw new Fail("formato", `Campos fora do contrato: ${fields.join(", ").slice(0, 160)}.`);
     }
-    result = { ok: true, data: parsed.data, marginReleased: check(parsed.data, q, cfg) };
+    result = { ok: true, data: parsed.data, marginReleased: check(parsed.data, q, cfg, await bankSharePct(partnerId)) };
   } catch (e: any) {
     result = { ok: false, outcome: e instanceof Fail ? e.outcome : "formato", error: e instanceof Fail ? e.message : "Falha ao tratar a resposta." };
   }

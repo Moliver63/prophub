@@ -117,7 +117,7 @@ export default function CalcBasePage() {
 
         <section className="card" style={{ marginTop: 16 }}>
           <h2 className="h3">Por instituição</h2>
-          <p className="muted small">% sobre o spread: a parte do spread que a instituição repassa à casa. Tarifa: valor em reais por operação, guardado para conferência (ainda não entra na repartição).</p>
+          <p className="muted small">% sobre o spread: a parte do spread que a instituição repassa à Propósito. É ela que define a receita de spread nas propostas e nos fechamentos novos. Não tem relação com IOF e IR, que são impostos. Tarifa: valor em reais por operação, guardado para conferência (ainda não entra na repartição).</p>
           <div className="tablewrap"><table><thead><tr><th>Instituição</th><th>% sobre o spread</th><th>Tarifa (R$)</th></tr></thead><tbody>
             {d.cadastro.institutions.map((i) => <tr key={i.id}>
               <td><b>{i.name}</b>{!i.active && <span className="muted small"> (inativa)</span>}</td>

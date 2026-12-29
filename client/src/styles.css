@@ -753,3 +753,6 @@ tr.reversed td { color: var(--muted); text-decoration: line-through; text-decora
 .cx-hist li::before { content: ""; position: absolute; left: -5px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--brass); }
 .cx-hist .when { color: var(--muted); font-size: 12px; }
 .cx-empty { color: var(--muted); font-size: 13.5px; padding: var(--s3) 0; }
+
+/* enquadramento aplicado à operação (equipe) */
+.nature-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-top: 16px; }

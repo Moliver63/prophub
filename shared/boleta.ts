@@ -19,6 +19,8 @@ export interface BoletaInput {
   tariffMode?: "Isenta" | "Manual em BRL" | "Tarifa cadastrada" | "Regra da planilha";
   tariff?: number;
   ptax?: number;
+  /** PTAX de D-2 da moeda, buscada pelo servidor; exigida quando há IR */
+  irPtaxD2?: number | null;
 }
 
 export interface BoletaResult {
@@ -33,6 +35,9 @@ export interface BoletaResult {
   total: number;
   difference: number;
   incoming: boolean;
+  /** só com IR: taxa usada na base do IR e a PTAX de D-2 comparada */
+  irRate?: number;
+  irPtaxD2?: number;
 }
 
 /** Tarifa cadastrada da instituição (partners.config.cambio): em reais e/ou em moeda estrangeira. */
@@ -68,7 +73,7 @@ export function calcBoleta(b: BoletaInput, inst?: InstitutionFee | null): Boleta
     fee = (inst.feeBrl ?? 0) + (inst.feeForeign ?? 0) * (feeRate || 0);
   }
   const foreign = foreignFromFixedBrl(b.amount, fee, b.fixedIof, conversion);
-  const irPct = Number(b.ir);
-  const q = fxCalc({ direction: incoming ? "entrada" : "saida", amountForeign: foreign, rate: conversion, iofPct: b.quoteIof, irPct, feesBrl: fee, settlementDays: 0 });
-  return { entry, exit, conversion, foreign, gross: q.gross, iof: q.iof, ir: q.ir, fee: q.fees, total: q.finalCost, difference: q.finalCost - b.amount, incoming };
+  const irPct = incoming ? 0 : Number(b.ir); // IR só existe na saída
+  const q = fxCalc({ direction: incoming ? "entrada" : "saida", amountForeign: foreign, rate: conversion, iofPct: b.quoteIof, irPct, irPtaxD2: b.irPtaxD2, feesBrl: fee, settlementDays: 0 });
+  return { entry, exit, conversion, foreign, gross: q.gross, iof: q.iof, ir: q.ir, fee: q.fees, total: q.finalCost, difference: q.finalCost - b.amount, incoming, irRate: q.irRate, irPtaxD2: q.irPtaxD2 };
 }

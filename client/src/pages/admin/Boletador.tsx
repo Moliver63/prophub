@@ -29,7 +29,7 @@ export default function Boletador() {
     if (!f.bank) return setErr("Escolha a instituição.");
     if (!f.fixedIof.trim() || !f.quoteIof.trim()) return setErr("Informe o IOF ou escolha a finalidade para usar a alíquota cadastrada.");
     try {
-      setRes(await calc.mutateAsync({ type: f.type as any, currency: f.currency, amount, priceMode: f.priceMode as any, rate: n(f.rate), spread: n(f.spread), clientRate: n(f.clientRate), bank: f.bank, fixedIof: parseNum(f.fixedIof), quoteIof: parseNum(f.quoteIof), ir: f.ir as any, tariffMode: f.tariffMode as any, tariff: n(f.tariff), ptax: n(f.ptax) }) as BoletaResult);
+      setRes(await calc.mutateAsync({ type: f.type as any, currency: f.currency, amount, priceMode: f.priceMode as any, rate: n(f.rate), spread: n(f.spread), clientRate: n(f.clientRate), bank: f.bank, fixedIof: parseNum(f.fixedIof), quoteIof: parseNum(f.quoteIof), ir: (f.type === "Saída" ? f.ir : "0") as any, tariffMode: f.tariffMode as any, tariff: n(f.tariff), ptax: n(f.ptax) }) as BoletaResult);
     } catch (x) { setErr(errMsg(x)); }
   };
   const p = ptax.data;
@@ -46,7 +46,7 @@ export default function Boletador() {
           <Field label="Spread (%)"><input value={f.spread} onChange={set("spread")} inputMode="decimal" /></Field></> : <Field label="Taxa do cliente" className="full"><input value={f.clientRate} onChange={set("clientRate")} inputMode="decimal" /></Field>}
         <Field label="IOF do BRL FIXED (%)"><input value={f.fixedIof} onChange={set("fixedIof")} inputMode="decimal" /></Field>
         <Field label="IOF da cotação (%)"><input value={f.quoteIof} onChange={set("quoteIof")} inputMode="decimal" /></Field>
-        <Field label="IR da cotação (%)"><select value={f.ir} onChange={set("ir")}><option>0</option><option>15</option><option>25</option></select></Field>
+        {f.type === "Saída" && <Field label="IR da cotação (%)"><select value={f.ir} onChange={set("ir")}><option>0</option><option>15</option><option>25</option></select></Field>}
         <Field label="Tarifa"><select value={f.tariffMode} onChange={set("tariffMode")}><option>Isenta</option><option>Manual em BRL</option><option>Tarifa cadastrada</option></select></Field>
         {f.tariffMode === "Manual em BRL" && <Field label="Tarifa manual (BRL)"><input value={f.tariff} onChange={set("tariff")} inputMode="decimal" /></Field>}
         {f.tariffMode === "Tarifa cadastrada" && f.currency !== "USD" && !!bank?.fee.feeForeign && <Field label="PTAX USD D-1 (BRL)"><input value={f.ptax} onChange={set("ptax")} inputMode="decimal" /></Field>}
@@ -55,7 +55,7 @@ export default function Boletador() {
         {res.entry != null && <><div><dt>Taxa de entrada</dt><dd>{num(res.entry, 4)}</dd></div><div><dt>Taxa de saída</dt><dd>{num(res.exit!, 4)}</dd></div></>}
         <div><dt>Taxa aplicada (BRL por {f.currency})</dt><dd>{num(res.conversion, 4)}</dd></div>
         <div><dt>Valor em moeda estrangeira</dt><dd>{f.currency} {fx(res.foreign, f.currency)}</dd></div>
-        <div><dt>Valor bruto em reais</dt><dd>{brl(res.gross)}</dd></div><div><dt>IOF na cotação</dt><dd>{brl(res.iof)}</dd></div><div><dt>IR na cotação</dt><dd>{brl(res.ir)}</dd></div><div><dt>Tarifa</dt><dd>{brl(res.fee)}</dd></div>
+        <div><dt>Valor bruto em reais</dt><dd>{brl(res.gross)}</dd></div><div><dt>IOF na cotação</dt><dd>{brl(res.iof)}</dd></div>{!res.incoming && <div><dt>IR na cotação{res.irRate != null && res.irPtaxD2 != null ? ` (base a ${num(res.irRate, 4)}, ${res.irRate > res.conversion ? "PTAX de venda D-2" : `taxa do cliente, maior que a PTAX D-2 de ${num(res.irPtaxD2, 4)}`})` : ""}</dt><dd>{brl(res.ir)}</dd></div>}<div><dt>Tarifa</dt><dd>{brl(res.fee)}</dd></div>
         {Math.abs(res.difference) >= 0.005 && <div><dt>Diferença para o BRL FIXED</dt><dd>{brl(res.difference)}</dd></div>}
         <div className="total"><dt>{res.incoming ? "Total crédito estimado" : "Total débito estimado"}</dt><dd>{brl(res.total)}</dd></div></dl>}</div>
     </div></>);

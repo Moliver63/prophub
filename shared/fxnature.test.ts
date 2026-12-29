@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ANNEX_III, ANNEX_IV, annexFor, natureError, natureRecord, findNature, NATURE_CATALOG_VERSION } from "./fxnature";
+import { ANNEX_III, ANNEX_IV, annexFor, natureError, natureRecord, findNature, NATURE_CATALOG_VERSION, MANUAL_NATURE_SOURCE } from "./fxnature";
 
 test("catálogo: 10 códigos no Anexo III, 95 no IV, sem repetição dentro do anexo", () => {
   assert.equal(ANNEX_III.length, 10);
@@ -42,4 +42,13 @@ test("registro guarda anexo, descrição e versão do catálogo", () => {
   assert.equal(r.code, "12995"); assert.equal(r.annex, "III"); assert.equal(r.label, findNature("III", "12995")!.label);
   assert.equal(r.usdEquivalent, 12_000.46); assert.equal(r.catalogVersion, NATURE_CATALOG_VERSION);
   assert.equal(r.subnature, "Importação antecipada até 180 dias");
+});
+
+test("enquadramento fora do catálogo: inserido à mão como o banco informou", () => {
+  const n = { code: "99999", manual: true, label: "Operação especial informada pelo banco", usdEquivalent: 60000, reviewNote: "Mesa do banco, 29/12" };
+  assert.match(natureError({ ...n, manual: false })!, /não está no Anexo/);
+  assert.equal(natureError(n), null);
+  assert.match(natureError({ ...n, label: "" })!, /Descreva/);
+  const r = natureRecord(n);
+  assert.deepEqual([r.code, r.label, r.manual, r.annex, r.catalogVersion], ["99999", n.label, true, "IV", MANUAL_NATURE_SOURCE]);
 });

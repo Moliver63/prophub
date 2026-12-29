@@ -371,6 +371,8 @@ export const proposalVersions = pgTable("proposal_versions", {
   internalNote: text("internal_note"),
   /** enquadramento cambial desta versão (shared/fxnature.ts): sem ele não há proposta firme */
   nature: jsonb("nature").$type<Record<string, any>>(),
+  /** natureza sem IOF e/ou sem IR, marcada pela equipe: { iof, ir, reason } (shared/fxbank.ts) */
+  taxExempt: jsonb("tax_exempt").$type<{ iof: boolean; ir: boolean; reason: string }>(),
   createdById: integer("created_by_id").references(() => users.id),
   createdBy: text("created_by").notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),

@@ -222,3 +222,9 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - A pedido do Michel (ligação): "Falta fazer" no Início do Master e resumo por e-mail. `shared/pending.ts`, `server/_core/hub/pending.ts`, rotas `hub.pending` (Master) e `hub.fxRules` (equipe). Estado do e-mail em `app_settings` (`pending_reminder`). Sem deploy.
 - A pedido do Michel (ligação), travas sem engessar: `restrictManualFx` (`manualFxError`, `touchesClosedFx`; rotas `admin.addClosing` e `crm.save`) e `requireBankReference` (`settle`), ligadas por padrão e na mão do Master. `lockReference` evita número de contratação repetido em gravação simultânea. Testes em `server/tests/travas.test.ts`. Sem migração. Sem deploy.
 - **Publicado em 28/12/2026** com autorização do Michel: main em f86fc7a, inicialização sem erro no log; "Falta fazer" conferido no ar com 3 itens.
+
+## Sessão 30 (29/12/2026): respostas do Eduardo (ramo respostas-eduardo-dez29)
+- IR só na saída, pela maior entre taxa final do cliente e PTAX de venda D-2 (motor, proposta, consulta automática, API de instituição, Boletador, MCP). Entrada sem IR.
+- % do spread repassado por banco define a receita de spread (`fxEconomics`, `bankSharePct` da Base de cálculo). A alíquota de imposto por banco, feita na primeira leitura, foi retirada antes de publicar.
+- Opção de operação sem IOF e/ou sem IR com motivo; enquadramento manual editável; removida da documentação a menção à simplificação por faixa de valor.
+- Testes: `server/tests/eduardo.test.ts`, `shared/fxengine.test.ts`, `shared/fxnature.test.ts`. Migração 0025 aditiva (`tax_exempt`). Sem deploy.

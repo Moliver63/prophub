@@ -13,6 +13,7 @@ Pedido de 28/12/2026: **manter a conta de hoje e só tornar editáveis os percen
 - Imposto da casa, desconto-base, fatia 1, fatia 2 com a partilha entre sócios, % de cada instituição sobre o spread e tarifa, % e retenção de cada parceiro comercial.
 - Conta (`shared/calcbase.ts`, `calcSplit`): lucro da casa = spread × % da instituição × (1 − imposto); base = lucro × (1 − desconto-base); fatias e comissão do parceiro saem da base; a comissão desconta a retenção.
 - Com tudo preenchido, o fechamento guarda a repartição em `closings.economics.calcSplit`, com os percentuais e a versão usados. Incompleta, fica marcada como incompleta, **sem travar e sem aviso**. Não muda a receita, as margens nem as comissões do fechamento.
+- **Exceção desde 29/12/2026**: o % sobre o spread de cada instituição define a receita de spread das propostas e dos fechamentos novos (ver FLUXO_CAMBIO.md). O resto da repartição continua só informativo.
 
 ## Histórico e versões
 - A base fica em `app_settings` (chave `calc_base`, com número de versão).
