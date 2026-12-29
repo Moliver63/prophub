@@ -6,7 +6,7 @@ import { TRPCError } from "@trpc/server";
 import { db } from "../../db";
 import { partners, partnerApiCalls } from "../../schema";
 import { router, masterProcedure, staffProcedure, audit } from "../trpc";
-import { getQuote } from "../integrations/ptax";
+import { getQuote, getPtaxD2, ptaxSide } from "../integrations/ptax";
 import { priceFx, type PartnerPricing } from "../../../shared/fx";
 import { pricingWith } from "./connectors";
 import { defaultSpreadPct } from "./calcbase";
@@ -114,7 +114,7 @@ export const connectorsRouter = router({
     const tax = (await listTaxRates()).find((t) => t.active && t.direction === "saida");
     if (!tax) return { ok: false, detail: "Cadastre ao menos uma alíquota em Alíquotas e comissões." };
     try {
-      const q = priceFx({ direction: "saida", currency: "USD", amountForeign: 1000 }, { buy: ref.buy, sell: ref.sell }, pricingWith(p as any, await defaultSpreadPct()), { iofPct: Number(tax.iofPct), irPct: tax.irPct as 0 | 15 | 25 });
+      const q = priceFx({ direction: "saida", currency: "USD", amountForeign: 1000 }, { buy: ref.buy, sell: ref.sell }, pricingWith(p as any, await defaultSpreadPct()), { iofPct: Number(tax.iofPct), irPct: tax.irPct as 0 | 15 | 25, irPtaxD2: tax.irPct > 0 ? ptaxSide(await getPtaxD2("USD"), "saida") : null });
       return { ok: true, detail: `Envio de USD 1.000 (${tax.purpose}): taxa ${q.rate.toFixed(4)}, custo total R$ ${q.finalCost.toFixed(2).replace(".", ",")}, D+${q.settlementDays}.` };
     } catch (e: any) { return { ok: false, detail: String(e.message) }; }
   }),

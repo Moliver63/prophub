@@ -1,7 +1,7 @@
 /** "Falta fazer" do Master: junta os fatos do banco, mostra no painel e manda o resumo por e-mail. Regras em shared/pending.ts. */
 import { and, eq, isNull, isNotNull, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { appSettings, closings, customsPendencies, fxBankApprovals, fxBankInstructions, fxTaxRates, inquiries, operations, partners, users } from "../../schema";
+import { appSettings, closings, customsPendencies, fxBankApprovals, fxBankInstructions, fxBankTaxRates, fxTaxRates, inquiries, operations, partners, users } from "../../schema";
 import { env } from "../../env";
 import { sendMail, mailLayout } from "../integrations/notify";
 import { getFxRules } from "./bank";
@@ -14,7 +14,10 @@ const count = sql<number>`count(*)::int`;
 
 export async function pendingItems() {
   const rules = await getFxRules();
-  const rates = await db.select({ purpose: fxTaxRates.purpose, direction: fxTaxRates.direction }).from(fxTaxRates).where(eq(fxTaxRates.active, true));
+  const rates = [
+    ...(await db.select({ purpose: fxTaxRates.purpose, direction: fxTaxRates.direction }).from(fxTaxRates).where(eq(fxTaxRates.active, true))),
+    ...(await db.select({ purpose: fxBankTaxRates.purpose, direction: fxBankTaxRates.direction }).from(fxBankTaxRates).where(eq(fxBankTaxRates.active, true))),
+  ];
   const rows = await db.select({ protocol: inquiries.protocol, params: inquiries.params, clientId: inquiries.clientId, mode: inquiries.requestMode, op: operations.status })
     .from(inquiries).leftJoin(operations, eq(operations.inquiryId, inquiries.id)).where(eq(inquiries.product, "cambio"));
   const requests = rows.filter((r) => r.mode === "manual" && !r.op);

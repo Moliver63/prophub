@@ -15,7 +15,8 @@ import { inquiries, offers, operations, caseEvents, dataFlows, partners, proposa
 import { natureError, natureRecord, type NatureInput } from "../../../shared/fxnature";
 import { proposalError, proposalEconomics, proposalQuote, validityError } from "../../../shared/fxmanual";
 import { computeCommissions, type Party } from "../../../shared/commission";
-import type { IrPct } from "../../../shared/fxengine";
+import { IR_PTAX_MISSING, type IrPct } from "../../../shared/fxengine";
+import { getPtaxD2, ptaxSide } from "../integrations/ptax";
 import { HOUSE_NAME, isHouse } from "./manual";
 import { closingGateError, taxGateError, getFxRules } from "./bank";
 import { splitForClosingTx } from "./calcbase";
@@ -63,6 +64,14 @@ function checkNature(n: NatureInput | null | undefined, params: any) {
 
 /** Grava uma nova versão de proposta. Nunca sobrescreve: a anterior fica registrada como substituída. */
 export async function saveProposal(inp: ProposalSave, user: User) {
+  // IR: a PTAX de D-2 vem do Banco Central, no servidor, antes da transação; a tela só mostra a prévia
+  let irPtaxD2: number | null = null;
+  if (inp.irPct > 0) {
+    const [q] = await db.select({ params: inquiries.params }).from(inquiries).where(eq(inquiries.id, inp.inquiryId)).limit(1);
+    const qp = q?.params as any;
+    irPtaxD2 = qp ? ptaxSide(await getPtaxD2(String(qp.currency)), qp.direction) : null;
+    if (qp && !irPtaxD2) throw new FlowError(IR_PTAX_MISSING);
+  }
   const out = await db.transaction(async (tx) => {
     await lockInquiry(tx, inp.inquiryId);
     const [inq] = await tx.select().from(inquiries).where(eq(inquiries.id, inp.inquiryId)).limit(1);
@@ -89,11 +98,11 @@ export async function saveProposal(inp: ProposalSave, user: User) {
     if (!manual && offer && offer.partnerId !== inst.id) throw new FlowError("Em oferta de parceiro, a instituição de origem é o próprio parceiro.");
 
     const ref = inq.referenceRate as any;
-    const pin = { direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: inp.clientRate, costRate: inp.costRate ?? null, iofPct: inp.iofPct, irPct: inp.irPct, institutionFeesBrl: inp.institutionFeesBrl, passedFeesBrl: inp.passedFeesBrl, settlementDays: inp.settlementDays, referenceRate: ref ? (p.direction === "saida" ? ref.sell : ref.buy) : null };
+    const pin = { direction: p.direction, amountForeign: Number(p.amountForeign), clientRate: inp.clientRate, costRate: inp.costRate ?? null, iofPct: inp.iofPct, irPct: inp.irPct, irPtaxD2, institutionFeesBrl: inp.institutionFeesBrl, passedFeesBrl: inp.passedFeesBrl, settlementDays: inp.settlementDays, referenceRate: ref ? (p.direction === "saida" ? ref.sell : ref.buy) : null };
     const err = proposalError(pin) ?? validityError(inp.validUntil);
     if (err) throw new FlowError(err);
     if (manual && pin.costRate == null) throw new FlowError("Informe a taxa de custo da instituição.");
-    const taxErr = await taxGateError(tx, { purpose: p.purpose, direction: p.direction, iofPct: inp.iofPct, irPct: inp.irPct });
+    const taxErr = await taxGateError(tx, { purpose: p.purpose, direction: p.direction, iofPct: inp.iofPct, irPct: inp.irPct, partnerId: inst.id });
     if (taxErr) throw new FlowError(taxErr);
     const quote = proposalQuote(pin);
     if (!(quote.finalCost > 0)) throw new FlowError("As tarifas repassadas superam o valor da operação. Confira os valores.");
@@ -147,6 +156,33 @@ async function housePartnerTx(tx: Tx) {
   // criado dentro da mesma transação: chamar o db global aqui travaria a conexão única do PGlite
   const [n] = await tx.insert(partners).values({ name: HOUSE_NAME, kind: "corretora_cambio", roles: [], products: ["cambio"], active: false, connectorMode: "manual", config: { house: true } }).returning();
   return n;
+}
+
+/**
+ * Troca o enquadramento da operação sem criar proposta nova: não muda taxa, imposto nem total.
+ * Grava na versão confirmada (ou vigente), na operação e no fechamento, quando já existem.
+ */
+export async function updateNature(inquiryId: number, n: NatureInput, user: User) {
+  return db.transaction(async (tx) => {
+    await lockInquiry(tx, inquiryId);
+    const [inq] = await tx.select().from(inquiries).where(eq(inquiries.id, inquiryId)).limit(1);
+    if (!inq) throw new FlowError("Consulta não encontrada.");
+    const after = checkNature(n, inq.params);
+    const [op] = await tx.select().from(operations).where(eq(operations.inquiryId, inquiryId)).limit(1);
+    if (!op) throw new FlowError("Envie a proposta primeiro: o enquadramento é registrado nela.");
+    if (op.status === "cancelada") throw new FlowError("Operação cancelada não recebe novo enquadramento.");
+    const [v] = await tx.select().from(proposalVersions).where(op.confirmedVersionId ? eq(proposalVersions.id, op.confirmedVersionId) : and(eq(proposalVersions.offerId, op.offerId), isNull(proposalVersions.supersededAt))).limit(1);
+    if (!v) throw new FlowError("Envie a proposta primeiro: o enquadramento é registrado nela.");
+    await tx.update(proposalVersions).set({ nature: after as any }).where(eq(proposalVersions.id, v.id));
+    const closed = ["contratada", "liquidada"].includes(op.status);
+    if (closed) {
+      await tx.update(operations).set({ nature: after as any, updatedAt: new Date() }).where(eq(operations.id, op.id));
+      const [c] = await tx.select().from(closings).where(eq(closings.inquiryId, inquiryId)).limit(1);
+      if (c) await tx.update(closings).set({ economics: { ...((c.economics as any) ?? {}), nature: after } as any }).where(eq(closings.id, c.id));
+    }
+    await tx.insert(caseEvents).values({ inquiryId, operationId: op.id, stepKey: "proposta", label: `Enquadramento atualizado: ${after.code} (${after.label})`, owner: "hub", actor: user.email });
+    return { versionId: v.id, before: (v.nature ?? op.nature ?? null) as unknown, after, closed };
+  });
 }
 
 /** Versão vigente (não substituída) de uma oferta. */
@@ -253,7 +289,7 @@ export async function closeWithInstitution(inquiryId: number, user: User, a: Clo
     const gate = await closingGateError(tx, { clientId: inq.clientId, partnerId: v.partnerId, direction: (inq.params as any).direction, amountForeign: Number((inq.params as any).amountForeign), currency: String((inq.params as any).currency) });
     if (gate) throw new FlowError(gate);
     // trava fiscal: a tabela pode ter mudado depois da proposta, e a proposta firme da API não passa pelo formulário
-    const taxErr = await taxGateError(tx, { purpose: (inq.params as any).purpose, direction: (inq.params as any).direction, iofPct: Number(v.iofPct), irPct: v.irPct });
+    const taxErr = await taxGateError(tx, { purpose: (inq.params as any).purpose, direction: (inq.params as any).direction, iofPct: Number(v.iofPct), irPct: v.irPct, partnerId: v.partnerId });
     if (taxErr) throw new FlowError(taxErr);
     const typed = (a.bankReference ?? "").trim();
     if (typed && v.partnerId) {

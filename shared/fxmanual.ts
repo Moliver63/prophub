@@ -26,6 +26,8 @@ export interface ProposalInput {
   costRate?: number | null;
   iofPct: number;
   irPct: number;
+  /** PTAX de D-2 para a base do IR; o servidor sempre usa a dele */
+  irPtaxD2?: number | null;
   /** tarifas que a instituição cobra da Propósito (internas) */
   institutionFeesBrl: number;
   /** tarifas cobradas do cliente */
@@ -54,7 +56,7 @@ export function validityError(until: Date | string | null | undefined, now = Dat
 
 /** Cotação vista pelo cliente, pelo motor único. */
 export function proposalQuote(p: ProposalInput): FxQuote {
-  return fxCalc({ direction: p.direction, amountForeign: p.amountForeign, rate: p.clientRate, iofPct: p.iofPct, irPct: p.irPct, feesBrl: p.passedFeesBrl, referenceRate: p.referenceRate, settlementDays: p.settlementDays });
+  return fxCalc({ direction: p.direction, amountForeign: p.amountForeign, rate: p.clientRate, iofPct: p.iofPct, irPct: p.irPct, irPtaxD2: p.irPtaxD2, feesBrl: p.passedFeesBrl, referenceRate: p.referenceRate, settlementDays: p.settlementDays });
 }
 
 /** Resultado previsto da Propósito (interno). Sem taxa de custo, não há margem a calcular. */

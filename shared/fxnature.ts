@@ -10,6 +10,9 @@
 
 export const NATURE_CATALOG_VERSION = "manual-v001-2026-12-22 (Res. BCB 277/2022 consolidada em 09/10/2026)";
 
+/** Origem gravada no enquadramento inserido à mão. Não há fonte para puxar automático: quem fornece é o banco. */
+export const MANUAL_NATURE_SOURCE = "informado pelo banco (inserção manual)";
+
 /** Até e inclusive este valor em USD vale o Anexo III; acima, o Anexo IV. */
 export const ANNEX_III_LIMIT_USD = 50_000;
 
@@ -138,6 +141,9 @@ export function annexFor(usdEquivalent: number, opts: { preferIV?: boolean; bank
 /** O enquadramento que a equipe registra numa proposta firme. */
 export interface NatureInput {
   code: string;
+  /** enquadramento fora do catálogo, fornecido pelo banco e digitado pela equipe: código e descrição como o banco informou */
+  manual?: boolean;
+  label?: string | null;
   usdEquivalent: number;
   /** como a equivalência em USD foi obtida (ex.: "PTAX D-1 do banco", "moeda já em USD") */
   usdSource?: string | null;
@@ -148,16 +154,20 @@ export interface NatureInput {
   /** validação do banco ou da Compliance, exigida nos casos especiais */
   reviewNote?: string | null;
 }
-export interface NatureRecord extends NatureInput { annex: Annex; label: string; catalogVersion: string }
+export interface NatureRecord extends NatureInput { annex: Annex; label: string; manual?: boolean; catalogVersion: string }
 
 /** Erro em português ou null. Sem enquadramento válido não há cotação firme (manual, item 5.1). */
 export function natureError(n: Partial<NatureInput> | null | undefined): string | null {
   if (!n || !String(n.code ?? "").trim()) return "Informe a natureza da operação (código do Banco Central). Sem enquadramento não há proposta firme.";
   if (!(Number(n.usdEquivalent) > 0)) return "Informe o valor equivalente em dólares, para definir o anexo.";
   if (n.preferIV && !n.bankAgreed && Number(n.usdEquivalent) <= ANNEX_III_LIMIT_USD) return "O Anexo IV abaixo de US$ 50 mil só vale com a concordância do banco. Marque a concordância ou use o Anexo III.";
+  if (n.manual) {
+    if (!/^[A-Za-z0-9./-]{2,20}$/.test(String(n.code).trim())) return "Código do enquadramento: use de 2 a 20 letras ou números, como o banco informou.";
+    return (n.label ?? "").trim().length < 3 ? "Descreva o enquadramento como o banco informou." : null;
+  }
   const annex = annexFor(Number(n.usdEquivalent), n);
   const found = findNature(annex, String(n.code));
-  if (!found) return `O código ${String(n.code).trim()} não está no Anexo ${annex} ${annex === "III" ? "(até US$ 50 mil)" : "(acima de US$ 50 mil)"} do catálogo vigente. Confira o valor equivalente e o código.`;
+  if (!found) return `O código ${String(n.code).trim()} não está no Anexo ${annex} ${annex === "III" ? "(até US$ 50 mil)" : "(acima de US$ 50 mil)"} do catálogo vigente. Confira o valor equivalente e o código, ou insira o enquadramento informado pelo banco.`;
   if (found.review && !(n.reviewNote ?? "").trim()) return `Natureza ${found.code} (${found.label}): ${found.review}`;
   return null;
 }
@@ -165,9 +175,9 @@ export function natureError(n: Partial<NatureInput> | null | undefined): string 
 /** Registro completo para gravar na proposta: anexo, descrição e versão do catálogo usados naquele momento. */
 export function natureRecord(n: NatureInput): NatureRecord {
   const annex = annexFor(Number(n.usdEquivalent), n);
-  const found = findNature(annex, n.code)!;
+  const found = n.manual ? { code: n.code.trim(), label: n.label!.trim() } : findNature(annex, n.code)!;
   return {
-    code: found.code, label: found.label, annex, catalogVersion: NATURE_CATALOG_VERSION, usdEquivalent: Math.round(Number(n.usdEquivalent) * 100) / 100,
+    code: found.code, label: found.label, annex, ...(n.manual ? { manual: true } : {}), catalogVersion: n.manual ? MANUAL_NATURE_SOURCE : NATURE_CATALOG_VERSION, usdEquivalent: Math.round(Number(n.usdEquivalent) * 100) / 100,
     usdSource: n.usdSource?.trim() || null, preferIV: !!n.preferIV, bankAgreed: !!n.bankAgreed, subnature: n.subnature?.trim() || null, reviewNote: n.reviewNote?.trim() || null,
   };
 }

@@ -6,7 +6,7 @@ import { calcBoleta } from "./boleta";
 import { proposalQuote } from "./fxmanual";
 
 // alíquotas fictícias de teste
-const T = { iofPct: 1.1, irPct: 15 as const };
+const T = { iofPct: 1.1, irPct: 15 as const, irPtaxD2: 5.1 };
 
 test("IR por gross-up: 15% vira fator 15/85 e 25% vira 25/75", () => {
   assert.ok(Math.abs(irFactor(15) - 15 / 85) < 1e-12);
@@ -15,7 +15,7 @@ test("IR por gross-up: 15% vira fator 15/85 e 25% vira 25/75", () => {
 });
 
 test("valores arredondados ao centavo e custo efetivo coerente", () => {
-  const q = fxCalc({ direction: "saida", amountForeign: 1234.56, rate: 5.4321, iofPct: 1.1, irPct: 15, feesBrl: 10, settlementDays: 1 });
+  const q = fxCalc({ direction: "saida", amountForeign: 1234.56, rate: 5.4321, iofPct: 1.1, irPct: 15, irPtaxD2: 5.4, feesBrl: 10, settlementDays: 1 });
   for (const k of ["gross", "iof", "ir", "fees", "finalCost"] as const) assert.equal(Math.round(q[k] * 100) / 100, q[k]);
   assert.equal(q.finalCost, Math.round((q.gross + q.iof + q.ir + q.fees) * 100) / 100);
   assert.ok(Math.abs(q.effectiveRate - q.finalCost / 1234.56) < 1e-9);
@@ -35,12 +35,12 @@ test("validações comuns", () => {
 
 test("os quatro caminhos usam o mesmo motor: mesmo dado, mesmo total", () => {
   const amount = 10000, rate = 5.2, fees = 30;
-  const engine = fxCalc({ direction: "saida", amountForeign: amount, rate, iofPct: T.iofPct, irPct: T.irPct, feesBrl: fees, settlementDays: 1 });
+  const engine = fxCalc({ direction: "saida", amountForeign: amount, rate, iofPct: T.iofPct, irPct: T.irPct, irPtaxD2: T.irPtaxD2, feesBrl: fees, settlementDays: 1 });
   // consulta automática (spread 0 sobre a referência = mesma taxa)
   const auto = priceFx({ direction: "saida", currency: "USD", amountForeign: amount }, { buy: rate, sell: rate }, { spreadPct: 0, feeBrl: fees, feeForeign: 0, settlementDays: 1, validityMinutes: 15 }, T);
   assert.equal(auto.finalCost, engine.finalCost);
   // proposta da equipe
-  const manual = proposalQuote({ direction: "saida", amountForeign: amount, clientRate: rate, iofPct: T.iofPct, irPct: T.irPct, institutionFeesBrl: 0, passedFeesBrl: fees, settlementDays: 1 });
+  const manual = proposalQuote({ direction: "saida", amountForeign: amount, clientRate: rate, iofPct: T.iofPct, irPct: T.irPct, irPtaxD2: T.irPtaxD2, institutionFeesBrl: 0, passedFeesBrl: fees, settlementDays: 1 });
   assert.equal(manual.finalCost, engine.finalCost);
   // Boletador (BRL fixo, regra da planilha: o IR não entra na conta inversa, então comparamos sem IR)
   const noIr = fxCalc({ direction: "saida", amountForeign: amount, rate, iofPct: T.iofPct, irPct: 0, feesBrl: fees, settlementDays: 0 });
@@ -75,4 +75,21 @@ test("Boletador: tarifa cadastrada vem da instituição, sem tabela no código",
   assert.throws(() => calcBoleta(args, null), /tarifa cadastrada/);
   const r = calcBoleta(args, { feeBrl: 0, feeForeign: 25 });
   assert.equal(r.fee, 125);
+});
+
+test("IR: base na maior entre a taxa de fechamento e a PTAX de D-2; IOF e valor convertido não mudam", () => {
+  const base = { direction: "saida" as const, amountForeign: 10000, iofPct: 1, irPct: 15, feesBrl: 0, settlementDays: 1 };
+  const a = fxCalc({ ...base, rate: 5.5, irPtaxD2: 5.4 }); // (a) fechamento maior
+  assert.deepEqual([a.irRate, a.gross, a.iof, a.ir, a.finalCost], [5.5, 55000, 550, 9705.88, 65255.88]);
+  const b = fxCalc({ ...base, rate: 5.5, irPtaxD2: 5.6 }); // (b) PTAX D-2 maior
+  assert.deepEqual([b.irRate, b.gross, b.iof, b.ir, b.finalCost], [5.6, 55000, 550, 9882.35, 65432.35]);
+  assert.throws(() => fxCalc({ ...base, rate: 5.5 }), /D-2/);
+  assert.equal(fxCalc({ ...base, rate: 5.5, irPct: 0 }).irRate, undefined);
+});
+
+test("saída soma os impostos; entrada desconta os mesmos impostos", () => {
+  const base = { amountForeign: 10000, rate: 5.5, iofPct: 1, irPct: 15, irPtaxD2: 5.4, feesBrl: 0, settlementDays: 1 };
+  const out = fxCalc({ ...base, direction: "saida" }), inn = fxCalc({ ...base, direction: "entrada" });
+  assert.equal(out.finalCost, 55000 + 550 + 9705.88);
+  assert.equal(inn.finalCost, 55000 - 550 - 9705.88);
 });

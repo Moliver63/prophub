@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { db } from "../../db";
 import { quotesCache } from "../../schema";
 import type { PtaxReference } from "../../../shared/calcbase";
@@ -191,6 +191,29 @@ export async function getOnDate(symbol: string, date: string) {
     return { ok: true as const, symbol, requested: date, date: hit.row.date, exact: hit.exact, buy: hit.row.buy, sell: hit.row.sell, bulletins: full.bulletins, prevDate: hit.prev?.date ?? null, day: delta(hit.prev?.sell, hit.row.sell), source: SOURCE() };
   } catch { return { ok: false as const, error: "O Banco Central não respondeu agora. Tente de novo em instantes." }; }
 }
+
+/** PTAX de fechamento de dois dias úteis para trás. Dia útil é dia com boletim do Banco Central: feriado não conta. */
+export interface PtaxD2 { buy: number; sell: number; date: string }
+/** Penúltimo dia com boletim antes de hoje: o último é D-1, o anterior é D-2. */
+export const pickD2 = <T extends { date: string }>(rows: T[], today: string): T | null => rows.filter((r) => r.date < today).sort((a, b) => a.date.localeCompare(b.date)).at(-2) ?? null;
+export async function getPtaxD2(symbol: string, now = new Date()): Promise<PtaxD2 | null> {
+  const today = now.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const back = (n: number) => iso(new Date(new Date(today + "T12:00:00Z").getTime() - n * 86400000));
+  const key = `${symbol}@D2:${today}`; // muda com o dia: nunca serve uma leitura de outra data
+  const dev = !!process.env.FX_REF_OVERRIDE;
+  if (!dev) {
+    const [c] = await db.select().from(quotesCache).where(eq(quotesCache.symbol, key)).limit(1);
+    if (c?.buy && c.sell && c.refDate) return { buy: Number(c.buy), sell: Number(c.sell), date: c.refDate };
+  }
+  try {
+    const hit = pickD2(await fetchPeriod(symbol, back(15), back(1)), today); if (!hit) return null;
+    if (!dev) await db.delete(quotesCache).where(like(quotesCache.symbol, `${symbol}@D2:%`));
+    if (!dev) await db.insert(quotesCache).values({ symbol: key, buy: String(hit.buy), sell: String(hit.sell), refDate: hit.date, source: "BCB PTAX D-2", fetchedAt: new Date() }).onConflictDoNothing();
+    return { buy: hit.buy, sell: hit.sell, date: hit.date };
+  } catch { return null; }
+}
+/** Lado da PTAX no sentido da operação, como no resto do site: venda na remessa, compra no recebimento. */
+export const ptaxSide = (q: { buy: number; sell: number } | null, direction: string) => (q ? (direction === "saida" ? q.sell : q.buy) : null);
 
 /** Faixa de cotações: último fechamento e variação contra o dia anterior, de todas as moedas. */
 export async function getTicker() {

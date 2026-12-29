@@ -17,8 +17,15 @@ export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 10
 /** Fator do IR sobre o valor bruto, com gross-up: alíquota ÷ (1 − alíquota). */
 export const irFactor = (irPct: number) => (irPct > 0 ? irPct / 100 / (1 - irPct / 100) : 0);
 
-/** Alíquotas de uma finalidade, como vêm da tabela. */
-export interface TaxRate { iofPct: number; irPct: IrPct }
+/**
+ * Taxa que converte a base do IR (definição da operação, 29/12/2026): a maior entre a taxa de fechamento e a PTAX de D-2
+ * (dois dias úteis para trás). Vale só para o IR: valor convertido e IOF seguem a taxa de fechamento.
+ */
+export const irBaseRate = (closingRate: number, ptaxD2: number) => Math.max(closingRate, ptaxD2);
+export const IR_PTAX_MISSING = "PTAX de D-2 indisponível no Banco Central. Sem ela o IR não pode ser calculado. Tente de novo em instantes.";
+
+/** Alíquotas de uma finalidade, como vêm da tabela. irPtaxD2: PTAX de D-2 do sentido da operação, exigida quando há IR. */
+export interface TaxRate { iofPct: number; irPct: IrPct; irPtaxD2?: number | null }
 
 export interface FxCalcInput {
   direction: Direction;
@@ -27,6 +34,8 @@ export interface FxCalcInput {
   rate: number;
   iofPct: number;
   irPct: number;
+  /** PTAX de D-2 (dois dias úteis para trás). Obrigatória quando irPct > 0. */
+  irPtaxD2?: number | null;
   /** tarifas cobradas do cliente, em reais */
   feesBrl: number;
   /** tarifas em moeda estrangeira cobradas do cliente, convertidas pela taxa aplicada */
@@ -54,6 +63,9 @@ export interface FxQuote {
   settlementDays: number;
   iofPct: number;
   irPct: number;
+  /** só com IR: taxa usada na base do IR e a PTAX de D-2 comparada */
+  irRate?: number;
+  irPtaxD2?: number;
 }
 
 export function calcError(i: Partial<FxCalcInput>): string | null {
@@ -73,7 +85,10 @@ export function fxCalc(i: FxCalcInput): FxQuote {
   const out = i.direction === "saida";
   const gross = round2(i.amountForeign * i.rate);
   const iof = round2(gross * (i.iofPct / 100));
-  const ir = round2(gross * irFactor(i.irPct));
+  const d2 = Number(i.irPtaxD2);
+  if (i.irPct > 0 && !(d2 > 0)) throw new Error(IR_PTAX_MISSING);
+  const irRate = i.irPct > 0 ? irBaseRate(i.rate, d2) : i.rate;
+  const ir = round2(round2(i.amountForeign * irRate) * irFactor(i.irPct));
   const fees = round2(i.feesBrl + (i.feesForeign ?? 0) * i.rate);
   const finalCost = round2(out ? gross + iof + ir + fees : gross - iof - ir - fees);
   const ref = i.referenceRate && i.referenceRate > 0 ? i.referenceRate : i.rate;
@@ -84,7 +99,7 @@ export function fxCalc(i: FxCalcInput): FxQuote {
     gross, iof, ir, fees, finalCost, effectiveRate,
     vsReferencePct: ((effectiveRate - ref) / ref) * 100 * (out ? 1 : -1),
     recipientReceives: out ? i.amountForeign - (i.intermediaryFeeForeign ?? 0) : i.amountForeign,
-    settlementDays: i.settlementDays, iofPct: i.iofPct, irPct: i.irPct,
+    settlementDays: i.settlementDays, iofPct: i.iofPct, irPct: i.irPct, ...(i.irPct > 0 ? { irRate, irPtaxD2: d2 } : {}),
   };
 }
 

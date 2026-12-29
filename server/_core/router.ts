@@ -12,7 +12,7 @@ import { INVITE_DAYS, STAFF_ROLES, APPROVAL_ROLES, REJECT_REASON_MAX, PASSWORD_M
 import { hierarchyRouter, linkUserToAdvisor, eligibleAdvisors } from "./hierarchy";
 import { googleEnabled, readPending, clearPending, linkIdentity, tooManyTries, resetTries, homeFor } from "./google";
 import { ensureChecklistRows, demandReadiness, newProtocol, newIndicatorCode, registerClosing, DuplicateClosingError, stageCounts, reverseClosing, ReverseError, generateMissingCommissions, moveDemandStage } from "./services";
-import { getQuotes, getQuote, getPanel, getOnDate, getTicker, SYMBOLS } from "./integrations/ptax";
+import { getQuotes, getQuote, getPanel, getOnDate, getTicker, getPtaxD2, ptaxSide, SYMBOLS } from "./integrations/ptax";
 import { sendInboxMail } from "./integrations/inbox";
 import { sendMail, mailLayout, emitEvent, whatsappNotify, verifyTurnstile } from "./integrations/notify";
 import { triage } from "./integrations/ai";
@@ -791,7 +791,7 @@ const toolsRouter = router({
     rate: z.number().optional(), spread: z.number().optional(), clientRate: z.number().optional(), bank: str(40),
     fixedIof: z.number(), quoteIof: z.number(), ir: z.enum(["0", "15", "25"]),
     tariffMode: z.enum(["Isenta", "Manual em BRL", "Tarifa cadastrada", "Regra da planilha"]).optional(), tariff: z.number().optional(), ptax: z.number().optional(),
-  })).mutation(async ({ input }) => { try { return calcBoleta(input, await institutionFeeByName(input.bank)); } catch (e: any) { throw new TRPCError({ code: "BAD_REQUEST", message: e.message }); } }),
+  })).mutation(async ({ input }) => { try { return calcBoleta({ ...input, irPtaxD2: input.ir === "0" ? null : ptaxSide(await getPtaxD2(input.currency.toUpperCase()), input.type === "Saída" ? "saida" : "entrada") }, await institutionFeeByName(input.bank)); } catch (e: any) { throw new TRPCError({ code: "BAD_REQUEST", message: e.message }); } }),
   /** Instituições para o Boletador, do cadastro único, com a tarifa cadastrada. */
   boletaBanks: staffProcedure.query(async () => (await db.select().from(hubPartners).orderBy(hubPartners.name)).filter((p) => p.config?.house !== true && (p.roles ?? []).includes("instituicao")).map((p) => ({ id: p.id, name: p.name, active: p.active, fee: { feeBrl: Number((p.config as any)?.cambio?.feeBrl ?? 0), feeForeign: Number((p.config as any)?.cambio?.feeForeign ?? 0) } }))),
   commission: staffProcedure.input(z.object({ gross: z.number(), taxes: z.number(), expenses: z.number(), pct: z.number() })).query(({ input }) => commissionFor(input, input.pct)),

@@ -17,8 +17,14 @@ export default function Boletador() {
   const dir = f.type === "Entrada" ? "entrada" : "saida";
   const purposes = (taxes.data ?? []).filter((t) => t.active && t.direction === dir);
   const bank = banks.data?.find((b) => b.name === f.bank);
+  const bankTaxes = trpc.hub.bankTaxRates.useQuery();
+  // a alíquota própria da instituição vem antes da tabela geral
+  const rateOf = (purpose: string, bankName: string) => (bankTaxes.data ?? []).find((t) => t.active && t.institution === bankName && t.direction === dir && t.purpose === purpose) ?? purposes.find((t) => t.purpose === purpose);
+  const taxFields = (purpose: string, bankName: string) => { const t = purpose ? rateOf(purpose, bankName) : undefined; return t ? { fixedIof: num(t.iofPct, 3), quoteIof: num(t.iofPct, 3), ir: String(t.irPct) } : {}; };
+  const names = [...new Set([...purposes, ...(bankTaxes.data ?? []).filter((t) => t.active && t.direction === dir && t.institution === f.bank)].map((t) => t.purpose))];
   // finalidade escolhida preenche IOF e IR com a alíquota cadastrada pela equipe
-  const pickPurpose = (e: React.ChangeEvent<HTMLSelectElement>) => { const t = purposes.find((x) => x.purpose === e.target.value); setF({ ...f, purpose: e.target.value, ...(t ? { fixedIof: num(t.iofPct, 2), quoteIof: num(t.iofPct, 2), ir: String(t.irPct) } : {}) }); };
+  const pickPurpose = (e: React.ChangeEvent<HTMLSelectElement>) => setF({ ...f, purpose: e.target.value, ...taxFields(e.target.value, f.bank) });
+  const pickBank = (e: React.ChangeEvent<HTMLSelectElement>) => setF({ ...f, bank: e.target.value, ...taxFields(f.purpose, e.target.value) });
   const ptax = trpc.tools.quote.useQuery({ symbol: f.currency as any }, { enabled: SYMBOLS_UI.includes(f.currency) });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   const n = (s: string) => (s.trim() ? parseNum(s) : undefined);
@@ -40,8 +46,8 @@ export default function Boletador() {
         <Field label="Moeda"><input value={f.currency} onChange={set("currency")} maxLength={6} /></Field>
         <Field label="Valor fixo em reais (BRL)" className="full"><input value={f.amount} onChange={set("amount")} inputMode="decimal" placeholder="100.000,00" /></Field>
         <Field label="Forma de cotação"><select value={f.priceMode} onChange={set("priceMode")}><option value="spread">Spread (%)</option><option value="client">Taxa do cliente</option></select></Field>
-        <Field label="Instituição" hint={bank && (bank.fee.feeBrl || bank.fee.feeForeign) ? `Tarifa cadastrada: ${bank.fee.feeBrl ? `R$ ${num(bank.fee.feeBrl, 2)}` : ""}${bank.fee.feeBrl && bank.fee.feeForeign ? " + " : ""}${bank.fee.feeForeign ? `${num(bank.fee.feeForeign, 2)} na moeda` : ""}` : undefined}><select value={f.bank} onChange={set("bank")}><option value="">Escolha…</option>{(banks.data ?? []).filter((b) => b.active || b.name === f.bank).map((b) => <option key={b.id} value={b.name}>{b.name}{b.active ? "" : " (inativa)"}</option>)}</select></Field>
-        <Field label="Finalidade" hint={purposes.length ? undefined : "Nenhuma alíquota cadastrada para este tipo. Informe o IOF à mão."}><select value={f.purpose} onChange={pickPurpose}><option value="">Informar à mão</option>{purposes.map((t) => <option key={t.id} value={t.purpose}>{t.purpose}</option>)}</select></Field>
+        <Field label="Instituição" hint={bank && (bank.fee.feeBrl || bank.fee.feeForeign) ? `Tarifa cadastrada: ${bank.fee.feeBrl ? `R$ ${num(bank.fee.feeBrl, 2)}` : ""}${bank.fee.feeBrl && bank.fee.feeForeign ? " + " : ""}${bank.fee.feeForeign ? `${num(bank.fee.feeForeign, 2)} na moeda` : ""}` : undefined}><select value={f.bank} onChange={pickBank}><option value="">Escolha…</option>{(banks.data ?? []).filter((b) => b.active || b.name === f.bank).map((b) => <option key={b.id} value={b.name}>{b.name}{b.active ? "" : " (inativa)"}</option>)}</select></Field>
+        <Field label="Finalidade" hint={names.length ? undefined : "Nenhuma alíquota cadastrada para este tipo. Informe o IOF à mão."}><select value={f.purpose} onChange={pickPurpose}><option value="">Informar à mão</option>{names.map((n) => <option key={n} value={n}>{n}</option>)}</select></Field>
         {f.priceMode === "spread" ? <><Field label="Taxa de cobertura / banco"><input value={f.rate} onChange={set("rate")} inputMode="decimal" />{p?.sell != null && <button type="button" className="linkbtn small" style={{ textAlign: "left" }} onClick={() => setF({ ...f, rate: String(p.sell).replace(".", ",") })}>Usar PTAX {f.currency} {num(p.sell, 4)}</button>}</Field>
           <Field label="Spread (%)"><input value={f.spread} onChange={set("spread")} inputMode="decimal" /></Field></> : <Field label="Taxa do cliente" className="full"><input value={f.clientRate} onChange={set("clientRate")} inputMode="decimal" /></Field>}
         <Field label="IOF do BRL FIXED (%)"><input value={f.fixedIof} onChange={set("fixedIof")} inputMode="decimal" /></Field>
@@ -55,7 +61,7 @@ export default function Boletador() {
         {res.entry != null && <><div><dt>Taxa de entrada</dt><dd>{num(res.entry, 4)}</dd></div><div><dt>Taxa de saída</dt><dd>{num(res.exit!, 4)}</dd></div></>}
         <div><dt>Taxa aplicada (BRL por {f.currency})</dt><dd>{num(res.conversion, 4)}</dd></div>
         <div><dt>Valor em moeda estrangeira</dt><dd>{f.currency} {fx(res.foreign, f.currency)}</dd></div>
-        <div><dt>Valor bruto em reais</dt><dd>{brl(res.gross)}</dd></div><div><dt>IOF na cotação</dt><dd>{brl(res.iof)}</dd></div><div><dt>IR na cotação</dt><dd>{brl(res.ir)}</dd></div><div><dt>Tarifa</dt><dd>{brl(res.fee)}</dd></div>
+        <div><dt>Valor bruto em reais</dt><dd>{brl(res.gross)}</dd></div><div><dt>IOF na cotação</dt><dd>{brl(res.iof)}</dd></div><div><dt>IR na cotação{res.irRate != null && res.irPtaxD2 != null ? ` (base a ${num(res.irRate, 4)}, ${res.irRate > res.conversion ? "PTAX D-2" : `fechamento, maior que a PTAX D-2 de ${num(res.irPtaxD2, 4)}`})` : ""}</dt><dd>{brl(res.ir)}</dd></div><div><dt>Tarifa</dt><dd>{brl(res.fee)}</dd></div>
         {Math.abs(res.difference) >= 0.005 && <div><dt>Diferença para o BRL FIXED</dt><dd>{brl(res.difference)}</dd></div>}
         <div className="total"><dt>{res.incoming ? "Total crédito estimado" : "Total débito estimado"}</dt><dd>{brl(res.total)}</dd></div></dl>}</div>
     </div></>);

@@ -15,6 +15,7 @@ export default function RatesAdmin({ isMaster }: { isMaster: boolean }) {
       <h1 className="h2">Alíquotas e comissões</h1>
       <p className="muted small">Tudo aqui é preenchido pela equipe. O sistema não traz alíquota nem percentual pronto. Cada alteração fica na auditoria com o valor anterior, o novo e quem mudou.</p>
       <TaxRates toast={toast.show} isMaster={isMaster} />
+      <BankTaxRates toast={toast.show} isMaster={isMaster} />
       <Rules toast={toast.show} isMaster={isMaster} />
       <Referrals toast={toast.show} isMaster={isMaster} />
       {toast.node}
@@ -44,6 +45,39 @@ function TaxRates({ toast, isMaster }: { toast: (m: string) => void; isMaster: b
           <Field label="IOF (%)"><input inputMode="decimal" value={f.iof} onChange={set("iof")} /></Field>
           <Field label="IR"><select value={f.ir} onChange={set("ir")}><option value="0">Sem IR</option><option value="15">15%</option><option value="25">25%</option></select></Field>
           <Field label="Observação e base legal (opcional)" className="full"><input value={f.note} onChange={set("note")} maxLength={300} /></Field>
+          <label className="check"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /><span>Ativa</span></label>
+        </div>
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="row" style={{ marginTop: 12 }}><button className="btn primary sm" disabled={save.isPending}>Salvar</button><button type="button" className="btn sm" onClick={() => setF(null)}>Cancelar</button></div>
+      </form>}
+    </section>
+  );
+}
+
+/** Alíquota própria de cada instituição. Vem antes da tabela geral; sem linha aqui, vale a geral. */
+function BankTaxRates({ toast, isMaster }: { toast: (m: string) => void; isMaster: boolean }) {
+  const q = trpc.hub.bankTaxRates.useQuery(); const insts = trpc.hub.institutions.useQuery(); const utils = trpc.useUtils();
+  const blank = { partnerId: "", purpose: "", direction: "saida", iof: "", ir: "0", note: "", active: true, edit: false };
+  const [f, setF] = useState<typeof blank | null>(null); const [err, setErr] = useState("");
+  const save = trpc.hub.saveBankTaxRate.useMutation({ onSuccess: () => { setF(null); utils.hub.bankTaxRates.invalidate(); utils.hub.pending.invalidate(); toast("Alíquota da instituição salva."); }, onError: (e) => setErr(errMsg(e)) });
+  const set = (k: string) => (e: any) => setF({ ...f!, [k]: e.target.value });
+  return (
+    <section style={{ marginTop: 36 }}>
+      <div className="row between"><h2 className="h3" style={{ margin: 0 }}>IOF e IR por instituição</h2>{isMaster && <button className="btn sm primary" onClick={() => { setErr(""); setF({ ...blank }); }}>Nova alíquota do banco</button>}</div>
+      <p className="muted small">Use quando o banco repassa um percentual diferente do geral. A linha do banco vale primeiro; sem ela, vale a tabela acima. No envio os impostos somam ao valor; no recebimento, descontam.</p>
+      <div className="tablewrap"><table><thead><tr><th>Instituição</th><th>Finalidade</th><th>Sentido</th><th>IOF</th><th>IR</th><th>Observação</th><th>Atualizado</th><th>Status</th><th></th></tr></thead><tbody>
+        {(q.data ?? []).map((t) => <tr key={t.id}><td><b>{t.institution}</b></td><td>{t.purpose}</td><td>{DIR[t.direction]}</td><td className="num">{num(t.iofPct, 3)}%</td><td>{t.irPct ? `${t.irPct}%` : "Sem IR"}</td><td className="small">{t.note ?? ""}</td><td className="small muted">{t.updatedBy}<br />{dt(t.updatedAt as any)}</td><td><span className={`pill ${t.active ? "ok" : ""}`}>{t.active ? "Ativa" : "Inativa"}</span></td>
+          <td>{isMaster && <button className="linkbtn" onClick={() => { setErr(""); setF({ partnerId: String(t.partnerId), purpose: t.purpose, direction: t.direction, iof: num(t.iofPct, 3), ir: String(t.irPct), note: t.note ?? "", active: t.active, edit: true }); }}>Editar</button>}</td></tr>)}
+        {!q.data?.length && <tr><td colSpan={9} className="muted">Nenhum banco com alíquota própria. Vale a tabela geral para todos.</td></tr>}
+      </tbody></table></div>
+      {f && <form className="card" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); setErr(""); if (!f.partnerId) return setErr("Escolha a instituição."); const iof = f.iof.trim() === "" ? NaN : parseNum(f.iof); if (!(iof >= 0)) return setErr("Informe o IOF em %."); save.mutate({ partnerId: Number(f.partnerId), purpose: f.purpose, direction: f.direction as any, iofPct: iof, irPct: Number(f.ir) as 0 | 15 | 25, note: f.note || null, active: f.active }); }}>
+        <div className="grid3">
+          <Field label="Instituição"><select value={f.partnerId} onChange={set("partnerId")} disabled={f.edit}><option value="">Escolha…</option>{(insts.data ?? []).map((i) => <option key={i.id} value={i.id}>{i.name}{i.active ? "" : " (inativa)"}</option>)}</select></Field>
+          <Field label="Finalidade"><input list="fx-purposes-bank" value={f.purpose} onChange={set("purpose")} maxLength={80} readOnly={f.edit} /><datalist id="fx-purposes-bank">{FX_PURPOSES.map((x) => <option key={x} value={x} />)}</datalist></Field>
+          <Field label="Sentido"><select value={f.direction} onChange={set("direction")} disabled={f.edit}><option value="saida">{DIR.saida}</option><option value="entrada">{DIR.entrada}</option></select></Field>
+          <Field label="IOF (%)"><input inputMode="decimal" value={f.iof} onChange={set("iof")} /></Field>
+          <Field label="IR"><select value={f.ir} onChange={set("ir")}><option value="0">Sem IR</option><option value="15">15%</option><option value="25">25%</option></select></Field>
+          <Field label="Observação (opcional)"><input value={f.note} onChange={set("note")} maxLength={300} /></Field>
           <label className="check"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /><span>Ativa</span></label>
         </div>
         {err && <p className="err" role="alert">{err}</p>}

@@ -5,6 +5,7 @@ import { Field } from "../../components/ui";
 import { Countdown, StatusPill } from "./parts";
 import { brl, fx, num, parseNum } from "@shared/format";
 import { proposalEconomics, proposalError, proposalQuote, validityError, vsTarget } from "@shared/fxmanual";
+import { IR_PTAX_MISSING } from "@shared/fxengine";
 import { ANNEX_III, ANNEX_IV, ANNEX_III_LIMIT_USD, annexFor, codesOf, findNature, natureError, type NatureInput } from "@shared/fxnature";
 import { CustomsPanel } from "./Customs";
 import { BANK_APPROVAL_LABEL, BANK_APPROVAL_STATUS, CHARGES, gate1Error, instructionError } from "@shared/fxbank";
@@ -19,14 +20,14 @@ const localInput = (d: Date) => { const z = new Date(d.getTime() - d.getTimezone
 const sign = (out: boolean) => (out ? "+ " : "− ");
 
 /** Quadro do preço ao cliente. É o mesmo na tela do cliente e na prévia da equipe. */
-function ClientBreakdown({ q, iofPct, irPct, currency, out }: { q: { rate: number; gross: number; iof: number; ir: number; fees: number; finalCost: number }; iofPct: number; irPct: number; currency: string; out: boolean }) {
+function ClientBreakdown({ q, iofPct, irPct, currency, out }: { q: { rate: number; gross: number; iof: number; ir: number; fees: number; finalCost: number; irRate?: number }; iofPct: number; irPct: number; currency: string; out: boolean }) {
   return (
     <table className="breakdown">
       <tbody>
         <tr><th scope="row">Taxa de câmbio</th><td className="num">{rate4(q.rate)}</td></tr>
         <tr><th scope="row">Valor convertido em reais</th><td className="num">{brl(q.gross)}</td></tr>
         <tr><th scope="row">IOF ({num(iofPct, 2)}%)</th><td className="num">{sign(out)}{brl(q.iof)}</td></tr>
-        {irPct > 0 && <tr><th scope="row">IR ({irPct}%)</th><td className="num">{sign(out)}{brl(q.ir)}</td></tr>}
+        {irPct > 0 && <tr><th scope="row">IR ({irPct}%){q.irRate != null && <span className="muted small"><br />Base à taxa {num(q.irRate, 4)} ({q.irRate > q.rate ? "PTAX de D-2" : "taxa de fechamento"})</span>}</th><td className="num">{sign(out)}{brl(q.ir)}</td></tr>}
         <tr><th scope="row">Tarifas</th><td className="num">{sign(out)}{brl(q.fees)}</td></tr>
         <tr className="total"><th scope="row">{out ? "Total a pagar" : "Total líquido a receber"}</th><td className="num">{brl(q.finalCost)}</td></tr>
       </tbody>
@@ -71,14 +72,14 @@ export function ManualRequest({ v }: { v: View }) {
 }
 
 /** Rascunho do enquadramento cambial na tela (regras em shared/fxnature.ts). */
-type NatureDraft = { code: string; usd: string; usdSource: string; preferIV: boolean; bankAgreed: boolean; subnature: string; reviewNote: string };
+type NatureDraft = { manual: boolean; label: string; code: string; usd: string; usdSource: string; preferIV: boolean; bankAgreed: boolean; subnature: string; reviewNote: string };
 const isUsd = (p: any) => String(p?.currency ?? "").toUpperCase() === "USD";
 const natureDraft = (p: any, prev?: any): NatureDraft => ({
-  code: prev?.code ?? "", usd: prev?.usdEquivalent != null ? num(prev.usdEquivalent, 2) : isUsd(p) ? num(Number(p.amountForeign), 2) : "",
+  manual: !!prev?.manual, label: prev?.manual ? prev.label ?? "" : "", code: prev?.code ?? "", usd: prev?.usdEquivalent != null ? num(prev.usdEquivalent, 2) : isUsd(p) ? num(Number(p.amountForeign), 2) : "",
   usdSource: prev?.usdSource ?? (isUsd(p) ? "Moeda já em USD" : ""), preferIV: !!prev?.preferIV, bankAgreed: !!prev?.bankAgreed, subnature: prev?.subnature ?? "", reviewNote: prev?.reviewNote ?? "",
 });
 const toNature = (d: NatureDraft): NatureInput => ({
-  code: d.code.trim(), usdEquivalent: d.usd.trim() === "" ? NaN : parseNum(d.usd), usdSource: d.usdSource.trim() || null, preferIV: d.preferIV, bankAgreed: d.bankAgreed,
+  code: d.code.trim(), ...(d.manual ? { manual: true, label: d.label.trim() } : {}), usdEquivalent: d.usd.trim() === "" ? NaN : parseNum(d.usd), usdSource: d.usdSource.trim() || null, preferIV: d.preferIV, bankAgreed: d.bankAgreed,
   subnature: d.subnature.trim() || null, reviewNote: d.reviewNote.trim() || null,
 });
 /** Erro do enquadramento na tela, com a mesma regra do servidor. */
@@ -94,21 +95,26 @@ function NatureFields({ p, d, set }: { p: any; d: NatureDraft; set: (d: NatureDr
   const annex = usd > 0 ? annexFor(usd, d) : null;
   const list = annex ? codesOf(annex) : [];
   const groups = [...new Set(list.map((c) => c.group))];
-  const picked = annex ? findNature(annex, d.code) : undefined;
+  const picked = annex && !d.manual ? findNature(annex, d.code) : undefined;
   const upd = (k: keyof NatureDraft) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => set({ ...d, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value });
   return (
     <>
       <p className="eyebrow" style={{ margin: "16px 0 8px" }}>Enquadramento no Banco Central</p>
+      <label className="check" style={{ marginBottom: 10 }}><input type="checkbox" checked={d.manual} onChange={(e) => set({ ...d, manual: e.target.checked, code: "", label: "", reviewNote: "" })} /><span>Não é do dia a dia: inserir à mão o enquadramento informado pelo banco</span></label>
       <div className="grid3">
         <Field label="Equivalente em US$" hint={isUsd(p) ? "Operação em dólar: é o próprio valor." : "Use a equivalência e a fonte da instituição."}><input inputMode="decimal" value={d.usd} onChange={upd("usd")} readOnly={isUsd(p)} /></Field>
         <Field label="Fonte da equivalência"><input value={d.usdSource} onChange={upd("usdSource")} maxLength={120} placeholder="Ex.: paridade do banco em 22/12" /></Field>
         <Field label="Anexo" hint={`Até US$ ${ANNEX_III_LIMIT_USD.toLocaleString("pt-BR")} (inclusive): Anexo III. Acima: Anexo IV.`}><input readOnly value={annex ? `Anexo ${annex} (${annex === "III" ? ANNEX_III.length : ANNEX_IV.length} códigos)` : "Informe o valor em US$"} /></Field>
-        <Field label="Natureza (código BCB)" className="full" hint={picked?.hint ?? picked?.review ?? "A finalidade real define o código, nunca a menor alíquota. Confirme o código com o banco."}>
+        {d.manual ? <>
+          <Field label="Código informado pelo banco"><input value={d.code} onChange={upd("code")} maxLength={20} /></Field>
+          <Field label="Descrição do enquadramento"><input value={d.label} onChange={upd("label")} maxLength={200} placeholder="Como o banco descreveu" /></Field>
+          <Field label="Quem informou no banco (opcional)"><input value={d.reviewNote} onChange={upd("reviewNote")} maxLength={300} placeholder="Nome, canal e data" /></Field>
+        </> : <Field label="Natureza (código BCB)" className="full" hint={picked?.hint ?? picked?.review ?? "A finalidade real define o código, nunca a menor alíquota. Confirme o código com o banco."}>
           <select value={d.code} onChange={upd("code")} disabled={!annex}>
             <option value="">Escolha…</option>
             {groups.map((g) => <optgroup key={g} label={g}>{list.filter((c) => c.group === g).map((c) => <option key={c.code} value={c.code}>{c.code} · {c.label}</option>)}</optgroup>)}
           </select>
-        </Field>
+        </Field>}
         <Field label="Subnatureza interna (opcional)" className="full" hint="Detalhe que não pode se perder mesmo com código genérico. Ex.: importação antecipada até 180 dias."><input value={d.subnature} onChange={upd("subnature")} maxLength={160} /></Field>
         {picked?.review && <Field label="Validação do banco ou da Compliance" className="full" hint={picked.review}><input value={d.reviewNote} onChange={upd("reviewNote")} maxLength={300} placeholder="Quem validou, quando e como" /></Field>}
       </div>
@@ -224,12 +230,36 @@ export function ManualStaff({ v, onDone, toast }: { v: View; onDone: () => void;
   );
 }
 
+/** Enquadramento aplicado à operação, com edição a qualquer momento antes do cancelamento. Não muda valores. */
+function NatureCard({ v }: { v: View }) {
+  const p = v.inquiry.params as any; const utils = trpc.useUtils();
+  const ver = (v.versions ?? []).find((x) => x.id === v.operation?.confirmedVersionId) ?? (v.versions ?? []).find((x) => x.current && x.offerId === v.operation?.offerId);
+  const cur = (ver?.nature ?? v.operation?.nature ?? null) as any;
+  const [d, setD] = useState<NatureDraft | null>(null); const [err, setErr] = useState("");
+  const save = trpc.hub.saveNature.useMutation({ onSuccess: async () => { await utils.hub.inquiry.invalidate(); setD(null); }, onError: (e) => setErr(errMsg(e)) });
+  if (!v.operation || !ver) return null;
+  return (
+    <div className="nature-card">
+      <div className="row between"><div><b className="small">Enquadramento da operação</b>
+        <p style={{ margin: "4px 0 0" }}>{cur ? <><b>{cur.code}</b> · {cur.label} {cur.manual && <span className="pill">Inserido à mão</span>}</> : "Ainda sem enquadramento"}</p>
+        {cur?.manual && cur.reviewNote && <p className="muted small" style={{ margin: "2px 0 0" }}>Informado por: {cur.reviewNote}</p>}</div>
+        {!d && v.operation.status !== "cancelada" && <button type="button" className="btn sm" onClick={() => { setErr(""); setD(natureDraft(p, cur)); }}>Editar enquadramento</button>}</div>
+      {d && <form onSubmit={(e) => { e.preventDefault(); const x = natureProblem(d, p); if (x) return setErr(x); setErr(""); save.mutate({ inquiryId: v.inquiry.id, nature: toNature(d) }); }}>
+        <NatureFields p={p} d={d} set={(x) => { setD(x); setErr(""); }} />
+        {err && <p className="err" role="alert">{err}</p>}
+        <div className="row" style={{ marginTop: 12 }}><button className="btn primary sm" disabled={save.isPending}>{save.isPending ? "Salvando…" : "Salvar enquadramento"}</button><button type="button" className="btn sm" onClick={() => setD(null)}>Cancelar</button></div>
+      </form>}
+    </div>
+  );
+}
+
 /** Histórico de versões com responsável, origem, custo e margem. Só a equipe recebe estes dados. */
 export function VersionHistory({ v }: { v: View }) {
   const list = v.versions ?? [];
   if (!list.length) return null;
   const confirmed = v.operation?.confirmedVersionId;
-  return (
+  return (<>
+    <NatureCard v={v} />
     <details className="versions" style={{ marginTop: 16 }} open={list.length <= 3}>
       <summary className="small"><b>Versões da proposta ({list.length})</b></summary>
       <div className="tablewrap"><table>
@@ -250,7 +280,7 @@ export function VersionHistory({ v }: { v: View }) {
       </table></div>
       {list.some((x) => x.internalNote) && <ul className="plain small">{list.filter((x) => x.internalNote).map((x) => <li key={x.id}>v{x.version}: {x.internalNote}</li>)}</ul>}
     </details>
-  );
+  </>);
 }
 
 /**
@@ -263,18 +293,24 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
   const ref = v.inquiry.referenceRate as any;
   const insts = trpc.hub.institutions.useQuery();
   const taxes = trpc.hub.taxRates.useQuery();
+  const bankTaxes = trpc.hub.bankTaxRates.useQuery();
+  const d2 = trpc.hub.ptaxD2.useQuery({ currency: p.currency });
   const offer = offerId != null ? v.offers.find((o) => o.id === offerId) : undefined;
   const last = (v.versions ?? []).find((x) => x.current && (offerId == null || x.offerId === offerId));
-  const tax = taxes.data?.find((t) => t.active && t.direction === p.direction && t.purpose.toLowerCase() === String(p.purpose ?? "").toLowerCase());
   const [f, setF] = useState(() => ({
     inst: String(offer?.partnerId ?? last?.institutionId ?? ""), sref: last?.sourceReference ?? "",
     cost: last?.costRate != null ? num(last.costRate, 4) : "", rate: last ? num(last.clientRate, 4) : offer?.quote ? num(offer.quote.rate, 4) : "",
     iof: last ? num(last.iofPct, 2) : "", ir: String(last?.irPct ?? ""), instFees: last ? num(last.institutionFeesBrl, 2) : "0", passed: last ? num(last.passedFeesBrl, 2) : "0",
     days: String(last?.settlementDays ?? offer?.quote?.settlementDays ?? 1), until: localInput(new Date(Date.now() + 2 * 3600_000)), note: last?.clientNote ?? "", internal: "",
   }));
+  // a alíquota própria da instituição escolhida vem antes da tabela geral, como no servidor
+  const sameTax = (t: { active: boolean; direction: string; purpose: string }) => t.active && t.direction === p.direction && t.purpose.trim().toLowerCase() === String(p.purpose ?? "").trim().toLowerCase();
+  const bankTax = bankTaxes.data?.find((t) => String(t.partnerId) === f.inst && sameTax(t));
+  const tax = bankTax ?? taxes.data?.find(sameTax);
   // com a trava ligada, IOF e IR vêm só da tabela; desligada, a tabela preenche o campo vazio
   const taxLocked = trpc.hub.fxRules.useQuery().data?.requireTaxRule !== false;
-  const taxMissing = taxLocked && taxes.isSuccess && !tax;
+  // banco ainda não escolhido: alguma instituição pode ter alíquota própria
+  const taxMissing = taxLocked && taxes.isSuccess && bankTaxes.isSuccess && !tax && !(!f.inst && bankTaxes.data.some(sameTax));
   const iofVal = tax && (taxLocked || f.iof === "") ? num(tax.iofPct, 3) : taxLocked ? "" : f.iof;
   const irVal = tax && (taxLocked || f.ir === "") ? String(tax.irPct) : taxLocked ? "" : f.ir;
   const [step, setStep] = useState<"form" | "preview">("form");
@@ -287,15 +323,15 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
   const nOr = (s: string) => (s.trim() === "" ? NaN : parseNum(s));
   const vals = {
     direction: p.direction as "saida" | "entrada", amountForeign: Number(p.amountForeign), clientRate: parseNum(f.rate), costRate: f.cost.trim() === "" ? null : parseNum(f.cost),
-    iofPct: nOr(iofVal), irPct: (irVal === "" ? NaN : Number(irVal)) as 0 | 15 | 25, institutionFeesBrl: nOr(f.instFees), passedFeesBrl: nOr(f.passed), settlementDays: Number(f.days),
+    iofPct: nOr(iofVal), irPct: (irVal === "" ? NaN : Number(irVal)) as 0 | 15 | 25, irPtaxD2: d2.data ? (out ? d2.data.sell : d2.data.buy) : null, institutionFeesBrl: nOr(f.instFees), passedFeesBrl: nOr(f.passed), settlementDays: Number(f.days),
     referenceRate: ref ? (out ? ref.sell : ref.buy) : null,
   };
   const validIso = f.until ? new Date(f.until).toISOString() : "";
   const manual = v.manual;
-  const problem = (taxMissing ? `Falta cadastrar o IOF e o IR de "${p.purpose || "finalidade não informada"}". ${isMaster ? "Cadastre em Alíquotas e comissões." : "Peça ao Master para cadastrar em Alíquotas e comissões."}` : null) ?? (!f.inst ? "Escolha a instituição de origem da cotação." : null) ?? (manual && vals.costRate == null ? "Informe a taxa de custo da instituição." : null) ?? proposalError(vals) ?? validityError(validIso || null) ?? natureProblem(nat, p);
-  const q = useMemo(() => (problem ? null : proposalQuote(vals)), [problem, f, iofVal, irVal, nat]);
+  const problem = (taxMissing ? `Falta cadastrar o IOF e o IR de "${p.purpose || "finalidade não informada"}". ${isMaster ? "Cadastre em Alíquotas e comissões." : "Peça ao Master para cadastrar em Alíquotas e comissões."}` : null) ?? (!f.inst ? "Escolha a instituição de origem da cotação." : null) ?? (manual && vals.costRate == null ? "Informe a taxa de custo da instituição." : null) ?? proposalError(vals) ?? (vals.irPct > 0 && !vals.irPtaxD2 ? (d2.isLoading ? "Buscando a PTAX de D-2 para o IR." : IR_PTAX_MISSING) : null) ?? validityError(validIso || null) ?? natureProblem(nat, p);
+  const q = useMemo(() => (problem ? null : proposalQuote(vals)), [problem, f, iofVal, irVal, nat, vals.irPtaxD2]);
   const eco = useMemo(() => (problem ? null : proposalEconomics(vals)), [problem, f, iofVal, irVal, nat]);
-  const natPicked = !problem ? (() => { const n = toNature(nat); return findNature(annexFor(n.usdEquivalent, n), n.code); })() : undefined;
+  const natPicked = !problem ? (() => { const n = toNature(nat); return n.manual ? { code: n.code, label: n.label ?? "" } : findNature(annexFor(n.usdEquivalent, n), n.code); })() : undefined;
   const review = (e: React.FormEvent) => { e.preventDefault(); if (problem) return setErr(problem); setStep("preview"); };
   const instOptions = (insts.data ?? []).filter((i) => i.active || String(i.id) === f.inst);
   return (
@@ -320,8 +356,8 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
           <p className="eyebrow" style={{ margin: "16px 0 8px" }}>Preço ao cliente</p>
           <div className="grid3">
             <Field label="Taxa ao cliente (R$)"><input inputMode="decimal" value={f.rate} onChange={set("rate")} placeholder="5,4800" autoFocus /></Field>
-            <Field label="IOF (%)" hint={tax ? `Alíquota cadastrada para ${tax.purpose}: ${num(tax.iofPct, 2)}%` : taxLocked ? "Sem alíquota cadastrada para esta finalidade." : "Sem alíquota cadastrada para esta finalidade. Confira e informe."}><input inputMode="decimal" value={iofVal} onChange={set("iof")} readOnly={taxLocked} /></Field>
-            <Field label="IR">
+            <Field label="IOF (%)" hint={tax ? `Alíquota ${bankTax ? "desta instituição" : "geral"} para ${tax.purpose}: ${num(tax.iofPct, 3)}%` : taxLocked ? "Sem alíquota cadastrada para esta finalidade." : "Sem alíquota cadastrada para esta finalidade. Confira e informe."}><input inputMode="decimal" value={iofVal} onChange={set("iof")} readOnly={taxLocked} /></Field>
+            <Field label="IR" hint={Number(irVal) > 0 && d2.data ? `Base: a maior entre a taxa ao cliente e a PTAX de D-2 (${num(out ? d2.data.sell : d2.data.buy, 4)}, de ${d2.data.date.split("-").reverse().join("/")}).` : undefined}>
               <select value={irVal} onChange={set("ir")} disabled={taxLocked}><option value="">Escolha…</option><option value="0">Sem IR</option><option value="15">15%</option><option value="25">25%</option></select>
             </Field>
             <Field label="Tarifas repassadas ao cliente (R$)"><input inputMode="decimal" value={f.passed} onChange={set("passed")} /></Field>

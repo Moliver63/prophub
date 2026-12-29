@@ -108,9 +108,9 @@ export async function manualFxGate(role: string, reason?: string | null) {
 }
 
 /** Trava fiscal, ligada pelo Master: IOF e IR têm que vir da tabela por finalidade. Vale na proposta e no fechamento. */
-export async function taxGateError(tx: Tx, a: { purpose?: string | null; direction: string; iofPct: number; irPct: number }): Promise<string | null> {
+export async function taxGateError(tx: Tx, a: { purpose?: string | null; direction: string; iofPct: number; irPct: number; partnerId?: number | null }): Promise<string | null> {
   if (!(await getFxRules(tx)).requireTaxRule) return null;
-  return taxRuleError(await taxFor(a.purpose, a.direction as "saida" | "entrada", tx), { iofPct: a.iofPct, irPct: a.irPct }, a.purpose);
+  return taxRuleError(await taxFor(a.purpose, a.direction as "saida" | "entrada", tx, a.partnerId), { iofPct: a.iofPct, irPct: a.irPct }, a.purpose);
 }
 
 /**

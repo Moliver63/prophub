@@ -43,7 +43,7 @@ export function priceFx(req: FxRequest, ref: { buy: number; sell: number }, p: P
   const referenceRate = req.direction === "saida" ? ref.sell : ref.buy;
   return fxCalc({
     direction: req.direction, amountForeign: req.amountForeign, rate: rateWithSpread(req.direction, referenceRate, p.spreadPct),
-    iofPct: tax.iofPct, irPct: tax.irPct, feesBrl: p.feeBrl, feesForeign: p.feeForeign, referenceRate, settlementDays: p.settlementDays,
+    iofPct: tax.iofPct, irPct: tax.irPct, irPtaxD2: tax.irPtaxD2, feesBrl: p.feeBrl, feesForeign: p.feeForeign, referenceRate, settlementDays: p.settlementDays,
     intermediaryFeeForeign: p.chargeMode === "SHA" ? p.intermediaryFeeForeign ?? 0 : 0,
   });
 }
