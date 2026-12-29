@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gate1Error, instructionError, confirmError, maskAccount, normalizeRules } from "./fxbank";
+import { gate1Error, instructionError, confirmError, maskAccount, normalizeRules, manualFxError, touchesClosedFx } from "./fxbank";
 
 const op = { amountForeign: 10000, currency: "USD" };
 const now = new Date("2026-12-23T12:00:00Z");
@@ -37,6 +37,16 @@ test("confirmação: só Master, nunca quem registrou, com canal independente", 
 test("conta mascarada e regras desligadas por padrão", () => {
   assert.equal(maskAccount("CN 1234 5678"), "•••• 5678");
   assert.equal(maskAccount("12"), "••••");
-  assert.deepEqual(normalizeRules(null), { requireBankApproval: false, requireConfirmedInstruction: false, requireTaxRule: true });
-  assert.deepEqual(normalizeRules({ requireBankApproval: true, x: 1 }), { requireBankApproval: true, requireConfirmedInstruction: false, requireTaxRule: true });
+  assert.deepEqual(normalizeRules(null), { requireBankApproval: false, requireConfirmedInstruction: false, requireTaxRule: true, restrictManualFx: true, requireBankReference: true });
+  assert.deepEqual(normalizeRules({ requireBankApproval: true, x: 1 }), { requireBankApproval: true, requireConfirmedInstruction: false, requireTaxRule: true, restrictManualFx: true, requireBankReference: true });
+});
+
+test("lançamento à mão: só o Master, com motivo; linha em negociação fica livre", () => {
+  assert.match(manualFxError("socio", "motivo bem explicado")!, /Master/);
+  assert.match(manualFxError("master", "curto")!, /motivo/);
+  assert.equal(manualFxError("master", "Boleta antiga do banco"), null);
+  assert.equal(touchesClosedFx({ date: "Pipe" }, { date: "Pipe", quantity: 5 }, ["quantity"]), false);
+  assert.equal(touchesClosedFx({}, { date: "2026-12-28" }, ["date"]), true);
+  assert.equal(touchesClosedFx({ date: "2026-12-28" }, {}, ["date"]), true);
+  assert.equal(touchesClosedFx({ date: "2026-12-28" }, { date: "2026-12-28", origin: "x" }, ["origin"]), false);
 });

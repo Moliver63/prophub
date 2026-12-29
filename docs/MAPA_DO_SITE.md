@@ -30,7 +30,7 @@ Catálogo completo, com liga e desliga, em `shared/modules.ts` (tela Manutençã
 | 26/12/2026 | Câmbio alinhado ao manual operacional v001, controle DI/DUIMP/DU-E | 42ee586 |
 | 28/12/2026 | Base de cálculo editável, histórico, PTAX D-1 opcional, este mapa | ca6d180 |
 | 28/12/2026 | Excluir câmbio (só Master), com confirmação e cópia na auditoria | 2440b23 |
-| 28/12/2026 | Trava do IOF/IR na proposta e no fechamento, e "Falta fazer" do Master no Início e por e-mail | ramo trava-iof-dez28 |
+| 28/12/2026 | Trava do IOF/IR na proposta e no fechamento, travas do lançamento à mão e do número do banco, e "Falta fazer" do Master no Início e por e-mail | ramo trava-iof-dez28 |
 
 ## Pendente
 - Gestão de câmbio: destino do restante da base, os demais percentuais da planilha de gestão sem explicação e o desconto em dobro do imposto em operações antigas; se a tarifa por instituição entra na repartição; se a comissão do parceiro passa a sair só da Base de cálculo (hoje sai de Alíquotas e comissões; não somar as duas).

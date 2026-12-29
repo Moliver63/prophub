@@ -16,7 +16,7 @@ const LINK = "https://chat.whatsapp.com/AbCdEf1234567890";
 before(async () => {
   const dbm = await import("../db"); await dbm.initDb();
   // estes cenários usam alíquota digitada; a trava do IOF/IR (ligada por padrão) tem teste próprio em banco.test.ts
-  await dbm.db.insert((await import("../schema")).appSettings).values({ key: "fx_rules", value: { requireTaxRule: false }, updatedBy: "teste" });
+  await dbm.db.insert((await import("../schema")).appSettings).values({ key: "fx_rules", value: { requireTaxRule: false, restrictManualFx: false, requireBankReference: false }, updatedBy: "teste" });
   const s = await import("../schema");
   M = { db: dbm.db, s, router: await import("../_core/router"), groups: await import("../_core/hub/groups"), env: (await import("../env")).env };
   const mk = async (email: string, role: string, phone?: string) => (await M.db.insert(s.users).values({ email, name: email.split("@")[0], passwordHash: "x", role, phone }).returning())[0];

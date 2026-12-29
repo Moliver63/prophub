@@ -6,7 +6,7 @@
 import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "../../db";
 import { appSettings, fxBankApprovals, fxBankInstructions, hubClients, partners, users } from "../../schema";
-import { gate1Error, taxRuleError, instructionError, confirmError, maskAccount, normalizeRules, type FxRules, type InstructionInput, type BankApprovalStatus } from "../../../shared/fxbank";
+import { gate1Error, taxRuleError, instructionError, confirmError, maskAccount, normalizeRules, manualFxError, type FxRules, type InstructionInput, type BankApprovalStatus } from "../../../shared/fxbank";
 import { isHouse } from "./manual";
 import { taxFor } from "./taxes";
 
@@ -100,6 +100,11 @@ export async function bankPanel(clientId: number, user: User) {
     approvals: approvals.map(({ a, inst }) => ({ ...a, institution: inst, limitAmount: a.limitAmount != null ? Number(a.limitAmount) : null })),
     instructions: instructions.map(({ i, inst }) => ({ ...i, institution: inst, account: full ? i.account : maskAccount(i.account) })),
   };
+}
+
+/** Trava do lançamento à mão. Devolve o motivo da recusa, ou null. */
+export async function manualFxGate(role: string, reason?: string | null) {
+  return (await getFxRules()).restrictManualFx ? manualFxError(role, reason) : null;
 }
 
 /** Trava fiscal, ligada pelo Master: IOF e IR têm que vir da tabela por finalidade. Vale na proposta e no fechamento. */

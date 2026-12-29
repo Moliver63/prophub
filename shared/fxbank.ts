@@ -10,13 +10,32 @@ export const BANK_APPROVAL_LABEL: Record<BankApprovalStatus, string> = {
   aguardando_documentos: "Aguardando documentos", em_analise_banco: "Em análise no banco", pendencia_cadastral: "Pendência cadastral", aprovado: "Aprovado", recusado: "Recusado",
 };
 
-/** Regras do fechamento, na mão do Master. A do IOF/IR nasce ligada (manual, cenário 11); as outras, desligadas até os cadastros estarem preenchidos. */
-export interface FxRules { requireBankApproval: boolean; requireConfirmedInstruction: boolean; requireTaxRule: boolean }
-export const FX_RULES_DEFAULT: FxRules = { requireBankApproval: false, requireConfirmedInstruction: false, requireTaxRule: true };
+/** Regras do fechamento, na mão do Master. Cadastro e instrução nascem desligadas, até os dados estarem preenchidos; as outras nascem ligadas. */
+export interface FxRules {
+  requireBankApproval: boolean; requireConfirmedInstruction: boolean; requireTaxRule: boolean;
+  /** câmbio fechado lançado ou alterado fora do fluxo da proposta: só o Master, com motivo */
+  restrictManualFx: boolean;
+  /** liquidação só com o número da contratação dado pelo banco */
+  requireBankReference: boolean;
+}
+export const FX_RULES_DEFAULT: FxRules = { requireBankApproval: false, requireConfirmedInstruction: false, requireTaxRule: true, restrictManualFx: true, requireBankReference: true };
 export const normalizeRules = (v: unknown): FxRules => {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
-  return { requireBankApproval: o.requireBankApproval === true, requireConfirmedInstruction: o.requireConfirmedInstruction === true, requireTaxRule: o.requireTaxRule !== false };
+  return { requireBankApproval: o.requireBankApproval === true, requireConfirmedInstruction: o.requireConfirmedInstruction === true, requireTaxRule: o.requireTaxRule !== false, restrictManualFx: o.restrictManualFx !== false, requireBankReference: o.requireBankReference !== false };
 };
+
+export const MANUAL_REASON_MIN = 10;
+/** Exceção controlada: o lançamento à mão não passa por aceite, cadastro nem alíquota, então fica com o Master e com motivo registrado. */
+export function manualFxError(role: string, reason?: string | null): string | null {
+  if (role !== "master") return "Câmbio fechado entra pelo fluxo da proposta. Lançar ou alterar à mão fica com o Master.";
+  return (reason ?? "").trim().length < MANUAL_REASON_MIN ? `Explique o motivo do lançamento ou da alteração à mão (mínimo de ${MANUAL_REASON_MIN} caracteres).` : null;
+}
+/** Campos que mudam o valor, a data ou as partes de um câmbio fechado. Originador e tipo seguem livres para a equipe. */
+export const FX_CLOSED_KEYS = ["date", "name", "bank", "currency", "quantity", "rate", "coverage", "total", "net", "gross"];
+const closedDate = (d: unknown) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}/.test(d);
+/** A edição mexe num câmbio fechado (com data)? Linha ainda sem data, em negociação, continua livre. */
+export const touchesClosedFx = (before: Record<string, unknown>, after: Record<string, unknown>, changed: string[]) =>
+  (closedDate(before.date) || closedDate(after.date)) && changed.some((k) => FX_CLOSED_KEYS.includes(k));
 
 /**
  * Trava fiscal (manual, cenário 11): sem alíquota ativa para a finalidade e o sentido, ou com IOF/IR diferente da tabela, não segue.

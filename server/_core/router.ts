@@ -26,6 +26,8 @@ import { partners as hubPartners } from "../schema";
 import { CONTRACT_VERSION, contractPlainText } from "../../shared/contract";
 import { commissionFor } from "../../shared/commission";
 import { crmRouter } from "./crm/router";
+import { manualFxGate } from "./hub/bank";
+import { isFx } from "../../shared/crmsync";
 import { partnershipRouter } from "./partnership";
 import { syncDemand, syncClosing } from "./crm/sync";
 import { canImportCrm } from "../../shared/staff";
@@ -515,11 +517,12 @@ const adminRouter = router({
   addClosing: staffProcedure.input(z.object({
     demandId: z.number().optional(), product: str(40).min(2), bank: str(60).optional(), originator: str(80).optional(), clientName: str(160).min(2),
     currency: str(6).optional(), quantity: z.number().optional(), closingRate: z.number().optional(), coverRate: z.number().optional(), totalBrl: z.number().optional(),
-    gross: z.number(), taxes: z.number().default(0), expenses: z.number().default(0), allowDuplicate: z.boolean().optional(),
+    gross: z.number(), taxes: z.number().default(0), expenses: z.number().default(0), allowDuplicate: z.boolean().optional(), reason: str(300).optional(),
   })).mutation(async ({ input, ctx }) => {
+    if (isFx(input.product)) { const block = await manualFxGate(ctx.user.role, input.reason); if (block) throw new TRPCError({ code: ctx.user.role === "master" ? "BAD_REQUEST" : "FORBIDDEN", message: block }); }
     const v = (n?: number) => (n == null ? undefined : String(n));
     const res = await registerClosing({ demandId: input.demandId, product: input.product, bank: input.bank, originator: input.originator, clientName: input.clientName, currency: input.currency, quantity: v(input.quantity), closingRate: v(input.closingRate), coverRate: v(input.coverRate), totalBrl: v(input.totalBrl), gross: String(input.gross), taxes: String(input.taxes), expenses: String(input.expenses) }, ctx.user.email, { allowDuplicate: input.allowDuplicate }).catch((e) => { if (e instanceof DuplicateClosingError) throw new TRPCError({ code: "CONFLICT", message: e.message }); throw e; });
-    await audit(ctx.user.email, "closing.add", "closing", res.closing.id, { gross: input.gross, taxes: input.taxes, expenses: input.expenses, commission: res.commission?.amount ?? null, allowDuplicate: !!input.allowDuplicate });
+    await audit(ctx.user.email, "closing.add", "closing", res.closing.id, { gross: input.gross, taxes: input.taxes, expenses: input.expenses, commission: res.commission?.amount ?? null, allowDuplicate: !!input.allowDuplicate, motivo: input.reason || null });
     emitEvent("closing.created", { id: res.closing.id, product: input.product, commission: res.commission?.amount ?? null });
     if (input.demandId) {
       // o fechamento lançado leva a demanda para "Fechado", para o funil e o Pipeline da Base CRM acompanharem o faturamento

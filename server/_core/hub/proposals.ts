@@ -17,7 +17,7 @@ import { proposalError, proposalEconomics, proposalQuote, validityError } from "
 import { computeCommissions, type Party } from "../../../shared/commission";
 import type { IrPct } from "../../../shared/fxengine";
 import { HOUSE_NAME, isHouse } from "./manual";
-import { closingGateError, taxGateError } from "./bank";
+import { closingGateError, taxGateError, getFxRules } from "./bank";
 import { splitForClosingTx } from "./calcbase";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -258,6 +258,7 @@ export async function closeWithInstitution(inquiryId: number, user: User, a: Clo
     const typed = (a.bankReference ?? "").trim();
     if (typed && v.partnerId) {
       // chave de idempotência: instituição + referência da contratação
+      await lockReference(tx, v.partnerId, typed);
       const dup = await tx.select({ id: operations.id }).from(operations).innerJoin(proposalVersions, eq(proposalVersions.id, operations.confirmedVersionId))
         .where(and(eq(operations.bankReference, typed), eq(operations.bankReferenceTemp, false), eq(proposalVersions.partnerId, v.partnerId))).limit(1);
       if (dup.length && dup[0].id !== op.id) throw new FlowError(`A referência ${typed} já está em outra operação desta instituição. Confira o número informado pelo banco.`);
@@ -278,6 +279,9 @@ export async function closeWithInstitution(inquiryId: number, user: User, a: Clo
   });
 }
 
+/** Duas gravações simultâneas do mesmo número no mesmo banco: a segunda espera e encontra a primeira. */
+const lockReference = (tx: Tx, partnerId: number, reference: string) => tx.execute(sql`select pg_advisory_xact_lock(${partnerId}, hashtext(${reference}))`);
+
 /** Troca a referência provisória pelo número definitivo informado pela instituição. Nunca gera outra operação. */
 export async function setBankReference(inquiryId: number, reference: string) {
   const ref = reference.trim();
@@ -288,6 +292,7 @@ export async function setBankReference(inquiryId: number, reference: string) {
     if (!op || !["contratada", "liquidada"].includes(op.status)) throw new FlowError("Só uma operação fechada recebe a referência da instituição.");
     const [v] = op.confirmedVersionId ? await tx.select().from(proposalVersions).where(eq(proposalVersions.id, op.confirmedVersionId)).limit(1) : [];
     if (v?.partnerId) {
+      await lockReference(tx, v.partnerId, ref);
       const dup = await tx.select({ id: operations.id }).from(operations).innerJoin(proposalVersions, eq(proposalVersions.id, operations.confirmedVersionId))
         .where(and(eq(operations.bankReference, ref), eq(operations.bankReferenceTemp, false), eq(proposalVersions.partnerId, v.partnerId))).limit(1);
       if (dup.length && dup[0].id !== op.id) throw new FlowError(`A referência ${ref} já está em outra operação desta instituição.`);
@@ -308,6 +313,7 @@ export async function settle(inquiryId: number, user: User, otherDirectCostsBrl 
     await lockInquiry(tx, inquiryId);
     const [op] = await tx.select().from(operations).where(eq(operations.inquiryId, inquiryId)).limit(1);
     if (!op || op.status !== "contratada") throw new FlowError("Só uma operação fechada com a instituição pode ser liquidada.");
+    if (op.bankReferenceTemp && (await getFxRules(tx)).requireBankReference) throw new FlowError("A referência desta operação é provisória. Registre o número da contratação dado pelo banco antes de confirmar a liquidação.");
     const [exists] = await tx.select().from(closings).where(eq(closings.inquiryId, inquiryId)).limit(1);
     if (!exists) await requireCost(tx, op, costRateOverride);
     const now = new Date();

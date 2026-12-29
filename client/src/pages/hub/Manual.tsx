@@ -160,6 +160,7 @@ export function StageButtons({ v, onDone, toast }: { v: View; onDone: () => void
   const isMaster = trpc.auth.me.useQuery().data?.role === "master";
   const adv = trpc.hub.advance.useMutation({ onSuccess: (r: any) => { setClosing(false); onDone(); toast(r?.warning ? `Etapa registrada. ${r.warning}` : r?.closingId ? "Fechamento registrado em Câmbios Fechados e no Financeiro (receita prevista)." : "Etapa registrada."); }, onError: (e) => toast(errMsg(e)) });
   const setRef = trpc.hub.setBankReference.useMutation({ onSuccess: () => { setNewRef(""); onDone(); toast("Referência da instituição registrada."); }, onError: (e) => toast(errMsg(e)) });
+  const needsRef = trpc.hub.fxRules.useQuery().data?.requireBankReference !== false;
   if (!op) return null;
   const current = (v.versions ?? []).find((x) => x.id === op.confirmedVersionId);
   const needsNature = op.status === "confirmada_cliente" && current && !current.nature;
@@ -186,7 +187,7 @@ export function StageButtons({ v, onDone, toast }: { v: View; onDone: () => void
           <label className="small muted" htmlFor="oct">Taxa de custo (só se a proposta não tiver)</label>
           <input id="oct" className="sel" style={{ width: 90 }} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="5,2000" />
         </>}
-        <button className="btn sm primary" disabled={adv.isPending} onClick={() => {
+        <button className="btn sm primary" disabled={adv.isPending || (needsRef && !!op.bankReferenceTemp)} title={needsRef && op.bankReferenceTemp ? "Registre antes o número da contratação dado pelo banco" : undefined} onClick={() => {
           const legacy = isMaster && !op.executedAt; const { n, c } = costs();
           if (legacy && !(n >= 0)) return toast("Outros custos precisam ser zero ou mais."); if (legacy && c !== undefined && !(c > 0)) return toast("Informe uma taxa de custo maior que zero.");
           const note = prompt("Liquidação confirmada pela instituição. Observação (ex.: comprovante SWIFT recebido em 22/12), opcional:");
@@ -422,10 +423,12 @@ export function BankPanel({ v, toast }: { v: View; toast: (m: string) => void })
         </Field>
       </div>
       {rules && <p className="small muted" style={{ margin: "6px 0" }}>
-        Travas do fechamento: cadastro aprovado na instituição {rules.requireBankApproval ? <b>ligada</b> : "desligada"} · instrução confirmada {rules.requireConfirmedInstruction ? <b>ligada</b> : "desligada"} · IOF/IR da tabela {rules.requireTaxRule ? <b>ligada</b> : "desligada"}.
+        Travas do fechamento: cadastro aprovado na instituição {rules.requireBankApproval ? <b>ligada</b> : "desligada"} · instrução confirmada {rules.requireConfirmedInstruction ? <b>ligada</b> : "desligada"} · IOF/IR da tabela {rules.requireTaxRule ? <b>ligada</b> : "desligada"} · lançamento à mão só pelo Master {rules.restrictManualFx ? <b>ligada</b> : "desligada"} · número do banco para liquidar {rules.requireBankReference ? <b>ligada</b> : "desligada"}.
         {isMaster && <> <button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireBankApproval: !rules.requireBankApproval })}>{rules.requireBankApproval ? "Desligar a trava do cadastro" : "Ligar a trava do cadastro"}</button>
           {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireConfirmedInstruction: !rules.requireConfirmedInstruction })}>{rules.requireConfirmedInstruction ? "Desligar a trava da instrução" : "Ligar a trava da instrução"}</button>
-          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireTaxRule: !rules.requireTaxRule })}>{rules.requireTaxRule ? "Desligar a trava do IOF/IR" : "Ligar a trava do IOF/IR"}</button></>}
+          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireTaxRule: !rules.requireTaxRule })}>{rules.requireTaxRule ? "Desligar a trava do IOF/IR" : "Ligar a trava do IOF/IR"}</button>
+          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, restrictManualFx: !rules.restrictManualFx })}>{rules.restrictManualFx ? "Desligar a trava do lançamento à mão" : "Ligar a trava do lançamento à mão"}</button>
+          {" "}<button type="button" className="btn sm" onClick={() => saveRules.mutate({ ...rules, requireBankReference: !rules.requireBankReference })}>{rules.requireBankReference ? "Desligar a trava do número do banco" : "Ligar a trava do número do banco"}</button></>}
       </p>}
       {instId > 0 && <>
         <p className="eyebrow" style={{ margin: "12px 0 6px" }}>Cadastro do cliente nesta instituição</p>
