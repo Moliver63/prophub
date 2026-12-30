@@ -5,7 +5,7 @@
  * No navegador entra só a marca escolhida (vite.config.ts troca __BRAND__), nunca a lista das outras.
  */
 export interface BrandData {
-  id: string; company: string; short: string; hub: string; gender: "f" | "m"; city: string; state: string; address: string;
+  id: string; company: string; short: string; hub: string; slogan: string; gender: "f" | "m"; city: string; state: string; address: string;
   entities: { name: string; cnpj: string }[]; signatories: { name: string; role: string | null }[];
   /** quem paga o indicador, na cláusula 3.3 do contrato */
   payers: string;
@@ -29,8 +29,8 @@ export function brandProblems(b: any, id: string): string[] {
   const out: string[] = [];
   if (!b || typeof b !== "object") return ["arquivo inválido"];
   if (b.id !== id) out.push(`id deve ser "${id}"`);
-  for (const k of ["company", "short", "hub", "city", "state", "address", "payers", "mailFrom", "masterEmail"]) if (typeof b[k] !== "string" || !b[k].trim()) out.push(`${k} vazio`);
-  for (const k of ["company", "short", "hub", "city", "address", "payers"]) if (/[<>"`]/.test(String(b[k] ?? ""))) out.push(`${k} com caractere não permitido`);
+  for (const k of ["company", "short", "hub", "slogan", "city", "state", "address", "payers", "mailFrom", "masterEmail"]) if (typeof b[k] !== "string" || !b[k].trim()) out.push(`${k} vazio`);
+  for (const k of ["company", "short", "hub", "slogan", "city", "address", "payers"]) if (/[<>"`]/.test(String(b[k] ?? ""))) out.push(`${k} com caractere não permitido`);
   if (b.gender !== "f" && b.gender !== "m") out.push('gender deve ser "f" ou "m"');
   if (!Array.isArray(b.entities) || !b.entities.length || b.entities.some((e: any) => !e?.name || !/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/.test(e?.cnpj ?? ""))) out.push("entities precisa de nome e CNPJ");
   if (!Array.isArray(b.signatories) || !b.signatories.length || b.signatories.some((s: any) => !s?.name)) out.push("signatories vazio");

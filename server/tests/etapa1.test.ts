@@ -219,7 +219,7 @@ test("MCP e painel usam a mesma regra ao mover para Fechado", async () => {
 });
 
 test("texto do Início corrigido", () => {
-  const src = fs.readFileSync(path.resolve("client/src/pages/admin/Inicio.tsx"), "utf8");
+  const src = fs.readFileSync(path.resolve("brands/proposito/brand.json"), "utf8");
   assert.match(src, /Cuidamos do que é seu e do que ainda será/);
   assert.doesNotMatch(src, /e do ainda será/);
 });

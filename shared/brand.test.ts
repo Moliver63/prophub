@@ -39,7 +39,7 @@ test("nenhuma tela ou texto volta a ter a marca escrita à mão", () => {
   const bad: string[] = [];
   const walk = (d: string) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { if (f.name !== "tests") walk(p); } else if (/\.tsx?$/.test(f.name) && !/\.test\.ts$/.test(f.name) && p !== path.join("shared", "brand.ts")) {
     const src = fs.readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "");
-    if (/Prop[óo]sito|PROP[ÓO]SITO|propositohub|Porto Alegre/.test(src)) bad.push(p); } } };
+    if (/Prop[óo]sito|PROP[ÓO]SITO|propositohub|Porto Alegre|Cuidamos do que é seu/.test(src)) bad.push(p); } } };
   for (const d of ["client/src", "server", "shared"]) walk(d);
   assert.deepEqual(bad, []);
 });

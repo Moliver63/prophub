@@ -27,7 +27,7 @@ export default function Inicio({ waiting = 0, fxWaiting = 0, isMaster = false }:
     {isMaster && <PendingList />}
     <section className="home-brand" aria-labelledby="home-slogan">
       <Logo className="home-logo" dark />
-      <h2 id="home-slogan">Cuidamos do que é seu e do que ainda será</h2>
+      <h2 id="home-slogan">{brand.slogan}</h2>
       {brand.website && <a className="home-site" href={brand.website} target="_blank" rel="noopener noreferrer">Visitar o site {brand.da} {brand.company}</a>}
     </section>
     </>
