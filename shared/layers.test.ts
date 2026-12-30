@@ -72,6 +72,14 @@ test("pipeline: pessoa só pelo CPF ou CNPJ, nunca pelo nome", () => {
   ], clients), { 1: "PJ", 2: "PF", 6: "PJ" }, "nome com Ltda não classifica; o documento do pedido vale antes do nome; nome com CPF e CNPJ fica sem classificação");
 });
 
+test("pipeline: sem documento vale o que foi marcado no pedido; com documento, o documento manda", () => {
+  const clients = [{ name: "Ana", doc: "000.000.000-00" }, { name: "Dupla", doc: "00000000000" }, { name: "Dupla", doc: "00000000000000" }];
+  assert.deepEqual(peopleByDoc([
+    { id: 1, name: "Nova", marked: "PF" }, { id: 2, name: "Nova", doc: "00000000000000", marked: "PF" }, { id: 3, name: "Ana", marked: "PJ" },
+    { id: 4, name: "Dupla", marked: "PJ" }, { id: 5, name: "Nova" }, { id: 6, name: "Nova", marked: "outro" },
+  ], clients), { 1: "PF", 2: "PJ", 3: "PF", 4: "PJ" });
+});
+
 test("pipeline: família e produto a partir do texto da planilha e do site", () => {
   const one = (area: string, product?: string) => pipeItems({ area, product }).map((i) => `${i.family}:${i.product}`);
   assert.deepEqual(one("Home Equity", "Home Equity, Câmbio"), ["credito:Home Equity", "cambio:Câmbio"]);

@@ -71,7 +71,12 @@ test("pessoa no Pipeline: CPF ou CNPJ do pedido ou do cadastro, sem devolver o d
   const a = await rec("pipe", "CLIENTE UM"), b = await rec("pipe", "Cliente Dois"), c = await rec("pipe", "Outro Comércio Ltda");
   const d = await call(null).public.createDemand({ profile: "PJ", services: ["credito"], kyc: { cnpj: "00.000.000/0000-00" }, contactName: "Contato", contactEmail: "teste@gmail.com", contactPhone: "51999990000", companyOrPerson: "Empresa Nova" }); await wait();
   const site = (await M.db.select().from(M.s.crmRecords)).find((x: any) => x.ref === `site:demand:${d.id}`);
+  const pf = await demand("PF", ["cambio"]); await wait();
+  const semDoc = (await M.db.select().from(M.s.crmRecords)).find((x: any) => x.ref === `site:demand:${pf.id}`);
+  const q = await call(cli).hub.requestManualQuote({ clientId, direction: "entrada", currency: "USD", amountForeign: 333, requestKey: "camadas-pessoa-1", profile: "PJ" }); await wait();
+  const consulta = (await M.db.select().from(M.s.crmRecords)).find((x: any) => x.ref === `site:inquiry:${q.id}`);
   const r = await call(staff).crm.pipePeople();
+  assert.equal(r[semDoc.id], "PF", "sem CPF, vale o marcado na demanda"); assert.equal(r[consulta.id], "PJ", "sem documento, vale o marcado na consulta");
   assert.equal(r[a], "PJ"); assert.equal(r[b], "PF"); assert.equal(r[c], undefined, "Ltda no nome não classifica"); assert.equal(r[site.id], "PJ");
   assert.ok(Object.values(r).every((v) => v === "PF" || v === "PJ"));
   flag("0"); assert.deepEqual(await call(staff).crm.pipePeople(), {});

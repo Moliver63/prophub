@@ -95,16 +95,16 @@ export function docPerson(doc: unknown): Profile | null {
 }
 /**
  * Pessoa de cada cartão do Pipeline. Usa o documento do próprio pedido; se não houver, o do cliente de mesmo nome
- * nos cadastros. Mesmo nome com CPF e com CNPJ fica sem classificação. Devolve só PF ou PJ, nunca o documento.
+ * nos cadastros (mesmo nome com CPF e com CNPJ não serve). Sem documento, vale o que a pessoa marcou no pedido. Devolve só PF ou PJ, nunca o documento.
  */
-export function peopleByDoc(cards: { id: number; name?: unknown; doc?: unknown }[], clients: { name?: unknown; doc?: unknown }[]): Record<number, Profile> {
+export function peopleByDoc(cards: { id: number; name?: unknown; doc?: unknown; marked?: unknown }[], clients: { name?: unknown; doc?: unknown }[]): Record<number, Profile> {
   const byName = new Map<string, Profile | "ambos">();
   for (const c of clients) {
     const p = docPerson(c.doc), k = norm(c.name); if (!p || !k) continue;
     const cur = byName.get(k); byName.set(k, cur && cur !== p ? "ambos" : p);
   }
   const out: Record<number, Profile> = {};
-  for (const c of cards) { const p = docPerson(c.doc) ?? byName.get(norm(c.name)); if (p === "PF" || p === "PJ") out[c.id] = p; }
+  for (const c of cards) { const n = byName.get(norm(c.name)); const p = docPerson(c.doc) ?? (n === "ambos" ? null : n) ?? c.marked; if (p === "PF" || p === "PJ") out[c.id] = p; }
   return out;
 }
 
