@@ -1,6 +1,6 @@
 # White label: uma instalação por empresa
 
-Preparado em 30/12/2026 no ramo `white-label-marca`. **Não está na main nem publicado.**
+Publicado em 30/12/2026, com o OK do Michel. No site da Propósito aparece só o cartão White label em Manutenção.
 
 O mesmo código atende outras empresas. Cada uma tem a própria instalação: banco de dados, domínio, chaves e marca. Os dados não se encontram.
 A separação de várias empresas no mesmo banco **não existe** e não deve ser prometida.

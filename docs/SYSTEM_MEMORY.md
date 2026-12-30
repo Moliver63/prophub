@@ -239,6 +239,6 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Sem migração. Testes: `shared/layers.test.ts` e `server/tests/camadas.test.ts`; suíte completa rodada com a chave em 0 e em 1. Com 0, 15 telas comparadas com a main tiveram o mesmo HTML.
 - Publicada em 30/12/2026 com as camadas desligadas, com o OK do Michel. Ramo `versao-1.1` = código anterior (`6bbc0a4`). Voltar: pelo botão em Manutenção ou publicando o código desse ramo.
 
-## White label (ramo `white-label-marca`, não publicado)
+## White label (publicado em 30/12/2026; código anterior: `b6456f3`)
 - Marca configurável por `BRAND` + `brands/<id>/brand.json`, uma instalação por empresa. Sem a variável, tudo continua Propósito. Ver docs/WHITE_LABEL.md.
 - Nome, CNPJ, cidade ou endereço da empresa nunca vão escritos à mão no código: use `brand` de `shared/brand.ts` (há teste que barra).
