@@ -85,11 +85,11 @@ export type DemandLike = {
   id: number; protocol: string; profile: string; services: string[]; stage: string;
   contactName: string; contactEmail: string; contactPhone?: string | null; companyOrPerson?: string | null;
   amount?: string | number | null; assignee?: string | null; createdAt: Date | string;
-  payload?: { kyc?: Record<string, any> } | null;
+  payload?: { kyc?: Record<string, any>; document?: string } | null;
 };
 const serviceLabels = (keys: string[]) => keys.map((k) => SERVICE_BY_KEY[k as ServiceKey]?.label ?? k);
 export const demandClientName = (d: DemandLike) => (d.companyOrPerson?.trim() || d.payload?.kyc?.razao_social?.trim() || d.contactName).trim();
-export const demandDoc = (d: DemandLike) => String(d.payload?.kyc?.cnpj ?? d.payload?.kyc?.cpf ?? "").trim() || null;
+export const demandDoc = (d: DemandLike) => String(d.payload?.document ?? d.payload?.kyc?.cnpj ?? d.payload?.kyc?.cpf ?? "").trim() || null;
 
 /** Card do Pipeline. `area` e `product` seguem os rótulos dos serviços pedidos. */
 export function demandToPipe(d: DemandLike, finder?: string | null): Record<string, any> {
@@ -130,10 +130,11 @@ export type OperationLike = { status: string; updatedAt?: Date | string | null; 
 export function inquiryToPipe(i: InquiryLike, op?: OperationLike | null): Record<string, any> {
   const p = i.params ?? {};
   const dir = p.direction === "entrada" ? "recebimento" : p.direction === "saida" ? "envio" : null;
+  const who = p.profile === "PF" || p.profile === "PJ" ? ` (${p.profile})` : ""; // só existe com as camadas ligadas
   return clean({
     area: "Câmbio", name: i.clientName, date: day(i.createdAt), stage: i.stageLabel ?? (op ? OPERATION_STATUS_LABEL[op.status as keyof typeof OPERATION_STATUS_LABEL] ?? op.status : "Consulta aberta"),
     workflowStage: opPipeStage(op?.status), product: ["Câmbio", dir, p.currency].filter(Boolean).join(" "), value: num(p.amountForeign),
-    partner: op?.partnerName, origin: "Hub de câmbio", details: i.manual ? `Pedido de cotação ${i.protocol} enviado à equipe pelo hub de câmbio.` : `Consulta ${i.protocol} aberta no hub de câmbio.`, protocol: i.protocol,
+    partner: op?.partnerName, origin: "Hub de câmbio", details: i.manual ? `Pedido de cotação ${i.protocol}${who} enviado à equipe pelo hub de câmbio.` : `Consulta ${i.protocol}${who} aberta no hub de câmbio.`, protocol: i.protocol,
   });
 }
 /** Operação fechada com a instituição (contratada) ou liquidada vira linha em Câmbios Fechados. */

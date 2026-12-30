@@ -47,4 +47,8 @@ export const env = {
   /** Canal público para titulares de dados (LGPD). Opcional: sem ele, o texto remete ao formulário do Hub. */
   privacyEmail: process.env.PRIVACY_EMAIL ?? "",
   privacyOfficer: process.env.PRIVACY_OFFICER ?? "",
+  /** Valor inicial do interruptor das camadas (Admin > Manutenção), enquanto o Master não mexer nele. Só "1" liga. */
+  get featureCamadas() { return process.env.FEATURE_CAMADAS === "1"; },
+  /** Categorias a mais no Consórcio, separadas por vírgula. "Implementos" aqui é só o valor inicial do interruptor do Master. */
+  get consorcioExtras() { return (process.env.CONSORCIO_CATEGORIAS_EXTRA ?? "Implementos").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 10); },
 };

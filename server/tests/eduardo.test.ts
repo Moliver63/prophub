@@ -93,7 +93,7 @@ test("fechamento: receita e repartição usam o % do banco uma vez só", async (
 });
 
 test("consulta automática usa a mesma regra de IR", async () => {
-  const r = await as(U.cliente).hub.createFxInquiry({ clientId, direction: "saida", currency: "USD", amountForeign: 1000, purpose: P, consent: true });
+  const r = await as(U.cliente).hub.createFxInquiry({ profile: "PJ", clientId, direction: "saida", currency: "USD", amountForeign: 1000, purpose: P, consent: true });
   const [o] = await M.db.select().from(M.s.offers).where(eq(M.s.offers.inquiryId, (r as any).id));
   const q = o.metrics.quote; assert.equal(q.irRate, Math.max(q.rate, q.irPtaxD2));
 });

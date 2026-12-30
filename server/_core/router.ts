@@ -16,7 +16,7 @@ import { getQuotes, getQuote, getPanel, getOnDate, getTicker, getPtaxD2, SYMBOLS
 import { sendInboxMail } from "./integrations/inbox";
 import { sendMail, mailLayout, emitEvent, whatsappNotify, verifyTurnstile } from "./integrations/notify";
 import { triage } from "./integrations/ai";
-import { STAGES, SERVICES, DOC_STATUS, buildChecklist, type Profile, type ServiceKey } from "../../shared/catalog";
+import { STAGES, SERVICES, ALL_SERVICES, DOC_STATUS, buildChecklist, type Profile, type ServiceKey } from "../../shared/catalog";
 import { calcBoleta } from "../../shared/boleta";
 import { ensureClosingGroup, groupOnReversal, groupsRouter } from "./hub/groups";
 import { connectorsRouter } from "./hub/connectorsAdmin";
@@ -32,13 +32,15 @@ import { partnershipRouter } from "./partnership";
 import { syncDemand, syncClosing } from "./crm/sync";
 import { canImportCrm } from "../../shared/staff";
 import { calcBaseRouter, canEditCalcBase } from "./hub/calcbase";
+import { getLayerSettings, saveLayerSetting, layerPanel, categoryExtras } from "./layers";
 import { getModuleSettings, saveModuleSettings, moduleUsage } from "./modules";
 import { MODULE_STATES, MAINTENANCE_MESSAGE_MAX, canSetState, moduleByKey } from "../../shared/modules";
 import { RESET_MINUTES_SELF, RESET_HOURS_ADMIN, RESET_REASON, RESET_REQUEST_MESSAGE, resetState, maskEmail, canAdminChangeEmail } from "../../shared/passwordreset";
 import { emailError, phoneError, normalizePhoneBR, normalizeEmail } from "../../shared/contact";
 import { emailDomainExists } from "./contactcheck";
+import { documentError, parseDocument } from "../../shared/document";
 
-const serviceKeys = SERVICES.map((s) => s.key) as [ServiceKey, ...ServiceKey[]];
+const serviceKeys = ALL_SERVICES.map((s) => s.key) as [ServiceKey, ...ServiceKey[]];
 const stageKeys = STAGES.map((s) => s.key) as [string, ...string[]];
 const str = (max = 400) => z.string().trim().max(max);
 const rec = z.record(z.string(), z.record(z.string(), z.string().max(4000)));
@@ -291,7 +293,7 @@ const publicRouter = router({
   ticker: publicProcedure.query(() => getTicker()),
   ptaxPanel: publicProcedure.input(z.object({ symbol: z.enum(SYMBOLS), days: z.number().int().min(2).max(400) })).query(({ input }) => getPanel(input.symbol, input.days)),
   ptaxOn: publicProcedure.input(z.object({ symbol: z.enum(SYMBOLS), date: z.string().length(10) })).query(({ input }) => getOnDate(input.symbol, input.date)),
-  config: publicProcedure.query(() => ({ google: googleEnabled(), turnstile: !!env.turnstileSecret, ga4: env.ga4 || null, services: SERVICES.length, privacyEmail: env.privacyEmail || null, privacyOfficer: env.privacyOfficer || null })),
+  config: publicProcedure.query(async () => { const layers = await getLayerSettings(); return ({ google: googleEnabled(), turnstile: !!env.turnstileSecret, ga4: env.ga4 || null, services: SERVICES.length, privacyEmail: env.privacyEmail || null, privacyOfficer: env.privacyOfficer || null, camadas: layers.on, consorcioExtras: categoryExtras(layers) }); }),
   indicatorByCode: publicProcedure.input(z.object({ code: str(20) })).query(async ({ input }) => {
     const [i] = await db.select({ code: indicators.code, status: indicators.status }).from(indicators).where(eq(indicators.code, input.code.toUpperCase())).limit(1);
     return i && i.status === "ativo" ? { code: i.code } : null;
@@ -299,12 +301,12 @@ const publicRouter = router({
   /** Abre uma demanda. Funciona sem login; com login, vincula à conta. */
   createDemand: publicProcedure.input(z.object({
     profile: z.enum(["PF", "PJ"]),
-    services: z.array(z.enum(serviceKeys)).min(1).max(8),
+    services: z.array(z.enum(serviceKeys)).min(1).max(serviceKeys.length),
     details: rec.optional(), kyc: flat.optional(), fidc: flat.optional(),
     notes: str(4000).optional(),
     contactName: str(120).min(2), contactRole: str(120).optional(),
     contactEmail: str(160).email({ error: "Informe um e-mail válido, como nome@empresa.com.br." }), contactPhone: str(40).optional(),
-    companyOrPerson: str(160).optional(),
+    companyOrPerson: str(160).optional(), document: str(20).optional(),
     ref: str(20).optional(), turnstile: str(2000).optional(),
   })).mutation(async ({ input, ctx }) => {
     if (!(await verifyTurnstile(input.turnstile, ctx.req.ip))) throw new TRPCError({ code: "FORBIDDEN", message: "Não foi possível validar o envio. Tente novamente." });
@@ -316,8 +318,15 @@ const publicRouter = router({
     input.contactEmail = normalizeEmail(input.contactEmail);
     if (input.contactPhone) input.contactPhone = normalizePhoneBR(input.contactPhone) ?? input.contactPhone;
     const services = [...new Set(input.services)];
-    const unsupported = services.filter((s) => !SERVICES.find((x) => x.key === s)?.profiles.includes(input.profile));
+    // produtos das camadas só entram com o interruptor ligado
+    const layered = (await getLayerSettings()).on;
+    const open = layered ? ALL_SERVICES : SERVICES;
+    const unsupported = services.filter((s) => !open.find((x) => x.key === s)?.profiles.includes(input.profile));
     if (unsupported.length) throw new TRPCError({ code: "BAD_REQUEST", message: `Serviço indisponível para ${input.profile}: ${unsupported.join(", ")}.` });
+    // com as camadas ligadas o pedido começa pelo CPF ou CNPJ, e a pessoa sai dele
+    const doc = layered ? parseDocument(input.document) : null;
+    if (layered && !doc) throw new TRPCError({ code: "BAD_REQUEST", message: documentError(input.document)! });
+    if (doc && doc.person !== input.profile) throw new TRPCError({ code: "BAD_REQUEST", message: doc.person === "PF" ? "O número informado é um CPF. Abra o pedido como pessoa física." : "O número informado é um CNPJ. Abra o pedido como pessoa jurídica." });
     let indicatorId: number | null = null;
     if (input.ref) {
       // indicador pendente também fica registrado na demanda; a comissão só sai quando ele estiver ativo
@@ -329,7 +338,7 @@ const publicRouter = router({
     const protocol = newProtocol();
     const [d] = await db.insert(demands).values({
       protocol, userId: ctx.user?.id ?? null, indicatorId, profile: input.profile, services,
-      payload: { details: input.details ?? {}, kyc: input.kyc ?? {}, fidc: input.fidc ?? {}, notes: input.notes ?? "" },
+      payload: { details: input.details ?? {}, kyc: doc?.person === "PJ" && input.kyc ? { ...input.kyc, cnpj: doc.formatted } : input.kyc ?? {}, fidc: input.fidc ?? {}, notes: input.notes ?? "", ...(doc ? { document: doc.formatted } : {}) },
       contactName: input.contactName, contactRole: input.contactRole, contactEmail: input.contactEmail.toLowerCase(),
       contactPhone: input.contactPhone, companyOrPerson: input.companyOrPerson, amount: Number.isFinite(amount) ? String(amount) : null,
     }).returning();
@@ -680,6 +689,9 @@ const adminRouter = router({
     await audit(ctx.user.email, input.on ? "admin.maintenance.on" : "admin.maintenance.off", "module", "site", input.message ? { mensagem: input.message } : undefined);
     return settings;
   }),
+  /** Interruptores das camadas: só o Master vê e muda. Cada mudança fica na auditoria. */
+  layers: masterProcedure.query(() => layerPanel()),
+  setLayers: masterProcedure.input(z.object({ field: z.enum(["on", "implementos"]), value: z.boolean() })).mutation(({ input, ctx }) => saveLayerSetting(input.field, input.value, ctx.user.email)),
   /** O Master libera ou retira a importação da Base CRM para um analista. */
   setCanImport: masterProcedure.input(z.object({ id: z.number(), allow: z.boolean() })).mutation(async ({ input, ctx }) => {
     const [t] = await db.select().from(users).where(eq(users.id, input.id)).limit(1);

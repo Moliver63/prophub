@@ -8,7 +8,10 @@ export type Profile = "PF" | "PJ";
 
 export type ServiceKey =
   | "credito" | "home_equity" | "cambio" | "consorcio"
-  | "seguros" | "ma" | "derivativos" | "fidc";
+  | "seguros" | "ma" | "derivativos" | "fidc"
+  // produtos da navegação por camadas: só entram na abertura de pedidos com o interruptor ligado (Admin > Manutenção)
+  | "auto_equity" | "credito_imobiliario" | "credito_pessoal"
+  | "desconto_duplicatas" | "capital_giro" | "giro_estoque_imobiliario";
 
 export interface Service {
   key: ServiceKey;
@@ -137,6 +140,41 @@ export const DOC_GROUPS: Record<string, DocGroup> = {
     label: "Complemento para M&A",
     docs: [{ key: "valuation", label: "Valuation da empresa ou do grupo, se já disponível" }],
   },
+  // Grupos dos produtos em camadas. Tudo opcional até o parecer do Eduardo.
+  veiculo: {
+    key: "veiculo",
+    label: "Documentação do veículo",
+    docs: [
+      { key: "crlv", label: "CRLV-e do veículo" },
+      { key: "fotos", label: "Fotos do veículo" },
+    ],
+  },
+  imovel_compra: {
+    key: "imovel_compra",
+    label: "Imóvel a comprar e vendedor",
+    docs: [
+      { key: "matricula", label: "Matrícula do imóvel" },
+      { key: "iptu", label: "IPTU do imóvel" },
+      { key: "vendedor", label: "Documentos do vendedor" },
+      { key: "fgts", label: "Extrato do FGTS, se for usar" },
+    ],
+  },
+  duplicatas: {
+    key: "duplicatas",
+    label: "Títulos a descontar",
+    docs: [
+      { key: "bordero", label: "Borderô ou relação das duplicatas" },
+      { key: "notas", label: "Notas fiscais e comprovantes de entrega" },
+    ],
+  },
+  estoque_imobiliario: {
+    key: "estoque_imobiliario",
+    label: "Estoque imobiliário",
+    docs: [
+      { key: "tabela", label: "Tabela de unidades, com área e preço" },
+      { key: "matriculas", label: "Matrículas das unidades e Habite-se" },
+    ],
+  },
 };
 
 /**
@@ -260,7 +298,96 @@ export const SERVICES: Service[] = [
   },
 ];
 
-export const SERVICE_BY_KEY = Object.fromEntries(SERVICES.map((s) => [s.key, s])) as Record<ServiceKey, Service>;
+/**
+ * Produtos da navegação por camadas (pedido do Rodrigo, 30/12/2026). Ficam FORA de SERVICES de propósito:
+ * a página inicial, o rodapé, os Termos e o formulário de hoje leem SERVICES e não podem mudar com a chave desligada.
+ * Nenhum campo é obrigatório: a exigência sai do parecer do Eduardo. Quem abre cada um está em shared/layers.ts.
+ */
+const pick = (...keys: string[]) => creditFields.filter((f) => keys.includes(f.key));
+const purposeOf = (options: string[]): FieldDef => ({ key: "finalidade", label: "Finalidade dos recursos", type: "select", options });
+export const LAYERED_SERVICES: Service[] = [
+  {
+    key: "auto_equity", label: "Auto Equity", short: "Já tenho o veículo e quero crédito com ele em garantia.",
+    profiles: ["PF"],
+    docGroups: { PF: ["pf_base", "veiculo"] },
+    extraFields: { PF: [
+      ...pick("valor"),
+      { key: "tipo_veiculo", label: "Tipo de veículo", type: "select", options: ["Carro", "Moto", "Caminhão", "Ônibus", "Máquina"] },
+      { key: "modelo_ano", label: "Marca, modelo e ano", type: "text" },
+      { key: "valor_veiculo", label: "Valor estimado do veículo (R$)", type: "money" },
+      { key: "situacao_veiculo", label: "Situação do veículo", type: "select", options: ["Quitado", "Financiado", "Com restrição"] },
+      ...pick("prazo"),
+      purposeOf(["Quitar dívidas", "Capital de giro", "Reforma", "Investimento", "Outra"]),
+    ] },
+  },
+  {
+    key: "credito_imobiliario", label: "Crédito Imobiliário", short: "Quero comprar ou construir um imóvel.",
+    profiles: ["PF"],
+    docGroups: { PF: ["pf_base", "imovel_compra"] },
+    extraFields: { PF: [
+      { key: "objetivo", label: "Objetivo", type: "select", options: ["Comprar imóvel pronto", "Comprar na planta", "Construir", "Trazer de outro banco"] },
+      { key: "valor_imovel", label: "Valor do imóvel (R$)", type: "money" },
+      { key: "entrada", label: "Entrada (R$)", type: "money" },
+      { key: "valor", label: "Valor a financiar (R$)", type: "money" },
+      { key: "usa_fgts", label: "Vai usar FGTS?", type: "yesno" },
+      ...pick("prazo"),
+    ] },
+  },
+  {
+    key: "credito_pessoal", label: "Crédito Pessoal", short: "Consignado, CLT, microcrédito ou sem garantia.",
+    profiles: ["PF"],
+    docGroups: { PF: ["pf_base"] },
+    extraFields: { PF: [
+      { key: "modalidade", label: "Modalidade", type: "select", options: ["Consignado INSS", "Consignado servidor público", "Consignado CLT", "Pessoal sem garantia", "Microcrédito", "Ainda não sei"] },
+      ...pick("valor", "prazo"),
+      { key: "vinculo", label: "Empregador ou órgão, se for consignado", type: "text" },
+      purposeOf(["Quitar dívidas", "Saúde", "Estudo", "Negócio próprio", "Outra"]),
+    ] },
+  },
+  {
+    key: "desconto_duplicatas", label: "Desconto de duplicatas", short: "Antecipar vendas a prazo da empresa.",
+    profiles: ["PJ"],
+    docGroups: { PJ: ["pj_base", "duplicatas"] },
+    extraFields: { PJ: [
+      { key: "valor", label: "Valor total dos títulos (R$)", type: "money" },
+      { key: "prazo_medio", label: "Prazo médio dos títulos (dias)", type: "text" },
+      { key: "frequencia", label: "Frequência", type: "select", options: ["Uma vez", "Todo mês", "Limite contínuo"] },
+      { key: "sacados", label: "Principais devedores dos títulos e participação", type: "textarea" },
+      { key: "coobrigacao", label: "Se o devedor não pagar", type: "select", options: ["A empresa cobre", "O financiador assume", "A definir"] },
+    ] },
+    requiresKycPj: true,
+  },
+  {
+    key: "capital_giro", label: "Capital de giro", short: "Dinheiro para o caixa e a operação da empresa.",
+    profiles: ["PJ"],
+    docGroups: { PJ: ["pj_base"] },
+    extraFields: { PJ: [
+      ...pick("valor", "prazo", "carencia", "taxa_max"),
+      purposeOf(["Estoque", "Fornecedores", "Folha", "Trocar dívida", "Outro"]),
+      ...pick("garantias"),
+    ] },
+    requiresKycPj: true,
+  },
+  {
+    key: "giro_estoque_imobiliario", label: "Giro de estoque imobiliário", short: "Crédito com unidades em estoque como garantia.",
+    profiles: ["PJ"],
+    docGroups: { PJ: ["pj_base", "estoque_imobiliario"] },
+    extraFields: { PJ: [
+      ...pick("valor"),
+      { key: "empreendimento", label: "Empreendimento e endereço", type: "text" },
+      { key: "fase", label: "Fase", type: "select", options: ["Pronto com Habite-se", "Pronto sem Habite-se", "Em obra"] },
+      { key: "unidades", label: "Quantidade de unidades em estoque", type: "text" },
+      { key: "valor_estoque", label: "Valor de mercado do estoque (R$)", type: "money" },
+      ...pick("prazo"),
+      { key: "onus", label: "Dívida ou garantia sobre as unidades", type: "textarea" },
+    ] },
+    requiresKycPj: true,
+  },
+];
+
+/** Todos os produtos conhecidos, ligados ou não: pedido aberto com a chave ligada continua legível se ela for desligada. */
+export const ALL_SERVICES: Service[] = [...SERVICES, ...LAYERED_SERVICES];
+export const SERVICE_BY_KEY = Object.fromEntries(ALL_SERVICES.map((s) => [s.key, s])) as Record<ServiceKey, Service>;
 
 /** Formulários estruturados do PDF (KYC PJ de 4 blocos e questionário FIDC). */
 export const KYC_PJ_SECTIONS: { key: string; title: string; fields: FieldDef[] }[] = [

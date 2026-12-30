@@ -229,3 +229,12 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - Opção de operação sem IOF e/ou sem IR com motivo; enquadramento manual editável; removida da documentação a menção à simplificação por faixa de valor.
 - Testes: `server/tests/eduardo.test.ts`, `shared/fxengine.test.ts`, `shared/fxnature.test.ts`. Migração 0025 aditiva (`tax_exempt`). Sem deploy.
 - **Publicado em 29/12/2026** com autorização do Michel: main em 5478b49, inicialização sem erro no log. % do spread de 9 bancos cadastrado na Base de cálculo (valores só no banco de dados); faltam Braza Bank e Braza UK, que hoje são um cadastro só.
+
+## Sessão 31 (30/12/2026): navegação por camadas, desligada (ramo camadas-pf-pj-30dez)
+- `FEATURE_CAMADAS` e `CONSORCIO_CATEGORIAS_EXTRA` em `server/env.ts`, entregues à tela por `public.config`. Regras puras em `shared/layers.ts`; telas `LayerPicker.tsx`, `DemandWizard.tsx`, `FxNew.tsx`, `Inquiry.tsx` e `Crm.tsx`.
+- `products.ts` não mudou: a lista dele aparece na tela inicial do Hub mesmo com produto inativo. Os produtos novos vivem em `LAYERED_SERVICES`.
+- Servidor: com a chave desligada recusa os produtos novos e ignora pessoa e dados do câmbio. Pedido aberto com a chave ligada continua legível se ela for desligada.
+- Segunda rodada, no mesmo dia: a chave virou interruptor do Master em Manutenção (`server/_core/layers.ts`, `app_settings` chave `layers`), com interruptor separado para Implementos; home equity e o crédito atual voltaram às camadas; a pessoa no Pipeline passou a vir do CPF ou CNPJ e, sem documento, do que foi marcado no pedido (`crm.pipePeople`).
+- Terceira rodada: com as camadas ligadas a demanda começa pelo CPF ou CNPJ (`payload.document`, `shared/document.ts`), conferido também no servidor. A consulta de câmbio segue com a escolha PF ou PJ, porque o cliente já tem cadastro.
+- Sem migração. Testes: `shared/layers.test.ts` e `server/tests/camadas.test.ts`; suíte completa rodada com a chave em 0 e em 1. Com 0, 15 telas comparadas com a main tiveram o mesmo HTML.
+- Publicada em 30/12/2026 com as camadas desligadas, com o OK do Michel. Etiqueta `v1.1` = código anterior (`6bbc0a4`), `v1.2` = esta publicação. Voltar: pelo botão em Manutenção ou publicando a `v1.1`.

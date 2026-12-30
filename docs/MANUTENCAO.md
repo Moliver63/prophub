@@ -15,6 +15,9 @@ Nenhum estado apaga dados.
 ## Site inteiro em manutenção
 Chave única com aviso editável. O público vê só o aviso. Ficam no ar: login, páginas legais e o painel. Todas as ações públicas do catálogo (abrir demanda, acompanhar, cadastro de indicador, hub do cliente, criar conta) são recusadas no servidor. A equipe logada navega normalmente, com uma faixa avisando.
 
+## Navegação por camadas (PF/PJ)
+Dois interruptores do Master no mesmo cartão: as camadas (desligadas por padrão, com confirmação para ligar; o botão aparece como "Ativar a versão 1.2" e "Voltar para a versão 1.1") e "Implementos no Consórcio". Rotas `admin.layers` e `admin.setLayers`, só Master. Regras em `server/_core/layers.ts` e `shared/layers.ts`. Cache de 30 s, como as abas. O que cada um faz está em MAPA_DO_SITE.md.
+
 ## Compatibilização
 O painel tem duas origens: Base CRM (planilha importada) e hub financeiro (site). Pares parecidos: Dashboard Gestão × Painel do hub, Pipeline × Demandas, Câmbios Fechados × Câmbio (hub), Parceiros × Instituições, Leads × Indicadores. A tela mostra os pares lado a lado com quantos registros cada um tem e a data do último. Quando uma aba está vazia e a parecida tem uso, aparece a sugestão de ocultar (nunca de desligar).
 

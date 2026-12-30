@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { trpc, errMsg } from "../../lib/trpc";
-import { Field } from "../../components/ui";
+import { DynamicField, Field } from "../../components/ui";
+import { PersonChoice } from "../../components/LayerPicker";
+import { useLayers } from "../../lib/layers";
+import { PERSON_LABEL, fxFields } from "@shared/layers";
+import type { Profile } from "@shared/catalog";
 import { FX_PURPOSES } from "@shared/products";
 import { parseAmount, parseNum } from "@shared/format";
 import { MANUAL_REGISTERED } from "@shared/fxmanual";
@@ -14,6 +18,11 @@ export default function FxNew() {
   const cur = trpc.hub.currencies.useQuery();
   const [f, setF] = useState({ clientId: 0, direction: "saida" as "saida" | "entrada", currency: "USD", amount: "", purpose: FX_PURPOSES[0] as string, target: "", consent: false, share: true });
   const [err, setErr] = useState("");
+  // Camadas: pessoa física ou jurídica antes do resto, com os campos que a demanda já tem.
+  const layers = useLayers();
+  const [person, setPerson] = useState<Profile | null>(null);
+  const [details, setDetails] = useState<Record<string, string>>({});
+  const layer = layers.on && person ? { profile: person, details } : {};
   // Sem ofertas: os dados ficam no formulário e o cliente pode pedir cotação à equipe.
   const [noOffers, setNoOffers] = useState<string | null>(null);
   const [sent, setSent] = useState<{ id: number; protocol: string } | null>(null);
@@ -28,6 +37,7 @@ export default function FxNew() {
   const amount = parseAmount(f.amount);
   const target = f.target ? parseNum(f.target) : null;
   const check = () => {
+    if (layers.on && !person) return "Escolha pessoa física ou jurídica.";
     if (!clientId) return "Escolha o cliente.";
     if (!(amount > 0)) return "Informe um valor maior que zero.";
     if (f.target && !(target! > 0)) return "A cotação-alvo precisa ser um número válido.";
@@ -36,12 +46,12 @@ export default function FxNew() {
   const askTeam = () => {
     setErr(""); const c = check(); if (c) return setErr(c);
     if (manual.isPending || sent) return;
-    manual.mutate({ clientId, direction: f.direction, currency: f.currency as any, amountForeign: amount, purpose: f.purpose, targetEffectiveRate: target, requestKey: key });
+    manual.mutate({ clientId, direction: f.direction, currency: f.currency as any, amountForeign: amount, purpose: f.purpose, targetEffectiveRate: target, requestKey: key, ...layer });
   };
   const submit = (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
     const c = check(); if (c) return setErr(c);
-    m.mutate({ clientId, direction: f.direction, currency: f.currency as any, amountForeign: amount, purpose: f.purpose, targetEffectiveRate: target, consent: f.consent as true, shareWithClient: f.share });
+    m.mutate({ clientId, direction: f.direction, currency: f.currency as any, amountForeign: amount, purpose: f.purpose, targetEffectiveRate: target, consent: f.consent as true, shareWithClient: f.share, ...layer });
   };
   if (ov.isLoading) return null;
   if (!ov.data) return <div className="narrow page-head"><p>Entre para fazer uma consulta.</p><Link href="/entrar" className="btn primary">Entrar</Link></div>;
@@ -50,6 +60,8 @@ export default function FxNew() {
       <div className="page-head"><Link href="/hub" className="small">← Hub</Link><h1 className="page-title">Nova consulta de câmbio</h1><p className="muted">Informe o que você precisa. A mesma consulta vai para todos os parceiros ativos e as ofertas voltam lado a lado, com o mesmo valor e a mesma finalidade.</p></div>
       <form className="card stack" onSubmit={submit}>
         {isPro && <Field label="Cliente"><select value={clientId} onChange={(e) => edit({ clientId: Number(e.target.value) })}>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>}
+        {layers.on && <PersonChoice value={person} onChange={(p) => { if (p !== person) { setPerson(p); setDetails({}); edit({}); } }} />}
+        {(!layers.on || person) && <>
         <div className="seg" role="radiogroup" aria-label="Tipo de operação">
           {([["saida", "Enviar dinheiro ao exterior"], ["entrada", "Receber do exterior"]] as const).map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={f.direction === k} className={f.direction === k ? "on" : ""} onClick={() => edit({ direction: k })}>{l}</button>)}
         </div>
@@ -59,6 +71,9 @@ export default function FxNew() {
         </div>
         <Field label="Finalidade"><select value={f.purpose} onChange={(e) => edit({ purpose: e.target.value })}>{FX_PURPOSES.map((p) => <option key={p}>{p}</option>)}</select></Field>
         <Field label="Cotação-alvo (opcional)" hint={`Sua meta em reais por ${f.currency}. É só uma referência: a taxa da proposta vem dos parceiros ou da equipe, e o total depende dela e dos custos. Pode ficar abaixo da PTAX.`}><input inputMode="decimal" placeholder="5,40" value={f.target} onChange={(e) => edit({ target: e.target.value })} /></Field>
+        {layers.on && person && <details className="layer-more"><summary>Dados de {PERSON_LABEL[person].toLowerCase()} (opcional)</summary>
+          <p className="muted small">Adiantar estes dados ajuda a mesa. Eles ficam com a equipe e não vão na consulta aos parceiros.</p>
+          <div className="grid2">{fxFields(person).map((x) => <DynamicField key={`${person}-${x.key}`} f={x} value={details[x.key] ?? ""} onChange={(v) => { setDetails((d) => ({ ...d, [x.key]: v })); edit({}); }} />)}</div></details>}
         {isPro && <label className="check"><input type="checkbox" checked={f.share} onChange={(e) => setF({ ...f, share: e.target.checked })} /><span><b>Compartilhar com o cliente agora</b><br /><span className="muted small">Desmarque para comparar antes. O cliente só vê depois que você compartilhar.</span></span></label>}
         <label className={`check ${f.consent ? "on" : ""}`}><input type="checkbox" checked={f.consent} onChange={(e) => setF({ ...f, consent: e.target.checked })} /><span><b>Autorizo consultar os parceiros</b><br /><span className="muted small">Serão enviados somente: produto, direção, moeda, valor e finalidade. Documentos e cadastro só seguem quando você pedir a proposta formal.</span></span></label>
         {err && <p className="err" role="alert">{err}</p>}
@@ -75,6 +90,7 @@ export default function FxNew() {
           </div>
         )}
         {!noOffers && !sent && <button className="btn primary lg" disabled={m.isPending}>{m.isPending ? "Consultando parceiros…" : "Ver ofertas"}</button>}
+        </>}
       </form>
     </div>
   );

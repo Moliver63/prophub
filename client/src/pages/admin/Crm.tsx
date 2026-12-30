@@ -1,3 +1,5 @@
+import { useLayers } from "../../lib/layers";
+import { NO_PICK, matchesPick, pipeLayer, pipeOptions, type PipeLayer, type PipePick } from "@shared/layers";
 import { useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { trpc, errMsg } from "../../lib/trpc";
@@ -124,18 +126,34 @@ function Detail({ title, rows, onClose, rec, onEdit }: { title: string; rows: [s
     <dl className="crm-dl">{rows.filter(([, v]) => v != null && v !== "").map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{String(v)}</dd></div>)}</dl></div></div>;
 }
 
+/* ---------- Pipeline: filtros por camada ---------- */
+function PipeLayers({ all, pick, set }: { all: PipeLayer[]; pick: PipePick; set: (k: PipePick) => void }) {
+  const o = useMemo(() => pipeOptions(all, pick), [all, pick]);
+  const btn = (key: string, on: boolean, label: string, n: number, to: PipePick) => <button key={key} type="button" aria-pressed={on} className={`btn ${on ? "dark" : ""}`} onClick={() => set(to)}>{label} <span className="pipe-count">{n}</span></button>;
+  const person = (k: PipePick["person"], label: string, n: number) => btn(k || "all", pick.person === k, label, n, { person: k, family: "", product: "" });
+  return <div className="pipe-layers">
+    <div className="pipe-areas" role="group" aria-label="Pessoa">{person("", "Todas", o.people.all)}{person("PF", "Pessoa física", o.people.PF)}{person("PJ", "Pessoa jurídica", o.people.PJ)}{person("sem", "Não informada", o.people.sem)}</div>
+    <div className="pipe-areas" role="group" aria-label="Família">{btn("all", !pick.family, "Todas as famílias", o.inPerson, { ...pick, family: "", product: "" })}{o.families.map((f) => btn(f.key, pick.family === f.key, f.label, f.n, { ...pick, family: f.key, product: "" }))}</div>
+    {pick.family && o.products.length > 1 && <label className="pipe-product">Produto<select value={pick.product} onChange={(e) => set({ ...pick, product: e.target.value })}><option value="">Todos</option>{o.products.map((x) => <option key={x.key} value={x.key}>{x.label} ({x.n})</option>)}</select></label>}
+  </div>;
+}
+
 /* ---------- Pipeline ---------- */
 function Pipeline() {
   const [q, setQ] = useState(""); const [area, setArea] = useState(""); const [status, setStatus] = useState("open"); const [mode, setMode] = useState<"board" | "list">("board");
+  const layers = useLayers(); const [pick, setPick] = useState<PipePick>(NO_PICK);
   const all = trpc.crm.list.useQuery({ kind: "pipe", q: q || undefined, offset: 0, limit: 500 }); const more = trpc.crm.list.useQuery({ kind: "pipe", q: q || undefined, offset: 500, limit: 500 });
   const [open, setOpen] = useState<Rec | null>(null); const ed = useEditor("pipe");
   const recs = [...(all.data?.rows ?? []), ...(more.data?.rows ?? [])] as Rec[];
   const areas = useMemo(() => { const m = new Map<string, number>(); recs.forEach((r) => m.set(r.data.area, (m.get(r.data.area) ?? 0) + 1)); return [...m]; }, [recs.length]);
-  const rows = recs.filter((r) => (!area || r.data.area === area) && pipeMatchesStatus(r.data, status));
+  const people = trpc.crm.pipePeople.useQuery(undefined, { enabled: layers.on });
+  const layerOf = useMemo(() => new Map(layers.on ? recs.map((r) => [r.id, pipeLayer(r.data, people.data?.[r.id] ?? null)] as const) : []), [layers.on, all.data, more.data, people.data]);
+  const layerList = useMemo(() => [...layerOf.values()], [layerOf]);
+  const rows = recs.filter((r) => (layers.on ? matchesPick(layerOf.get(r.id)!, pick) : !area || r.data.area === area) && pipeMatchesStatus(r.data, status));
   const stages = status === "closed" ? ["Encerrado / declinado"] : status === "all" ? PIPE_STAGES : PIPE_STAGES.slice(0, -1);
   const amount = (d: any) => typeof d.value === "number" ? (d.currency ? `${d.currency} ${typeof d.value === "number" ? fx(d.value, d.currency) : ""}` : d.area === "Câmbio" ? nf(d.value, 2) : money(d.value)) : d.value;
   return (<section className="card crm-pipe"><div className="row between"><h2>Pipeline</h2><span className="row">{ed.newBtn}<span className="seg"><button className={mode === "board" ? "on" : ""} aria-pressed={mode === "board"} onClick={() => setMode("board")}>Quadro</button><button className={mode === "list" ? "on" : ""} aria-pressed={mode === "list"} onClick={() => setMode("list")}>Lista</button></span></span></div>
-    <div className="pipe-areas"><button className={`btn ${!area ? "dark" : ""}`} onClick={() => setArea("")}>Todas <span className="pipe-count">{recs.length}</span></button>{areas.map(([a, n]) => <button key={a} className={`btn ${area === a ? "dark" : ""}`} onClick={() => setArea(a)}>{a} <span className="pipe-count">{n}</span></button>)}</div>
+    {layers.on ? <PipeLayers all={layerList} pick={pick} set={setPick} /> : <div className="pipe-areas"><button className={`btn ${!area ? "dark" : ""}`} onClick={() => setArea("")}>Todas <span className="pipe-count">{recs.length}</span></button>{areas.map(([a, n]) => <button key={a} className={`btn ${area === a ? "dark" : ""}`} onClick={() => setArea(a)}>{a} <span className="pipe-count">{n}</span></button>)}</div>}
     <div className="tools"><Search q={q} set={setQ} ph="Cliente, produto ou parceiro" /><label>Situação<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="open">Abertas</option><option value="all">Todas</option><option value="done">Finalizadas</option><option value="closed">Encerradas / declinadas</option></select></label></div>
     <p className="muted small">{rows.length} oportunidades</p>
     {mode === "board" ? <div className="pipe-board">{stages.map((s) => { const items = rows.filter((r) => pipeWorkflowStage(r.data) === s); return <section key={s} className="pipe-lane"><div className="pipe-lane-head"><h3>{s}</h3><span className="pipe-count">{items.length}</span></div>{items.length === 0 ? <p className="pipe-empty">Nenhuma oportunidade.</p> : <ul>{items.map((r) => { const d = r.data; const o = d.origin || d.finder || d.partner; return <li key={r.id}><button className="pipe-card" onClick={() => setOpen(r)}><b>{d.name}<SourceTag r={r} /></b><span>{[d.product, d.area].filter(Boolean).join(" · ")}</span>{o && <span>Originador / Parceiro · {o}</span>}{amount(d) && <span className="pipe-card-value">{amount(d)}</span>}{isDate(d.date) && <time>Entrada em {day(d.date)}</time>}</button></li>; })}</ul>}</section>; })}</div>

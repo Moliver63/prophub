@@ -70,7 +70,7 @@ export async function notifyCase(clientId: number, title: string, body: string, 
 }
 
 export interface CreateInquiryInput {
-  clientId: number; createdBy: number | null; params: { direction: "saida" | "entrada"; currency: string; amountForeign: number; purpose?: string; targetEffectiveRate?: number | null };
+  clientId: number; createdBy: number | null; params: { direction: "saida" | "entrada"; currency: string; amountForeign: number; purpose?: string; targetEffectiveRate?: number | null; profile?: "PF" | "PJ"; details?: Record<string, string> };
   actor: string; sharedWithClient: boolean; consentBy: string; onlyParametrized?: boolean; autoReason?: string;
 }
 

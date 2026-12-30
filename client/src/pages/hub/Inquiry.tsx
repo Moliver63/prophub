@@ -4,6 +4,8 @@ import { trpc, errMsg, type Out } from "../../lib/trpc";
 import { Field, useToast } from "../../components/ui";
 import { KindBadge, Countdown, StatusPill, ago, dt, CHANNEL_LABEL, MODE_LABEL } from "./parts";
 import { brl, fx, num, parseNum } from "@shared/format";
+import { PERSON_LABEL, fxFields } from "@shared/layers";
+import type { Profile } from "@shared/catalog";
 import { kindOfStatus, OPERATION_STATUS_LABEL, type OperationStatus } from "@shared/products";
 import { CustomsPanel } from "./Customs";
 import { BankPanel, ManualRequest, ManualStaff, ProposalEditor, StageButtons, VersionHistory } from "./Manual";
@@ -41,6 +43,7 @@ export default function Inquiry({ id }: { id: number }) {
       </div>
 
       <Tracker status={opStatus} manual={v.manual} />
+      {p.profile && <LayerData profile={p.profile} details={p.details ?? {}} />}
       {as === "equipe" && (v.manual ? <ManualStaff v={v} onDone={refresh} toast={toast.show} /> : <StaffBar v={v} onDone={refresh} toast={toast.show} />)}
       {v.manual && <ManualRequest v={v} />}
       {op && op.status === "aguardando_confirmacao" && v.display !== "proposta_expirada" && <ConfirmPanel v={v} as={as} onDone={() => { refresh(); toast.show("Confirmação registrada."); }} />}
@@ -217,3 +220,10 @@ function Scenario({ currency, amount, direction }: { currency: string; amount: n
 const Band = ({ lo, mid, hi }: { lo: number; mid: number; hi: number }) => (
   <svg viewBox="0 0 200 22" className="rangebar" role="img" aria-label={`Faixa de ${lo.toFixed(3)} a ${hi.toFixed(3)}`}><rect x="6" y="9" width="188" height="4" rx="2" fill="#dcd9d0" /><rect x="40" y="6" width="120" height="10" rx="5" fill="#a98443" opacity=".55" /><line x1="100" x2="100" y1="3" y2="19" stroke="#000f2e" strokeWidth="2" /><title>{`mediana ${mid.toFixed(3)}`}</title></svg>
 );
+
+/** Pessoa e dados complementares informados na consulta. Só existe em consulta aberta com as camadas ligadas. */
+function LayerData({ profile, details }: { profile: Profile; details: Record<string, string> }) {
+  const filled = fxFields(profile).filter((f) => details[f.key]);
+  return <div className="card" style={{ marginTop: 16 }}><h3 style={{ margin: 0 }}>{PERSON_LABEL[profile]}</h3>
+    {filled.length > 0 && <dl className="grid2" style={{ margin: "12px 0 0" }}>{filled.map((f) => <div key={f.key}><dt className="small muted">{f.label}</dt><dd style={{ margin: 0 }}>{details[f.key]}</dd></div>)}</dl>}</div>;
+}

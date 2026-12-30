@@ -49,7 +49,7 @@ export interface ManualRequestInput {
   clientId: number; createdBy: number; actor: string; requestKey: string;
   /** reaproveita o protocolo já enviado à API da instituição */
   protocol?: string;
-  params: { direction: "saida" | "entrada"; currency: string; amountForeign: number; purpose?: string; targetEffectiveRate?: number | null };
+  params: { direction: "saida" | "entrada"; currency: string; amountForeign: number; purpose?: string; targetEffectiveRate?: number | null; profile?: "PF" | "PJ"; details?: Record<string, string> };
 }
 
 /** Registra o pedido de cotação. Idempotente: a mesma chave, ou o mesmo pedido em aberto nos últimos 10 minutos, devolve o pedido existente. */

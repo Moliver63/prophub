@@ -7,6 +7,11 @@ import { maskPhone } from "../lib/mask";
 import { Turnstile } from "../components/Turnstile";
 import { SERVICES, SERVICE_BY_KEY, KYC_PJ_SECTIONS, FIDC_FIELDS, buildChecklist, extraFieldsFor, needsFidc, needsKycPj, type Profile, type ServiceKey } from "@shared/catalog";
 
+import { documentError, parseDocument } from "@shared/document";
+import { LayerPicker } from "../components/LayerPicker";
+import { useLayers } from "../lib/layers";
+import { isLayered, openFromLink, withCategories, type FamilyKey } from "@shared/layers";
+
 const qs = () => new URLSearchParams(location.search);
 
 export default function DemandWizard() {
@@ -23,10 +28,29 @@ export default function DemandWizard() {
   const [token, setToken] = useState("");
   const [done, setDone] = useState<{ protocol: string } | null>(null);
   const [error, setError] = useState("");
+  // Camadas: com o interruptor desligado nada daqui aparece nem muda o formulário.
+  const layers = useLayers();
+  const [person, setPerson] = useState<Profile | null>(null);
+  const [doc, setDoc] = useState("");
+  const [family, setFamily] = useState<FamilyKey | null>(null);
+  const [link, setLink] = useState<ServiceKey | null>(null);
+  useEffect(() => {
+    if (!layers.on) return;
+    const s = qs().get("servico") as ServiceKey | null;
+    setLink(s && SERVICE_BY_KEY[s] ? s : null); setServices([]);
+  }, [layers.on]);
+  const choosePerson = (p: Profile | null) => {
+    setPerson(p); setFamily(null); setError("");
+    if (!p) return;
+    setProfile(p);
+    const open = link ? openFromLink(p, link) : { family: null, services: [] as ServiceKey[] };
+    setServices((cur) => [...new Set([...cur.filter((k) => isLayered(p, k)), ...open.services])]);
+    setFamily(open.family); setLink(null);
+  };
 
   useEffect(() => {
     const s = qs().get("servico") as ServiceKey | null;
-    if (s && SERVICE_BY_KEY[s]) setServices([s]);
+    if (s && SERVICES.some((x) => x.key === s)) setServices([s]);
     const r = qs().get("ref"); if (r) sessionStorage.setItem("ph_ref", r);
   }, []);
   useEffect(() => { if (me.data) setC((x) => ({ ...x, name: x.name || me.data!.name, email: x.email || me.data!.email })); }, [me.data]);
@@ -36,7 +60,7 @@ export default function DemandWizard() {
 
   const kycOn = needsKycPj(profile, services), fidcOn = needsFidc(profile, services);
   const checklist = useMemo(() => buildChecklist(profile, services), [profile, services]);
-  const extras = extraFieldsFor(profile, services);
+  const extras = extraFieldsFor(profile, services).map((x) => (layers.on && x.service === "consorcio" ? { ...x, fields: withCategories(x.fields, layers.categories) } : x));
   const steps = ["Perfil e serviços", "Detalhes", ...(kycOn || fidcOn ? ["Cadastro da empresa"] : []), "Contato", "Revisão"];
   const last = steps.length - 1;
   const name = steps[step];
@@ -45,6 +69,10 @@ export default function DemandWizard() {
   const setDetail = (svc: string, key: string, v: string) => setDetails((d) => ({ ...d, [svc]: { ...d[svc], [key]: v } }));
 
   const missing = (): string | null => {
+    if (layers.on && name === "Perfil e serviços") {
+      if (!person) return documentError(doc);
+      if (services.includes("consorcio") && !details.consorcio?.categoria) return "Escolha a categoria do consórcio.";
+    }
     if (name === "Perfil e serviços" && services.length === 0) return "Escolha ao menos uma demanda.";
     if (name === "Detalhes") for (const { service, fields } of extras) for (const f of fields) if (f.required && !(details[service]?.[f.key] ?? "").trim()) return `Preencha: ${f.label}`;
     if (name === "Contato") {
@@ -53,12 +81,14 @@ export default function DemandWizard() {
     }
     return null;
   };
-  const next = () => { const m = missing(); if (m) return setError(m); setError(""); setStep((s) => Math.min(s + 1, last)); window.scrollTo({ top: 0 }); };
+  const next = () => { const m = missing(); if (m && !(layers.on && step === 0 && !person && parseDocument(doc))) return setError(m);
+    if (layers.on && step === 0 && !person) return choosePerson(parseDocument(doc)!.person); // primeira camada: o documento diz a pessoa
+    setError(""); setStep((s) => Math.min(s + 1, last)); window.scrollTo({ top: 0 }); };
 
   const submit = async () => {
     setError("");
     try {
-      const r = await create.mutateAsync({ profile, services, details, kyc: kycOn ? kyc : undefined, fidc: fidcOn ? fidc : undefined, notes, contactName: c.name, contactRole: c.role || undefined, contactEmail: c.email, contactPhone: c.phone || undefined, companyOrPerson: c.who || kyc.razao_social || undefined, ref: sessionStorage.getItem("ph_ref") || undefined, turnstile: token || undefined });
+      const r = await create.mutateAsync({ ...(layers.on ? { document: doc } : {}), profile, services, details: layers.on ? Object.fromEntries(Object.entries(details).filter(([k]) => services.includes(k as ServiceKey))) : details, kyc: kycOn ? kyc : undefined, fidc: fidcOn ? fidc : undefined, notes, contactName: c.name, contactRole: c.role || undefined, contactEmail: c.email, contactPhone: c.phone || undefined, companyOrPerson: c.who || kyc.razao_social || undefined, ref: sessionStorage.getItem("ph_ref") || undefined, turnstile: token || undefined });
       sessionStorage.setItem("ph_last", JSON.stringify({ protocol: r.protocol, email: c.email }));
       setDone({ protocol: r.protocol });
     } catch (e) { setError(errMsg(e)); }
@@ -83,7 +113,15 @@ export default function DemandWizard() {
       <h1 className="page-title" style={{ margin: "10px 0 28px" }}>Conte o que você precisa.</h1>
       <ol className="wiz-steps">{steps.map((s, i) => <li key={s} aria-current={i === step ? "step" : undefined} className={i === step ? "on" : i < step ? "done" : ""}>{i + 1}. {s}</li>)}</ol>
 
-      {name === "Perfil e serviços" && (
+      {layers.on && name === "Perfil e serviços" && (
+        <div className="stack">
+          <LayerPicker doc={doc} onDoc={(v) => { setDoc(v); setError(""); }} onDocDone={() => next()} person={person} onPerson={choosePerson} family={family} onFamily={setFamily} services={services} onServices={setServices}
+            categories={layers.categories} category={details.consorcio?.categoria ?? ""} onCategory={(c) => setDetail("consorcio", "categoria", c)} />
+          {services.length > 0 && <p className="small muted">Seu checklist terá <b>{checklist.length}</b> documentos ({checklist.filter((i) => i.required).length} obrigatórios). Você envia depois, no acompanhamento.</p>}
+        </div>
+      )}
+
+      {!layers.on && name === "Perfil e serviços" && (
         <div className="stack">
           <div><p className="lab" style={{ marginBottom: 8 }}>Você é</p>
             <div className="seg" role="radiogroup" aria-label="Tipo de perfil"><button type="button" role="radio" aria-checked={profile === "PJ"} className={profile === "PJ" ? "on" : ""} onClick={() => setProfile("PJ")}>Pessoa jurídica</button><button type="button" role="radio" aria-checked={profile === "PF"} className={profile === "PF" ? "on" : ""} onClick={() => setProfile("PF")}>Pessoa física</button></div></div>
@@ -112,7 +150,7 @@ export default function DemandWizard() {
           <p className="muted">Este é o KYC da empresa. Preencha o que souber agora; nossa equipe pede o restante durante a análise.</p>
           {kycOn && KYC_PJ_SECTIONS.map((sec) => (
             <div className="card" key={sec.key}><h3>{sec.title}</h3>
-              <div className="grid2">{sec.fields.map((f) => <DynamicField key={f.key} f={f} value={kyc[f.key] ?? ""} onChange={(v) => setKyc((k) => ({ ...k, [f.key]: v }))} />)}</div></div>))}
+              <div className="grid2">{sec.fields.filter((f) => !(layers.on && f.key === "cnpj")).map((f) => <DynamicField key={f.key} f={f} value={kyc[f.key] ?? ""} onChange={(v) => setKyc((k) => ({ ...k, [f.key]: v }))} />)}</div></div>))}
           {fidcOn && <div className="card"><h3>Questionário FIDC</h3><div className="grid2">{FIDC_FIELDS.map((f) => <DynamicField key={f.key} f={f} value={fidc[f.key] ?? ""} onChange={(v) => setFidc((k) => ({ ...k, [f.key]: v }))} />)}</div></div>}
         </div>
       )}
@@ -131,7 +169,7 @@ export default function DemandWizard() {
         <div className="stack">
           <div className="card"><h3>Resumo</h3>
             <p style={{ margin: 0 }}><b>{profile === "PJ" ? "Pessoa jurídica" : "Pessoa física"}</b> · {services.map((s) => SERVICE_BY_KEY[s].label).join(", ")}</p>
-            <p className="muted" style={{ margin: "6px 0 0" }}>{c.name} · {c.email}{c.phone ? ` · ${c.phone}` : ""}</p></div>
+            <p className="muted" style={{ margin: "6px 0 0" }}>{c.name} · {c.email}{c.phone ? ` · ${c.phone}` : ""}</p>{layers.on && <p className="muted" style={{ margin: "6px 0 0" }}>{profile === "PJ" ? "CNPJ" : "CPF"} {doc}</p>}</div>
           <div className="card"><h3>Documentos que você vai enviar</h3>
             <ul style={{ margin: 0, paddingLeft: 18 }}>{checklist.map((i) => <li key={i.id} className={i.required ? "" : "muted"}>{i.label}{i.required ? "" : " (opcional)"}</li>)}</ul></div>
           <Turnstile onToken={setToken} />

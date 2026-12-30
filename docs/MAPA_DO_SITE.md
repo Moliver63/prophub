@@ -13,6 +13,15 @@ Catálogo completo, com liga e desliga, em `shared/modules.ts` (tela Manutençã
 
 **Painel (hub financeiro):** Painel do hub, Demandas, Fechamentos, Grupos de câmbio, Câmbio (hub), Instituições e parceiros, **Base de cálculo** (Master e quem ele autorizar), Alíquotas e comissões, Ecossistema, Indicadores, Caixa de e-mails (só Master), Integrações (só Master).
 
+## Navegação por camadas (publicada em 30/12/2026, DESLIGADA)
+**Versões:** 1.1 é o Hub sem camadas (código `6bbc0a4`); 1.2 é o Hub com camadas. Em Admin > Manutenção, o Master ativa a 1.2 e volta para a 1.1 no mesmo botão, sem publicar de novo e sem perder pedidos. Se o problema for na publicação, volta-se o site para o código `6bbc0a4`; a 1.2 não muda a estrutura do banco.
+Pedido do Rodrigo: pessoa > família > produto. **Interruptor "Navegação por camadas (PF/PJ)" em Admin > Manutenção**, só do Master, desligado por padrão. Fica em `app_settings` (chave `layers`), sem migração, com quem mudou e quando na própria tela e na auditoria (`admin.layers.*`). `FEATURE_CAMADAS` é só o valor inicial: depois que o Master mexe, vale o que ele salvou. Desligado, o site fica como antes. Regras e listas em `shared/layers.ts`; produtos novos em `LAYERED_SERVICES` (`shared/catalog.ts`), fora de `SERVICES` para não aparecerem na página inicial, no rodapé nem nos Termos.
+- **Abrir demanda:** começa pelo CPF ou CNPJ, com conferência dos dígitos (`shared/document.ts`, aceita CNPJ com letras), e a pessoa sai do número. Depois a família, depois só os produtos daquela pessoa. O pedido segue aceitando vários produtos. Nenhum produto de hoje sai: o "Crédito" atual aparece como "Outras linhas de crédito" (o código e o nome no pedido não mudam).
+- **Crédito PF:** auto equity, home equity, crédito imobiliário, crédito pessoal. **Crédito PJ:** desconto de duplicatas, capital de giro, giro de estoque imobiliário, home equity. Campos e documentos próprios dos novos são opcionais.
+- **Câmbio (nova consulta do Hub):** PF ou PJ antes do resto e os campos da demanda, opcionais. Ficam em `inquiries.params`, sem migração, fora das listas e do envio aos parceiros. A conta bancária não é pedida ali: segue no cadastro só do Master.
+- **Consórcio:** categorias atuais mais "Implementos", com interruptor próprio do Master na mesma tela. `CONSORCIO_CATEGORIAS_EXTRA` dá o valor inicial dele e aceita outras categorias.
+- **Pipeline:** filtro por pessoa, família e produto. A pessoa vem do CPF (11 dígitos) ou CNPJ (14): o do próprio pedido ou, sem ele, o do cliente de mesmo nome na Base de Clientes e no Hub (se o nome tiver CPF e CNPJ, não serve). Sem documento, vale PF ou PJ marcado no pedido. Sem nenhum dos dois: "Não informada". O nome nunca classifica, e o servidor devolve só PF ou PJ (`crm.pipePeople`).
+
 ## Regras de negócio
 - **Perfis e logins** (EQUIPE_E_ACESSOS.md, HIERARQUIA.md): Master, Sócio, Assistente (chave `analista`), Assessor, Correspondente, Indicador e Cliente. Só o Master cria login, convida, aprova cadastro, muda perfil e desativa conta; ninguém muda o próprio perfil nem se desativa. Cadastro pelo site (inclusive Google) nasce Cliente aguardando aprovação. Indicador tem cadastro e contrato próprios. Matriz de permissões conferida em `server/tests/permissoes.snapshot.json`.
 - **Câmbio** (FLUXO_CAMBIO.md): consulta automática (PTAX + condições da instituição), pedido manual à mesa, propostas com versões, aceite do cliente preso à versão, fechamento só quando a instituição confirma, liquidação separada, estorno só do Master. Motor único de conta em `shared/fxengine.ts`.
@@ -32,8 +41,12 @@ Catálogo completo, com liga e desliga, em `shared/modules.ts` (tela Manutençã
 | 28/12/2026 | Base de cálculo editável, histórico, PTAX D-1 opcional, este mapa | ca6d180 |
 | 28/12/2026 | Excluir câmbio (só Master), com confirmação e cópia na auditoria | 2440b23 |
 | 28/12/2026 | Trava do IOF/IR na proposta e no fechamento, travas do lançamento à mão e do número do banco, e "Falta fazer" do Master no Início e por e-mail | ramo trava-iof-dez28 |
+| 30/12/2026 | Versão 1.2: navegação por camadas, publicada desligada, com botão de voltar para a 1.1 | ramo camadas-pf-pj-30dez |
 
 ## Pendente
+- **CPF ou CNPJ na abertura (camadas):** obrigatório por decisão do Michel em 30/12/2026, no padrão dos bancos; confirmar no parecer do Eduardo.
+- **Camadas:** ativar só depois do parecer do Eduardo e do "pode implementar" do Michel. Com o Eduardo: campos e documentos obrigatórios de cada produto novo; se auto equity atende PJ; onde entram Capex, ACC, Finimp, 4131 e CPR (hoje em "Outras linhas de crédito"); se duplicatas é produto próprio ou FIDC. Com o Rodrigo: se "Implementos" é o mesmo que "Máquinas e equipamentos" e se "Serviço" continua; posição de Seguros, M&A e FIDC; se o cliente segue pedindo vários produtos juntos.
+- **Camadas, técnico:** o painel mostra só o valor do primeiro produto do pedido; os produtos novos não estão na lista do lançamento de fechamento; revisar os Termos ao publicar.
 - Gestão de câmbio: destino do restante da base, os demais percentuais da planilha de gestão sem explicação e o desconto em dobro do imposto em operações antigas; se a tarifa por instituição entra na repartição; se a comissão do parceiro passa a sair só da Base de cálculo (hoje sai de Alíquotas e comissões; não somar as duas).
 - Regra de logins: auditoria das tentativas bloqueadas, regra de nível escrita no código e trava do último Master (ramo regra-logins-dez26, aguardando aprovação).
 - Importação do CRM antigo (roda na máquina do Michel, com simulação antes e backup).
