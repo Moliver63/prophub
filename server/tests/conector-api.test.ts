@@ -38,7 +38,7 @@ const partner = async (id = bank) => (await M.db.select().from(M.s.partners)).fi
 const callsOf = async (id = bank) => (await M.db.select().from(M.s.partnerApiCalls)).filter((c: any) => c.partnerId === id);
 let amount = 1000; // valor diferente a cada consulta, para o pedido à equipe não ser tratado como repetido
 const consult = async () => {
-  const r: any = await caller(clientUser).hub.createFxInquiry({ clientId, direction: "saida", currency: "USD", amountForeign: ++amount, purpose: "Pagamento de importação", consent: true, shareWithClient: true });
+  const r: any = await caller(clientUser).hub.createFxInquiry({ profile: "PJ", clientId, direction: "saida", currency: "USD", amountForeign: ++amount, purpose: "Pagamento de importação", consent: true, shareWithClient: true });
   assert.equal(r.noOffers, false, "o cliente não fica travado");
   return (await M.db.select().from(M.s.inquiries)).find((i: any) => i.id === r.id);
 };

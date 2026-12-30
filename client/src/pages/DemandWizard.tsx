@@ -7,6 +7,10 @@ import { maskPhone } from "../lib/mask";
 import { Turnstile } from "../components/Turnstile";
 import { SERVICES, SERVICE_BY_KEY, KYC_PJ_SECTIONS, FIDC_FIELDS, buildChecklist, extraFieldsFor, needsFidc, needsKycPj, type Profile, type ServiceKey } from "@shared/catalog";
 
+import { LayerPicker } from "../components/LayerPicker";
+import { useLayers } from "../lib/layers";
+import { isLayered, openFromLink, withCategories, type FamilyKey } from "@shared/layers";
+
 const qs = () => new URLSearchParams(location.search);
 
 export default function DemandWizard() {
@@ -23,10 +27,28 @@ export default function DemandWizard() {
   const [token, setToken] = useState("");
   const [done, setDone] = useState<{ protocol: string } | null>(null);
   const [error, setError] = useState("");
+  // Camadas (FEATURE_CAMADAS): com a chave desligada nada daqui aparece nem muda o formulário.
+  const layers = useLayers();
+  const [person, setPerson] = useState<Profile | null>(null);
+  const [family, setFamily] = useState<FamilyKey | null>(null);
+  const [link, setLink] = useState<ServiceKey | null>(null);
+  useEffect(() => {
+    if (!layers.on) return;
+    const s = qs().get("servico") as ServiceKey | null;
+    setLink(s && SERVICE_BY_KEY[s] ? s : null); setServices([]);
+  }, [layers.on]);
+  const choosePerson = (p: Profile | null) => {
+    setPerson(p); setFamily(null); setError("");
+    if (!p) return;
+    setProfile(p);
+    const open = link ? openFromLink(p, link) : { family: null, services: [] as ServiceKey[] };
+    setServices((cur) => [...new Set([...cur.filter((k) => isLayered(p, k)), ...open.services])]);
+    setFamily(open.family); setLink(null);
+  };
 
   useEffect(() => {
     const s = qs().get("servico") as ServiceKey | null;
-    if (s && SERVICE_BY_KEY[s]) setServices([s]);
+    if (s && SERVICES.some((x) => x.key === s)) setServices([s]);
     const r = qs().get("ref"); if (r) sessionStorage.setItem("ph_ref", r);
   }, []);
   useEffect(() => { if (me.data) setC((x) => ({ ...x, name: x.name || me.data!.name, email: x.email || me.data!.email })); }, [me.data]);
@@ -36,7 +58,7 @@ export default function DemandWizard() {
 
   const kycOn = needsKycPj(profile, services), fidcOn = needsFidc(profile, services);
   const checklist = useMemo(() => buildChecklist(profile, services), [profile, services]);
-  const extras = extraFieldsFor(profile, services);
+  const extras = extraFieldsFor(profile, services).map((x) => (layers.on && x.service === "consorcio" ? { ...x, fields: withCategories(x.fields, layers.categories) } : x));
   const steps = ["Perfil e serviços", "Detalhes", ...(kycOn || fidcOn ? ["Cadastro da empresa"] : []), "Contato", "Revisão"];
   const last = steps.length - 1;
   const name = steps[step];
@@ -45,6 +67,10 @@ export default function DemandWizard() {
   const setDetail = (svc: string, key: string, v: string) => setDetails((d) => ({ ...d, [svc]: { ...d[svc], [key]: v } }));
 
   const missing = (): string | null => {
+    if (layers.on && name === "Perfil e serviços") {
+      if (!person) return "Escolha pessoa física ou jurídica.";
+      if (services.includes("consorcio") && !details.consorcio?.categoria) return "Escolha a categoria do consórcio.";
+    }
     if (name === "Perfil e serviços" && services.length === 0) return "Escolha ao menos uma demanda.";
     if (name === "Detalhes") for (const { service, fields } of extras) for (const f of fields) if (f.required && !(details[service]?.[f.key] ?? "").trim()) return `Preencha: ${f.label}`;
     if (name === "Contato") {
@@ -58,7 +84,7 @@ export default function DemandWizard() {
   const submit = async () => {
     setError("");
     try {
-      const r = await create.mutateAsync({ profile, services, details, kyc: kycOn ? kyc : undefined, fidc: fidcOn ? fidc : undefined, notes, contactName: c.name, contactRole: c.role || undefined, contactEmail: c.email, contactPhone: c.phone || undefined, companyOrPerson: c.who || kyc.razao_social || undefined, ref: sessionStorage.getItem("ph_ref") || undefined, turnstile: token || undefined });
+      const r = await create.mutateAsync({ profile, services, details: layers.on ? Object.fromEntries(Object.entries(details).filter(([k]) => services.includes(k as ServiceKey))) : details, kyc: kycOn ? kyc : undefined, fidc: fidcOn ? fidc : undefined, notes, contactName: c.name, contactRole: c.role || undefined, contactEmail: c.email, contactPhone: c.phone || undefined, companyOrPerson: c.who || kyc.razao_social || undefined, ref: sessionStorage.getItem("ph_ref") || undefined, turnstile: token || undefined });
       sessionStorage.setItem("ph_last", JSON.stringify({ protocol: r.protocol, email: c.email }));
       setDone({ protocol: r.protocol });
     } catch (e) { setError(errMsg(e)); }
@@ -83,7 +109,15 @@ export default function DemandWizard() {
       <h1 className="page-title" style={{ margin: "10px 0 28px" }}>Conte o que você precisa.</h1>
       <ol className="wiz-steps">{steps.map((s, i) => <li key={s} aria-current={i === step ? "step" : undefined} className={i === step ? "on" : i < step ? "done" : ""}>{i + 1}. {s}</li>)}</ol>
 
-      {name === "Perfil e serviços" && (
+      {layers.on && name === "Perfil e serviços" && (
+        <div className="stack">
+          <LayerPicker person={person} onPerson={choosePerson} family={family} onFamily={setFamily} services={services} onServices={setServices}
+            categories={layers.categories} category={details.consorcio?.categoria ?? ""} onCategory={(c) => setDetail("consorcio", "categoria", c)} />
+          {services.length > 0 && <p className="small muted">Seu checklist terá <b>{checklist.length}</b> documentos ({checklist.filter((i) => i.required).length} obrigatórios). Você envia depois, no acompanhamento.</p>}
+        </div>
+      )}
+
+      {!layers.on && name === "Perfil e serviços" && (
         <div className="stack">
           <div><p className="lab" style={{ marginBottom: 8 }}>Você é</p>
             <div className="seg" role="radiogroup" aria-label="Tipo de perfil"><button type="button" role="radio" aria-checked={profile === "PJ"} className={profile === "PJ" ? "on" : ""} onClick={() => setProfile("PJ")}>Pessoa jurídica</button><button type="button" role="radio" aria-checked={profile === "PF"} className={profile === "PF" ? "on" : ""} onClick={() => setProfile("PF")}>Pessoa física</button></div></div>

@@ -756,3 +756,17 @@ tr.reversed td { color: var(--muted); text-decoration: line-through; text-decora
 
 /* enquadramento aplicado à operação (equipe) */
 .nature-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-top: 16px; }
+
+/* Navegação por camadas (FEATURE_CAMADAS) */
+.layer-opt { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; min-height: 64px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+.layer-opt:hover { border-color: var(--navy-900); }
+.layer-opt.on { border-color: var(--blue); background: var(--blue-50); }
+.layer-title { font-size: 24px; margin: 0; outline: none; }
+.layer-trail { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.layer-trail .linkbtn { min-height: 44px; font-weight: 600; }
+.layer-picked { display: grid; gap: 8px; justify-items: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; }
+.layer-picked ul { list-style: none; margin: 0; padding: 0; width: 100%; }
+.layer-picked li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; }
+.layer-more summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.pipe-layers .pipe-product { max-width: 320px; margin: 0 0 14px; }
+.pipe-layers .btn.dark:hover { background: var(--navy-900); color: #fff; }

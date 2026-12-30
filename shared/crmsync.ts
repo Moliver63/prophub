@@ -130,10 +130,11 @@ export type OperationLike = { status: string; updatedAt?: Date | string | null; 
 export function inquiryToPipe(i: InquiryLike, op?: OperationLike | null): Record<string, any> {
   const p = i.params ?? {};
   const dir = p.direction === "entrada" ? "recebimento" : p.direction === "saida" ? "envio" : null;
+  const who = p.profile === "PF" || p.profile === "PJ" ? ` (${p.profile})` : ""; // só existe com as camadas ligadas
   return clean({
     area: "Câmbio", name: i.clientName, date: day(i.createdAt), stage: i.stageLabel ?? (op ? OPERATION_STATUS_LABEL[op.status as keyof typeof OPERATION_STATUS_LABEL] ?? op.status : "Consulta aberta"),
     workflowStage: opPipeStage(op?.status), product: ["Câmbio", dir, p.currency].filter(Boolean).join(" "), value: num(p.amountForeign),
-    partner: op?.partnerName, origin: "Hub de câmbio", details: i.manual ? `Pedido de cotação ${i.protocol} enviado à equipe pelo hub de câmbio.` : `Consulta ${i.protocol} aberta no hub de câmbio.`, protocol: i.protocol,
+    partner: op?.partnerName, origin: "Hub de câmbio", details: i.manual ? `Pedido de cotação ${i.protocol}${who} enviado à equipe pelo hub de câmbio.` : `Consulta ${i.protocol}${who} aberta no hub de câmbio.`, protocol: i.protocol,
   });
 }
 /** Operação fechada com a instituição (contratada) ou liquidada vira linha em Câmbios Fechados. */

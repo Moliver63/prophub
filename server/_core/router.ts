@@ -16,7 +16,7 @@ import { getQuotes, getQuote, getPanel, getOnDate, getTicker, getPtaxD2, SYMBOLS
 import { sendInboxMail } from "./integrations/inbox";
 import { sendMail, mailLayout, emitEvent, whatsappNotify, verifyTurnstile } from "./integrations/notify";
 import { triage } from "./integrations/ai";
-import { STAGES, SERVICES, DOC_STATUS, buildChecklist, type Profile, type ServiceKey } from "../../shared/catalog";
+import { STAGES, SERVICES, ALL_SERVICES, DOC_STATUS, buildChecklist, type Profile, type ServiceKey } from "../../shared/catalog";
 import { calcBoleta } from "../../shared/boleta";
 import { ensureClosingGroup, groupOnReversal, groupsRouter } from "./hub/groups";
 import { connectorsRouter } from "./hub/connectorsAdmin";
@@ -38,7 +38,7 @@ import { RESET_MINUTES_SELF, RESET_HOURS_ADMIN, RESET_REASON, RESET_REQUEST_MESS
 import { emailError, phoneError, normalizePhoneBR, normalizeEmail } from "../../shared/contact";
 import { emailDomainExists } from "./contactcheck";
 
-const serviceKeys = SERVICES.map((s) => s.key) as [ServiceKey, ...ServiceKey[]];
+const serviceKeys = ALL_SERVICES.map((s) => s.key) as [ServiceKey, ...ServiceKey[]];
 const stageKeys = STAGES.map((s) => s.key) as [string, ...string[]];
 const str = (max = 400) => z.string().trim().max(max);
 const rec = z.record(z.string(), z.record(z.string(), z.string().max(4000)));
@@ -291,7 +291,7 @@ const publicRouter = router({
   ticker: publicProcedure.query(() => getTicker()),
   ptaxPanel: publicProcedure.input(z.object({ symbol: z.enum(SYMBOLS), days: z.number().int().min(2).max(400) })).query(({ input }) => getPanel(input.symbol, input.days)),
   ptaxOn: publicProcedure.input(z.object({ symbol: z.enum(SYMBOLS), date: z.string().length(10) })).query(({ input }) => getOnDate(input.symbol, input.date)),
-  config: publicProcedure.query(() => ({ google: googleEnabled(), turnstile: !!env.turnstileSecret, ga4: env.ga4 || null, services: SERVICES.length, privacyEmail: env.privacyEmail || null, privacyOfficer: env.privacyOfficer || null })),
+  config: publicProcedure.query(() => ({ google: googleEnabled(), turnstile: !!env.turnstileSecret, ga4: env.ga4 || null, services: SERVICES.length, privacyEmail: env.privacyEmail || null, privacyOfficer: env.privacyOfficer || null, camadas: env.featureCamadas, consorcioExtras: env.featureCamadas ? env.consorcioExtras : [] })),
   indicatorByCode: publicProcedure.input(z.object({ code: str(20) })).query(async ({ input }) => {
     const [i] = await db.select({ code: indicators.code, status: indicators.status }).from(indicators).where(eq(indicators.code, input.code.toUpperCase())).limit(1);
     return i && i.status === "ativo" ? { code: i.code } : null;
@@ -299,7 +299,7 @@ const publicRouter = router({
   /** Abre uma demanda. Funciona sem login; com login, vincula à conta. */
   createDemand: publicProcedure.input(z.object({
     profile: z.enum(["PF", "PJ"]),
-    services: z.array(z.enum(serviceKeys)).min(1).max(8),
+    services: z.array(z.enum(serviceKeys)).min(1).max(serviceKeys.length),
     details: rec.optional(), kyc: flat.optional(), fidc: flat.optional(),
     notes: str(4000).optional(),
     contactName: str(120).min(2), contactRole: str(120).optional(),
@@ -316,7 +316,9 @@ const publicRouter = router({
     input.contactEmail = normalizeEmail(input.contactEmail);
     if (input.contactPhone) input.contactPhone = normalizePhoneBR(input.contactPhone) ?? input.contactPhone;
     const services = [...new Set(input.services)];
-    const unsupported = services.filter((s) => !SERVICES.find((x) => x.key === s)?.profiles.includes(input.profile));
+    // produtos das camadas só entram com a chave ligada
+    const open = env.featureCamadas ? ALL_SERVICES : SERVICES;
+    const unsupported = services.filter((s) => !open.find((x) => x.key === s)?.profiles.includes(input.profile));
     if (unsupported.length) throw new TRPCError({ code: "BAD_REQUEST", message: `Serviço indisponível para ${input.profile}: ${unsupported.join(", ")}.` });
     let indicatorId: number | null = null;
     if (input.ref) {

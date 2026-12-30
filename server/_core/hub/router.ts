@@ -32,8 +32,20 @@ import { syncInquiry } from "../crm/sync";
 import { rankOffers, explainDifference, priceFx, type FxQuote } from "../../../shared/fx";
 import { FX_CURRENCIES, INTEGRATION_REGISTRY, PRODUCTS, OPERATION_STATUS_LABEL, type OperationStatus } from "../../../shared/products";
 import { env } from "../../env";
+import { cleanFxDetails } from "../../../shared/layers";
+import type { Profile } from "../../../shared/catalog";
 
 const str = (n: number) => z.string().trim().max(n);
+/** Camadas no câmbio: pessoa e dados complementares. Com a chave desligada o servidor ignora os dois. */
+const layerInput = { profile: z.enum(["PF", "PJ"]).optional(), details: z.record(z.string().max(60), z.string().max(2000)).optional() };
+function layerParams(input: { profile?: Profile; details?: Record<string, string> }): { profile?: Profile; details?: Record<string, string> } {
+  if (!env.featureCamadas) return {};
+  if (!input.profile) return fail("BAD_REQUEST", "Informe se a operação é de pessoa física ou jurídica.");
+  const details = cleanFxDetails(input.profile, input.details);
+  return { profile: input.profile, ...(Object.keys(details).length ? { details } : {}) };
+}
+/** As listas não levam os dados complementares; eles aparecem só dentro da consulta. */
+const listParams = (p: Record<string, any>) => { const { details: _details, ...rest } = p; return rest; };
 /** enquadramento cambial informado pela equipe (regras em shared/fxnature.ts) */
 const natureInput = z.object({
   code: z.string().trim().min(2).max(20), manual: z.boolean().optional(), label: z.string().trim().max(200).nullish(), usdEquivalent: z.number().positive().max(1e10), usdSource: z.string().trim().max(120).nullish(),
@@ -105,7 +117,7 @@ export const hubRouter = router({
     return {
       role: ctx.user.role, clients: cl.map((c) => ({ id: c.id, name: c.name, type: c.type, email: c.email, preferences: c.preferences })),
       products: PRODUCTS.map((p) => ({ key: p.key, label: p.label, active: p.active, next: p.next ?? null })),
-      inquiries: visible.map((i) => ({ id: i.id, protocol: i.protocol, product: i.product, clientId: i.clientId, params: i.params, createdAt: i.createdAt, status: st.get(i.id) ?? "consulta", manual: i.requestMode === "manual" })),
+      inquiries: visible.map((i) => ({ id: i.id, protocol: i.protocol, product: i.product, clientId: i.clientId, params: listParams(i.params), createdAt: i.createdAt, status: st.get(i.id) ?? "consulta", manual: i.requestMode === "manual" })),
       statusLabels: { ...OPERATION_STATUS_LABEL, ...MANUAL_STATUS_LABEL },
     };
   }),
@@ -130,11 +142,12 @@ export const hubRouter = router({
     clientId: z.number(), direction: z.enum(["saida", "entrada"]), currency: z.enum(FX_CURRENCIES), amountForeign: z.number().positive().max(1e9),
     purpose: str(120).optional(), targetEffectiveRate: z.number().positive().nullable().optional(),
     consent: z.literal(true, { error: "Autorize o envio dos dados da consulta aos parceiros." }),
-    shareWithClient: z.boolean().default(true),
+    shareWithClient: z.boolean().default(true), ...layerInput,
   })).mutation(async ({ input, ctx }) => {
     const acc = await clientAccess(ctx.user, input.clientId); if (!acc) return fail("FORBIDDEN", "Sem acesso a este cliente.");
+    const layer = layerParams(input);
     try {
-      const inq = await createFxInquiry({ clientId: input.clientId, createdBy: ctx.user.id, params: { direction: input.direction, currency: input.currency, amountForeign: input.amountForeign, purpose: input.purpose, targetEffectiveRate: input.targetEffectiveRate ?? null }, actor: `${acc.as}:${ctx.user.email}`, sharedWithClient: acc.as === "cliente" ? true : input.shareWithClient, consentBy: acc.as === "cliente" ? ctx.user.email : `${ctx.user.email} (assessor, em nome do cliente)` });
+      const inq = await createFxInquiry({ clientId: input.clientId, createdBy: ctx.user.id, params: { direction: input.direction, currency: input.currency, amountForeign: input.amountForeign, purpose: input.purpose, targetEffectiveRate: input.targetEffectiveRate ?? null, ...layer }, actor: `${acc.as}:${ctx.user.email}`, sharedWithClient: acc.as === "cliente" ? true : input.shareWithClient, consentBy: acc.as === "cliente" ? ctx.user.email : `${ctx.user.email} (assessor, em nome do cliente)` });
       await audit(ctx.user.email, "inquiry.create", "inquiry", inq.id);
       void syncInquiry(inq.id);
       return { noOffers: false as const, id: inq.id, protocol: inq.protocol };
@@ -148,11 +161,12 @@ export const hubRouter = router({
   requestManualQuote: authed.input(z.object({
     clientId: z.number(), direction: z.enum(["saida", "entrada"]), currency: z.enum(FX_CURRENCIES), amountForeign: z.number().positive().max(1e9),
     purpose: str(120).optional(), targetEffectiveRate: z.number().positive().max(1e4).nullable().optional(),
-    requestKey: z.string().trim().min(8).max(64),
+    requestKey: z.string().trim().min(8).max(64), ...layerInput,
   })).mutation(async ({ input, ctx }) => {
     const acc = await clientAccess(ctx.user, input.clientId); if (!acc) return fail("FORBIDDEN", "Sem acesso a este cliente.");
+    const layer = layerParams(input);
     try {
-      const r = await createManualRequest({ clientId: input.clientId, createdBy: ctx.user.id, actor: `${acc.as}:${ctx.user.email}`, requestKey: input.requestKey, params: { direction: input.direction, currency: input.currency, amountForeign: input.amountForeign, purpose: input.purpose, targetEffectiveRate: input.targetEffectiveRate ?? null } });
+      const r = await createManualRequest({ clientId: input.clientId, createdBy: ctx.user.id, actor: `${acc.as}:${ctx.user.email}`, requestKey: input.requestKey, params: { direction: input.direction, currency: input.currency, amountForeign: input.amountForeign, purpose: input.purpose, targetEffectiveRate: input.targetEffectiveRate ?? null, ...layer } });
       if (!r.duplicate) { await audit(ctx.user.email, "inquiry.manual_request", "inquiry", r.inquiry.id); void syncInquiry(r.inquiry.id); }
       return { id: r.inquiry.id, protocol: r.inquiry.protocol, duplicate: r.duplicate };
     } catch (e: any) { return fail("BAD_REQUEST", e.message); }
@@ -486,7 +500,7 @@ export const hubRouter = router({
     const rows = await db.select({ i: inquiries, c: hubClients.name }).from(inquiries).innerJoin(hubClients, eq(hubClients.id, inquiries.clientId)).orderBy(desc(inquiries.id)).limit(200);
     const st = await statusMap(rows.map((r) => r.i));
     const pend = await db.select().from(caseEvents).where(eq(caseEvents.status, "pendente"));
-    return rows.map((r) => ({ id: r.i.id, protocol: r.i.protocol, client: r.c, params: r.i.params, createdAt: r.i.createdAt, status: st.get(r.i.id) ?? "consulta", manual: r.i.requestMode === "manual", pendencias: pend.filter((p) => p.inquiryId === r.i.id).map((p) => p.label) }));
+    return rows.map((r) => ({ id: r.i.id, protocol: r.i.protocol, client: r.c, params: listParams(r.i.params), createdAt: r.i.createdAt, status: st.get(r.i.id) ?? "consulta", manual: r.i.requestMode === "manual", pendencias: pend.filter((p) => p.inquiryId === r.i.id).map((p) => p.label) }));
   }),
   partnersList: staffProcedure.query(async () => (await db.select().from(partners).orderBy(partners.name)).filter((p) => !isHouse(p)).map((p) => ({ ...p, config: { ...(p.config as Record<string, any>), http: p.config.http ? { url: p.config.http.url as string } : undefined } as Record<string, any> }))),
   /**

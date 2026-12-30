@@ -13,6 +13,14 @@ Catálogo completo, com liga e desliga, em `shared/modules.ts` (tela Manutençã
 
 **Painel (hub financeiro):** Painel do hub, Demandas, Fechamentos, Grupos de câmbio, Câmbio (hub), Instituições e parceiros, **Base de cálculo** (Master e quem ele autorizar), Alíquotas e comissões, Ecossistema, Indicadores, Caixa de e-mails (só Master), Integrações (só Master).
 
+## Navegação por camadas (pronta, DESLIGADA)
+Pedido do Rodrigo: pessoa > família > produto. Chave `FEATURE_CAMADAS` no servidor: só `1` liga; sem a variável ou com `0`, o site fica como antes. Regras e listas em `shared/layers.ts`; produtos novos em `LAYERED_SERVICES` (`shared/catalog.ts`), fora de `SERVICES` para não aparecerem na página inicial, no rodapé nem nos Termos.
+- **Abrir demanda:** PF ou PJ sem nada marcado, depois a família, depois só os produtos daquela pessoa. O pedido segue aceitando vários produtos. O "Crédito" genérico sai só da abertura; os links antigos abrem a família Crédito.
+- **Crédito PF:** auto equity, home equity, crédito imobiliário, crédito pessoal. **Crédito PJ:** desconto de duplicatas, capital de giro, giro de estoque imobiliário. Campos e documentos próprios dos novos são opcionais.
+- **Câmbio (nova consulta do Hub):** PF ou PJ antes do resto e os campos da demanda, opcionais. Ficam em `inquiries.params`, sem migração, fora das listas e do envio aos parceiros. A conta bancária não é pedida ali: segue no cadastro só do Master.
+- **Consórcio:** categorias atuais mais as de `CONSORCIO_CATEGORIAS_EXTRA` (padrão `Implementos`; vazio não acrescenta).
+- **Pipeline:** filtro por pessoa, família e produto. A planilha não traz a pessoa: só vira PJ o nome com tipo societário (Ltda, S/A, Eireli, EPP); o resto aparece em "Não informada".
+
 ## Regras de negócio
 - **Perfis e logins** (EQUIPE_E_ACESSOS.md, HIERARQUIA.md): Master, Sócio, Assistente (chave `analista`), Assessor, Correspondente, Indicador e Cliente. Só o Master cria login, convida, aprova cadastro, muda perfil e desativa conta; ninguém muda o próprio perfil nem se desativa. Cadastro pelo site (inclusive Google) nasce Cliente aguardando aprovação. Indicador tem cadastro e contrato próprios. Matriz de permissões conferida em `server/tests/permissoes.snapshot.json`.
 - **Câmbio** (FLUXO_CAMBIO.md): consulta automática (PTAX + condições da instituição), pedido manual à mesa, propostas com versões, aceite do cliente preso à versão, fechamento só quando a instituição confirma, liquidação separada, estorno só do Master. Motor único de conta em `shared/fxengine.ts`.
@@ -32,8 +40,11 @@ Catálogo completo, com liga e desliga, em `shared/modules.ts` (tela Manutençã
 | 28/12/2026 | Base de cálculo editável, histórico, PTAX D-1 opcional, este mapa | ca6d180 |
 | 28/12/2026 | Excluir câmbio (só Master), com confirmação e cópia na auditoria | 2440b23 |
 | 28/12/2026 | Trava do IOF/IR na proposta e no fechamento, travas do lançamento à mão e do número do banco, e "Falta fazer" do Master no Início e por e-mail | ramo trava-iof-dez28 |
+| 30/12/2026 | Navegação por camadas, desligada por padrão (sem merge e sem deploy) | ramo camadas-pf-pj-30dez |
 
 ## Pendente
+- **Camadas:** ligar e publicar só depois do parecer do Eduardo e do "pode implementar" do Michel. Com o Eduardo: campos e documentos obrigatórios de cada produto novo; se home equity e auto equity atendem PJ (home equity PJ existe hoje e não aparece nas camadas); onde entram Capex, ACC, Finimp, 4131 e CPR; se duplicatas é produto próprio ou FIDC. Com o Rodrigo: se "Implementos" é o mesmo que "Máquinas e equipamentos" e se "Serviço" continua; posição de Seguros, M&A e FIDC; se o cliente segue pedindo vários produtos juntos.
+- **Camadas, técnico:** o painel mostra só o valor do primeiro produto do pedido; os produtos novos não estão na lista do lançamento de fechamento; revisar os Termos ao publicar; informar a pessoa nos cartões da planilha.
 - Gestão de câmbio: destino do restante da base, os demais percentuais da planilha de gestão sem explicação e o desconto em dobro do imposto em operações antigas; se a tarifa por instituição entra na repartição; se a comissão do parceiro passa a sair só da Base de cálculo (hoje sai de Alíquotas e comissões; não somar as duas).
 - Regra de logins: auditoria das tentativas bloqueadas, regra de nível escrita no código e trava do último Master (ramo regra-logins-dez26, aguardando aprovação).
 - Importação do CRM antigo (roda na máquina do Michel, com simulação antes e backup).
