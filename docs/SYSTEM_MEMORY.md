@@ -235,5 +235,6 @@ Histórico técnico por sessão. Atualize no fim de cada sessão de trabalho.
 - `products.ts` não mudou: a lista dele aparece na tela inicial do Hub mesmo com produto inativo. Os produtos novos vivem em `LAYERED_SERVICES`.
 - Servidor: com a chave desligada recusa os produtos novos e ignora pessoa e dados do câmbio. Pedido aberto com a chave ligada continua legível se ela for desligada.
 - Segunda rodada, no mesmo dia: a chave virou interruptor do Master em Manutenção (`server/_core/layers.ts`, `app_settings` chave `layers`), com interruptor separado para Implementos; home equity e o crédito atual voltaram às camadas; a pessoa no Pipeline passou a vir do CPF ou CNPJ e, sem documento, do que foi marcado no pedido (`crm.pipePeople`).
+- Terceira rodada: com as camadas ligadas a demanda começa pelo CPF ou CNPJ (`payload.document`, `shared/document.ts`), conferido também no servidor. A consulta de câmbio segue com a escolha PF ou PJ, porque o cliente já tem cadastro.
 - Sem migração. Testes: `shared/layers.test.ts` e `server/tests/camadas.test.ts`; suíte completa rodada com a chave em 0 e em 1. Com 0, 15 telas comparadas com a main tiveram o mesmo HTML.
 - Sem merge na main e sem deploy.

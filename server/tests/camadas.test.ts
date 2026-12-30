@@ -8,7 +8,7 @@ delete process.env.DATABASE_URL; delete process.env.RESEND_API_KEY;
 const saved = process.env.FEATURE_CAMADAS; const flag = (v?: string) => { if (v == null) delete process.env.FEATURE_CAMADAS; else process.env.FEATURE_CAMADAS = v; };
 let M: any; let cli: any; let staff: any; let eq: any; let clientId: number;
 const call = (u: any) => M.appRouter.createCaller({ req: { ip: "127.0.0.1", headers: {} } as any, res: { cookie() {} } as any, user: u });
-const demand = (profile: string, services: string[], details = {}) => call(null).public.createDemand({ profile, services, details, contactName: "Teste Camadas", contactEmail: "teste@gmail.com", contactPhone: "51999990000" });
+const demand = (profile: string, services: string[], details = {}) => call(null).public.createDemand({ profile, services, details, document: profile === "PJ" ? "11.222.333/0001-81" : "529.982.247-25", contactName: "Teste Camadas", contactEmail: "teste@gmail.com", contactPhone: "51999990000" });
 const wait = () => new Promise((r) => setTimeout(r, 400));
 
 before(async () => {
@@ -69,14 +69,14 @@ test("pessoa no Pipeline: CPF ou CNPJ do pedido ou do cadastro, sem devolver o d
   const rec = async (kind: string, name: string, data = {}) => (await M.db.insert(M.s.crmRecords).values({ kind, ref: `t:${kind}:${name}`, name, data: { name, ...data } }).returning())[0].id;
   await rec("client", "Cliente Um", { doc: "00.000.000/0000-00" }); await rec("client", "Cliente Dois", { doc: "000.000.000-00" });
   const a = await rec("pipe", "CLIENTE UM"), b = await rec("pipe", "Cliente Dois"), c = await rec("pipe", "Outro Comércio Ltda");
-  const d = await call(null).public.createDemand({ profile: "PJ", services: ["credito"], kyc: { cnpj: "00.000.000/0000-00" }, contactName: "Contato", contactEmail: "teste@gmail.com", contactPhone: "51999990000", companyOrPerson: "Empresa Nova" }); await wait();
+  const d = await call(null).public.createDemand({ profile: "PJ", services: ["credito"], document: "11222333000181", kyc: { razao_social: "Empresa Nova" }, contactName: "Contato", contactEmail: "teste@gmail.com", contactPhone: "51999990000", companyOrPerson: "Empresa Nova" }); await wait();
   const site = (await M.db.select().from(M.s.crmRecords)).find((x: any) => x.ref === `site:demand:${d.id}`);
   const pf = await demand("PF", ["cambio"]); await wait();
   const semDoc = (await M.db.select().from(M.s.crmRecords)).find((x: any) => x.ref === `site:demand:${pf.id}`);
   const q = await call(cli).hub.requestManualQuote({ clientId, direction: "entrada", currency: "USD", amountForeign: 333, requestKey: "camadas-pessoa-1", profile: "PJ" }); await wait();
   const consulta = (await M.db.select().from(M.s.crmRecords)).find((x: any) => x.ref === `site:inquiry:${q.id}`);
   const r = await call(staff).crm.pipePeople();
-  assert.equal(r[semDoc.id], "PF", "sem CPF, vale o marcado na demanda"); assert.equal(r[consulta.id], "PJ", "sem documento, vale o marcado na consulta");
+  assert.equal(r[semDoc.id], "PF"); assert.equal(r[consulta.id], "PJ", "sem documento, vale o marcado na consulta");
   assert.equal(r[a], "PJ"); assert.equal(r[b], "PF"); assert.equal(r[c], undefined, "Ltda no nome não classifica"); assert.equal(r[site.id], "PJ");
   assert.ok(Object.values(r).every((v) => v === "PF" || v === "PJ"));
   flag("0"); assert.deepEqual(await call(staff).crm.pipePeople(), {});
@@ -99,4 +99,19 @@ test("interruptor: só o Master, vale mais que a variável, registra quem e quan
   await assert.rejects(demand("PF", ["auto_equity"]), /indisponível/);
   p = await call(staff).admin.layers(); assert.deepEqual(p.history.on.map((x: any) => x.on), [false, true]);
   const logs = await M.db.select().from(M.s.auditLog).where(eq(M.s.auditLog.entity, "layers")); assert.equal(logs.length, 3); assert.deepEqual(logs[0].meta, { de: "desligado", para: "ligado" });
+});
+
+test("pedido começa pelo CPF ou CNPJ: obrigatório e coerente só com as camadas ligadas", async () => {
+  await call(staff).admin.setLayers({ field: "on", value: true });
+  const base = { services: ["cambio"], contactName: "Teste Doc", contactEmail: "teste@gmail.com", contactPhone: "51999990000" };
+  const send = (x: any) => call(null).public.createDemand({ ...base, ...x }); const row = async (id: number) => (await M.db.select().from(M.s.demands).where(eq(M.s.demands.id, id)))[0];
+  await assert.rejects(send({ profile: "PF" }), /Informe o CPF ou o CNPJ/); await assert.rejects(send({ profile: "PF", document: "52998224724" }), /não confere/);
+  await assert.rejects(send({ profile: "PJ", document: "52998224725" }), /é um CPF/); await assert.rejects(send({ profile: "PF", document: "11222333000181" }), /é um CNPJ/);
+  const pf = await row((await send({ profile: "PF", document: "52998224725" })).id); assert.equal(pf.payload.document, "529.982.247-25");
+  const pj = await row((await send({ profile: "PJ", document: "12ABC34501DE35", services: ["credito"], kyc: { razao_social: "X" } })).id); assert.equal(pj.payload.kyc.cnpj, "12.ABC.345/01DE-35");
+  await wait(); const cards = await M.db.select().from(M.s.crmRecords); const people = await call(staff).crm.pipePeople();
+  for (const [d, p] of [[pf, "PF"], [pj, "PJ"]] as const) assert.equal(people[cards.find((x: any) => x.ref === `site:demand:${d.id}`).id], p);
+  const pub = await call(null).public.track({ protocol: pf.protocol, email: "teste@gmail.com" }); assert.ok(!JSON.stringify(pub).includes("529.982"), "o acompanhamento público não mostra o documento");
+  await call(staff).admin.setLayers({ field: "on", value: false });
+  const off = await row((await send({ profile: "PF" })).id); assert.ok(!("document" in off.payload)); assert.ok(!("document" in (await row((await send({ profile: "PF", document: "52998224725" })).id)).payload), "desligada, o campo é ignorado");
 });

@@ -1,8 +1,18 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { Profile, ServiceKey } from "@shared/catalog";
+import { cleanDocument, maskDocument, parseDocument } from "@shared/document";
+import { Field } from "./ui";
 import { FAMILY_BY_KEY, PERSON_LABEL, familiesFor, layerText, productsFor, type FamilyKey } from "@shared/layers";
 
-/** Pergunta PF ou PJ, sem nada marcado de início. Usada na demanda e na consulta de câmbio. */
+/** Começo do pedido: CPF ou CNPJ. A pessoa sai do número, como nos bancos. */
+function DocumentStep({ value, onChange, onDone }: { value: string; onChange: (v: string) => void; onDone: () => void }) {
+  const ok = parseDocument(value); const full = [11, 14].includes(cleanDocument(value).length);
+  return <div className="stack"><Field label="CPF ou CNPJ de quem vai contratar *" hint="Com o CPF abrimos as opções para pessoa física; com o CNPJ, para empresas.">
+    <input value={value} onChange={(e) => onChange(maskDocument(e.target.value))} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onDone(); } }} placeholder="000.000.000-00" autoComplete="off" autoCapitalize="characters" spellCheck={false} /></Field>
+    <p className="small" role="status" style={{ margin: 0, minHeight: 24 }}>{ok ? <span className="pill ok">{PERSON_LABEL[ok.person]}</span> : full ? <span className="muted">Confira o número: ele ainda não fecha.</span> : null}</p></div>;
+}
+
+/** Pergunta PF ou PJ, sem nada marcado de início. Usada na consulta de câmbio, em que o cliente já tem cadastro. */
 export function PersonChoice({ value, onChange }: { value: Profile | null; onChange: (p: Profile) => void }) {
   return (
     <div><p className="lab" style={{ marginBottom: 8 }}>A operação é para</p>
@@ -13,6 +23,7 @@ export function PersonChoice({ value, onChange }: { value: Profile | null; onCha
 }
 
 interface Props {
+  doc: string; onDoc: (v: string) => void; onDocDone: () => void;
   person: Profile | null; onPerson: (p: Profile | null) => void;
   family: FamilyKey | null; onFamily: (f: FamilyKey | null) => void;
   services: ServiceKey[]; onServices: (s: ServiceKey[]) => void;
@@ -20,7 +31,7 @@ interface Props {
 }
 
 /** Pessoa > família > produto. Cada tela mostra só a próxima escolha; a trilha no alto volta uma camada. */
-export function LayerPicker({ person, onPerson, family, onFamily, services, onServices, categories, category, onCategory }: Props) {
+export function LayerPicker({ doc, onDoc, onDocDone, person, onPerson, family, onFamily, services, onServices, categories, category, onCategory }: Props) {
   const title = useRef<HTMLHeadingElement>(null); const first = useRef(true);
   // a escolha feita some da tela: o foco vai para o título da camada nova
   useEffect(() => { if (first.current) { first.current = false; return; } title.current?.focus(); }, [person, family]);
@@ -34,7 +45,7 @@ export function LayerPicker({ person, onPerson, family, onFamily, services, onSe
   const head = (t: string, sub?: string) => <div><h2 className="layer-title" tabIndex={-1} ref={title}>{t}</h2>{sub && <p className="muted small" style={{ margin: "4px 0 0" }}>{sub}</p>}</div>;
 
   let body: ReactNode;
-  if (!person) body = <PersonChoice value={null} onChange={onPerson} />;
+  if (!person) body = <DocumentStep value={doc} onChange={onDoc} onDone={onDocDone} />;
   else if (!family) body = <>{head("O que você precisa?")}
     <div className="grid2">{familiesFor(person).map((f) => <button key={f.key} type="button" className="layer-opt" onClick={() => openFamily(f.key)}><b>{f.label}</b><span className="small muted">{f.short}</span></button>)}</div></>;
   else if (family === "consorcio") body = <>{head("Qual é o bem ou serviço?")}

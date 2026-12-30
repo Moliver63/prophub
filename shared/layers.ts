@@ -5,6 +5,7 @@
  */
 import { ALL_SERVICES, SERVICE_BY_KEY, type FieldDef, type Profile, type ServiceKey } from "./catalog";
 import { norm } from "./crmview";
+import { parseDocument } from "./document";
 
 /** Interruptores do Master. Guardados em app_settings (chave "layers"); ver server/_core/layers.ts. */
 export interface LayerSettings { on: boolean; implementos: boolean }
@@ -88,10 +89,10 @@ export interface PipeLayer { person: Profile | null; items: PipeItem[] }
 const BY_LABEL = new Map(ALL_SERVICES.map((s) => [norm(s.label), s.key]));
 const item = (s: ServiceKey): PipeItem => ({ family: familyOf(s), product: SERVICE_BY_KEY[s].label });
 
-/** Pessoa pelo CPF ou CNPJ, só com os números: 11 é PF, 14 é PJ. Qualquer outro tamanho não classifica. */
+/** Pessoa pelo CPF ou CNPJ, só com os números: 11 é PF, 14 é PJ. CNPJ com letras também é PJ. O resto não classifica. */
 export function docPerson(doc: unknown): Profile | null {
   const n = String(doc ?? "").replace(/\D/g, "").length;
-  return n === 11 ? "PF" : n === 14 ? "PJ" : null;
+  return n === 11 ? "PF" : n === 14 ? "PJ" : parseDocument(doc)?.person ?? null;
 }
 /**
  * Pessoa de cada cartão do Pipeline. Usa o documento do próprio pedido; se não houver, o do cliente de mesmo nome

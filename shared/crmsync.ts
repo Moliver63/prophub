@@ -85,11 +85,11 @@ export type DemandLike = {
   id: number; protocol: string; profile: string; services: string[]; stage: string;
   contactName: string; contactEmail: string; contactPhone?: string | null; companyOrPerson?: string | null;
   amount?: string | number | null; assignee?: string | null; createdAt: Date | string;
-  payload?: { kyc?: Record<string, any> } | null;
+  payload?: { kyc?: Record<string, any>; document?: string } | null;
 };
 const serviceLabels = (keys: string[]) => keys.map((k) => SERVICE_BY_KEY[k as ServiceKey]?.label ?? k);
 export const demandClientName = (d: DemandLike) => (d.companyOrPerson?.trim() || d.payload?.kyc?.razao_social?.trim() || d.contactName).trim();
-export const demandDoc = (d: DemandLike) => String(d.payload?.kyc?.cnpj ?? d.payload?.kyc?.cpf ?? "").trim() || null;
+export const demandDoc = (d: DemandLike) => String(d.payload?.document ?? d.payload?.kyc?.cnpj ?? d.payload?.kyc?.cpf ?? "").trim() || null;
 
 /** Card do Pipeline. `area` e `product` seguem os rótulos dos serviços pedidos. */
 export function demandToPipe(d: DemandLike, finder?: string | null): Record<string, any> {

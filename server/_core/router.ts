@@ -38,6 +38,7 @@ import { MODULE_STATES, MAINTENANCE_MESSAGE_MAX, canSetState, moduleByKey } from
 import { RESET_MINUTES_SELF, RESET_HOURS_ADMIN, RESET_REASON, RESET_REQUEST_MESSAGE, resetState, maskEmail, canAdminChangeEmail } from "../../shared/passwordreset";
 import { emailError, phoneError, normalizePhoneBR, normalizeEmail } from "../../shared/contact";
 import { emailDomainExists } from "./contactcheck";
+import { documentError, parseDocument } from "../../shared/document";
 
 const serviceKeys = ALL_SERVICES.map((s) => s.key) as [ServiceKey, ...ServiceKey[]];
 const stageKeys = STAGES.map((s) => s.key) as [string, ...string[]];
@@ -305,7 +306,7 @@ const publicRouter = router({
     notes: str(4000).optional(),
     contactName: str(120).min(2), contactRole: str(120).optional(),
     contactEmail: str(160).email({ error: "Informe um e-mail válido, como nome@empresa.com.br." }), contactPhone: str(40).optional(),
-    companyOrPerson: str(160).optional(),
+    companyOrPerson: str(160).optional(), document: str(20).optional(),
     ref: str(20).optional(), turnstile: str(2000).optional(),
   })).mutation(async ({ input, ctx }) => {
     if (!(await verifyTurnstile(input.turnstile, ctx.req.ip))) throw new TRPCError({ code: "FORBIDDEN", message: "Não foi possível validar o envio. Tente novamente." });
@@ -318,9 +319,14 @@ const publicRouter = router({
     if (input.contactPhone) input.contactPhone = normalizePhoneBR(input.contactPhone) ?? input.contactPhone;
     const services = [...new Set(input.services)];
     // produtos das camadas só entram com o interruptor ligado
-    const open = (await getLayerSettings()).on ? ALL_SERVICES : SERVICES;
+    const layered = (await getLayerSettings()).on;
+    const open = layered ? ALL_SERVICES : SERVICES;
     const unsupported = services.filter((s) => !open.find((x) => x.key === s)?.profiles.includes(input.profile));
     if (unsupported.length) throw new TRPCError({ code: "BAD_REQUEST", message: `Serviço indisponível para ${input.profile}: ${unsupported.join(", ")}.` });
+    // com as camadas ligadas o pedido começa pelo CPF ou CNPJ, e a pessoa sai dele
+    const doc = layered ? parseDocument(input.document) : null;
+    if (layered && !doc) throw new TRPCError({ code: "BAD_REQUEST", message: documentError(input.document)! });
+    if (doc && doc.person !== input.profile) throw new TRPCError({ code: "BAD_REQUEST", message: doc.person === "PF" ? "O número informado é um CPF. Abra o pedido como pessoa física." : "O número informado é um CNPJ. Abra o pedido como pessoa jurídica." });
     let indicatorId: number | null = null;
     if (input.ref) {
       // indicador pendente também fica registrado na demanda; a comissão só sai quando ele estiver ativo
@@ -332,7 +338,7 @@ const publicRouter = router({
     const protocol = newProtocol();
     const [d] = await db.insert(demands).values({
       protocol, userId: ctx.user?.id ?? null, indicatorId, profile: input.profile, services,
-      payload: { details: input.details ?? {}, kyc: input.kyc ?? {}, fidc: input.fidc ?? {}, notes: input.notes ?? "" },
+      payload: { details: input.details ?? {}, kyc: doc?.person === "PJ" && input.kyc ? { ...input.kyc, cnpj: doc.formatted } : input.kyc ?? {}, fidc: input.fidc ?? {}, notes: input.notes ?? "", ...(doc ? { document: doc.formatted } : {}) },
       contactName: input.contactName, contactRole: input.contactRole, contactEmail: input.contactEmail.toLowerCase(),
       contactPhone: input.contactPhone, companyOrPerson: input.companyOrPerson, amount: Number.isFinite(amount) ? String(amount) : null,
     }).returning();
