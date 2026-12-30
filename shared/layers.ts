@@ -9,6 +9,9 @@ import { parseDocument } from "./document";
 
 /** Interruptores do Master. Guardados em app_settings (chave "layers"); ver server/_core/layers.ts. */
 export interface LayerSettings { on: boolean; implementos: boolean }
+/** Nomes das versões do Hub: a 1.2 é a das camadas; desligá-la devolve as telas da 1.1. */
+export const VERSION_BEFORE = "1.1";
+export const VERSION_LAYERS = "1.2";
 export const IMPLEMENTOS = "Implementos";
 /** Só aceita verdadeiro ou falso de fato; qualquer outra coisa conta como não salvo. */
 export function normalizeLayers(v: unknown): Partial<LayerSettings> {

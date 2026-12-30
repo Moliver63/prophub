@@ -1,3 +1,4 @@
+import { VERSION_BEFORE, VERSION_LAYERS } from "@shared/layers";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { trpc, errMsg } from "../../lib/trpc";
@@ -30,17 +31,18 @@ function Layers() {
   if (!q.data) return <div className="card" style={{ marginTop: 16 }}><p className="muted" style={{ margin: 0 }}>{q.error ? errMsg(q.error) : "Carregando…"}</p></div>;
   const { settings, history } = q.data;
   const pill = (on: boolean) => (on ? <span className="pill ok">ligado</span> : <span className="pill warn">desligado</span>);
-  const log = (h: { by: string; on: boolean; at: string }[]) => h.length === 0 ? <p className="small muted" style={{ margin: "8px 0 0" }}>Nunca alterado. Está no valor inicial.</p>
-    : <ul className="layer-log small muted">{h.map((x) => <li key={x.at}>{x.on ? "Ligado" : "Desligado"} por {x.by} em {new Date(x.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</li>)}</ul>;
+  const log = (h: { by: string; on: boolean; at: string }[], yes = "Ligado", no = "Desligado") => h.length === 0 ? <p className="small muted" style={{ margin: "8px 0 0" }}>Nunca alterado. Está no valor inicial.</p>
+    : <ul className="layer-log small muted">{h.map((x) => <li key={x.at}>{x.on ? yes : no} por {x.by} em {new Date(x.at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</li>)}</ul>;
   const change = (field: "on" | "implementos", value: boolean) => { setAsk(false); set.mutate({ field, value }); };
   return <div className="card" style={{ marginTop: 16 }} role="region" aria-label="Navegação por camadas">
     <div className="row between" style={{ alignItems: "start", gap: 16 }}>
       <div><h3 style={{ marginTop: 0 }}>Navegação por camadas (PF/PJ) {pill(settings.on)}</h3>
-        <p className="muted small" style={{ margin: 0 }}>Ligada, a abertura de demanda e a consulta de câmbio perguntam pessoa física ou jurídica, depois a família e o produto. O Pipeline ganha os mesmos filtros. Desligada, tudo fica como antes. Pedidos já abertos não mudam.</p>{log(history.on)}</div>
-      {!ask && <Button className={settings.on ? "" : "primary"} loading={set.isPending} onClick={() => (settings.on ? change("on", false) : setAsk(true))}>{settings.on ? "Desligar camadas" : "Ligar camadas"}</Button>}
+        <p className="muted small" style={{ margin: 0 }}>Ligada, a abertura de demanda e a consulta de câmbio perguntam pessoa física ou jurídica, depois a família e o produto. O Pipeline ganha os mesmos filtros. Desligada, tudo fica como antes. Pedidos já abertos não mudam.</p>
+        <p style={{ margin: "12px 0 0" }}>Em uso agora: <b>versão {settings.on ? VERSION_LAYERS : VERSION_BEFORE}</b></p>{log(history.on, `Versão ${VERSION_LAYERS} ativada`, `Voltou para a versão ${VERSION_BEFORE}`)}</div>
+      {!ask && <Button className={settings.on ? "" : "primary"} loading={set.isPending} onClick={() => (settings.on ? change("on", false) : setAsk(true))}>{settings.on ? `Voltar para a versão ${VERSION_BEFORE}` : `Ativar a versão ${VERSION_LAYERS}`}</Button>}
     </div>
-    {ask && <div className="banner warn" role="alertdialog" aria-label="Confirmar camadas" style={{ marginTop: 12 }}><p style={{ margin: "0 0 12px" }}>Ligar muda a abertura de pedidos para todos os clientes, na hora. Confirma?</p>
-      <div className="row"><Button className="primary" loading={set.isPending} onClick={() => change("on", true)}>Sim, ligar para todos</Button><button type="button" className="btn" onClick={() => setAsk(false)}>Cancelar</button></div></div>}
+    {ask && <div className="banner warn" role="alertdialog" aria-label="Confirmar camadas" style={{ marginTop: 12 }}><p style={{ margin: "0 0 12px" }}>Ativar a versão {VERSION_LAYERS} muda a abertura de pedidos para todos os clientes, na hora. Você pode voltar para a {VERSION_BEFORE} por aqui quando quiser. Confirma?</p>
+      <div className="row"><Button className="primary" loading={set.isPending} onClick={() => change("on", true)}>Sim, ativar para todos</Button><button type="button" className="btn" onClick={() => setAsk(false)}>Cancelar</button></div></div>}
     <div className="row between layer-sub" style={{ alignItems: "start", gap: 16 }}>
       <div><h4 style={{ margin: "0 0 4px" }}>Implementos no Consórcio {pill(settings.implementos)}</h4>
         <p className="muted small" style={{ margin: 0 }}>Mostra a categoria Implementos junto das atuais. Só tem efeito com as camadas ligadas.</p>{log(history.implementos)}</div>
