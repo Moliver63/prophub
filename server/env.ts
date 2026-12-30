@@ -1,3 +1,5 @@
+import { brand } from "../shared/brand";
+
 const DEV_JWT = "dev-secret-troque-em-producao";
 const isProd = process.env.NODE_ENV === "production";
 // Em produção o servidor se recusa a subir sem um segredo de sessão próprio e forte.
@@ -11,7 +13,7 @@ export const env = {
   databaseUrl: process.env.DATABASE_URL ?? "",
   jwtSecret: process.env.JWT_SECRET ?? DEV_JWT,
   appUrl: process.env.APP_URL ?? "http://localhost:3000",
-  masterEmail: process.env.MASTER_EMAIL ?? "master@propositopartners.local",
+  masterEmail: process.env.MASTER_EMAIL ?? brand.masterEmail,
   masterPassword: process.env.MASTER_PASSWORD ?? "",
   uploadDir: process.env.UPLOAD_DIR ?? "./data/uploads",
   /** Cloudflare R2 (compatível com S3). Liga só com as quatro variáveis; sem elas os documentos vão para UPLOAD_DIR. */
@@ -25,7 +27,7 @@ export const env = {
   },
   pglitePath: process.env.PGLITE_PATH ?? "./data/pglite",
   resendKey: process.env.RESEND_API_KEY ?? "",
-  mailFrom: process.env.MAIL_FROM ?? "Propósito Hub <nao-responder@propositohub.com.br>",
+  mailFrom: process.env.MAIL_FROM ?? brand.mailFrom,
   notifyEmail: process.env.NOTIFY_EMAIL ?? "",
   /** Segredo (whsec_...) do webhook do Resend para a caixa de entrada. Sem ele o webhook recusa tudo. */
   resendWebhookSecret: process.env.RESEND_WEBHOOK_SECRET ?? "",

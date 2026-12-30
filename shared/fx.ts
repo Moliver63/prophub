@@ -3,6 +3,7 @@
  * A conta é feita pelo motor único (fxengine.ts). IOF e IR vêm da tabela de alíquotas por finalidade.
  */
 import { fxCalc, rateWithSpread, type Direction, type FxQuote, type TaxRate } from "./fxengine";
+import { brand } from "./brand";
 export type { Direction } from "./fxengine"; // saída: cliente paga em BRL e envia moeda; entrada: cliente recebe moeda e converte em BRL
 
 export interface PartnerPricing {
@@ -111,7 +112,7 @@ export function summaryText(o: { kind: "simulacao" | "proposta" | "contratada"; 
   const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const label = { simulacao: "SIMULAÇÃO (indicativa, não é oferta firme)", proposta: "PROPOSTA FORMAL (aguarda confirmação)", contratada: "OPERAÇÃO CONTRATADA" }[o.kind];
   const lines = [
-    `Propósito Hub · Câmbio · ${label}`,
+    `${brand.hub} · Câmbio · ${label}`,
     `Protocolo ${o.protocol}`,
     `${o.direction === "saida" ? "Envio" : "Recebimento"} de ${o.currency} ${o.amountForeign.toLocaleString(o.currency === "BRL" ? "pt-BR" : "en-US", { minimumFractionDigits: 2 })}${o.purpose ? ` · ${o.purpose}` : ""}`,
     `Parceiro: ${o.partnerName}`,

@@ -9,6 +9,7 @@ import { IR_PTAX_MISSING } from "@shared/fxengine";
 import { ANNEX_III, ANNEX_IV, ANNEX_III_LIMIT_USD, annexFor, codesOf, findNature, natureError, type NatureInput } from "@shared/fxnature";
 import { CustomsPanel } from "./Customs";
 import { exemptError, fullyExempt, BANK_APPROVAL_LABEL, BANK_APPROVAL_STATUS, CHARGES, gate1Error, instructionError } from "@shared/fxbank";
+import { brand } from "@shared/brand";
 
 type View = Out["hub"]["inquiry"];
 type Version = NonNullable<View["versions"]>[number];
@@ -348,7 +349,7 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
             </Field>
             <Field label="Referência da instituição (opcional)"><input value={f.sref} onChange={set("sref")} maxLength={80} /></Field>
             <Field label={manual ? "Taxa de custo (R$)" : "Taxa de custo (R$, se houver)"}><input inputMode="decimal" value={f.cost} onChange={set("cost")} placeholder="5,4200" /></Field>
-            <Field label="Tarifas da instituição (R$)" hint="Custo que a Propósito paga. Não aparece para o cliente."><input inputMode="decimal" value={f.instFees} onChange={set("instFees")} /></Field>
+            <Field label="Tarifas da instituição (R$)" hint={`Custo que ${brand.a} ${brand.short} paga. Não aparece para o cliente.`}><input inputMode="decimal" value={f.instFees} onChange={set("instFees")} /></Field>
             <Field label="Observação interna (opcional)" className="full"><input value={f.internal} onChange={set("internal")} maxLength={500} /></Field>
           </div>
           <p className="eyebrow" style={{ margin: "16px 0 8px" }}>Preço ao cliente</p>
@@ -395,8 +396,8 @@ export function ProposalEditor({ v, offerId, onSent }: { v: View; offerId?: numb
                 </tbody>
               </table>
             ) : <p className="muted small">Sem taxa de custo, a margem não é calculada nesta versão.</p>}
-            {eco && eco.bankSharePct == null && <p className="err">Este banco não tem o percentual do spread cadastrado. A receita acima mostra o spread inteiro, não a parte da Propósito. Cadastre na Base de cálculo.</p>}
-            {eco && eco.operatingMargin < 0 && <p className="err">Margem negativa: a Propósito perde dinheiro nesta proposta. {isMaster ? "Para enviar, marque a autorização abaixo." : "Só o master pode autorizar o envio."}</p>}
+            {eco && eco.bankSharePct == null && <p className="err">Este banco não tem o percentual do spread cadastrado. A receita acima mostra o spread inteiro, não a parte {brand.da} {brand.short}. Cadastre na Base de cálculo.</p>}
+            {eco && eco.operatingMargin < 0 && <p className="err">Margem negativa: {brand.a} {brand.short} perde dinheiro nesta proposta. {isMaster ? "Para enviar, marque a autorização abaixo." : "Só o master pode autorizar o envio."}</p>}
             {eco && eco.operatingMargin < 0 && isMaster && <label className="check"><input type="checkbox" checked={allowLoss} onChange={(e) => setAllowLoss(e.target.checked)} /><span>Autorizo enviar esta proposta com prejuízo</span></label>}
           </div>
         </div>

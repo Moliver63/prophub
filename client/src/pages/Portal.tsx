@@ -6,6 +6,7 @@ import { DemandView } from "./Track";
 import { STAGES, SERVICE_BY_KEY } from "@shared/catalog";
 import { brl, dateBR } from "@shared/format";
 import { useModules } from "../lib/modules";
+import { brand } from "@shared/brand";
 
 function Indicator() {
   const q = trpc.indicator.mine.useQuery();
@@ -40,7 +41,7 @@ function Indicator() {
           {commissions.length === 0 && <tr><td colSpan={3} className="empty">Sem comissões geradas.</td></tr>}
           {commissions.map((c) => <tr key={c.id}><td className="num">{brl(Number(c.netResult))}</td><td className="n">{brl(Number(c.amount))}</td><td><span className={`pill ${c.status === "pago" ? "ok" : "warn"}`}>{c.status === "pago" ? "Pago" : "A pagar"}</span></td></tr>)}</tbody></table></div>
       </div>
-      {acceptance && <p className="small muted" style={{ marginTop: 16 }}>Contrato versão {acceptance.version} aceito em {dateBR(acceptance.acceptedAt)}{acceptance.countersignedAt ? `, com contraparte da Propósito em ${dateBR(acceptance.countersignedAt)}` : ", aguardando contraparte"}. Chave PIX cadastrada: {i.pixKey}.</p>}
+      {acceptance && <p className="small muted" style={{ marginTop: 16 }}>Contrato versão {acceptance.version} aceito em {dateBR(acceptance.acceptedAt)}{acceptance.countersignedAt ? `, com contraparte ${brand.da} ${brand.short} em ${dateBR(acceptance.countersignedAt)}` : ", aguardando contraparte"}. Chave PIX cadastrada: {i.pixKey}.</p>}
     </section>
   );
 }
@@ -62,7 +63,7 @@ export default function Portal() {
       <span className="eyebrow">Cadastro recebido</span>
       <h1 className="page-title" style={{ marginTop: 8 }}>Aguardando aprovação</h1>
       <VerifyBanner />
-      <p className="muted">Olá, {me.data!.name.split(" ")[0]}. Seu login está confirmado, mas o acesso completo depende do ok da equipe da Propósito. Avisamos por e-mail em {me.data!.email} assim que for liberado.</p>
+      <p className="muted">Olá, {me.data!.name.split(" ")[0]}. Seu login está confirmado, mas o acesso completo depende do ok da equipe {brand.da} {brand.short}. Avisamos por e-mail em {me.data!.email} assim que for liberado.</p>
       <p className="small muted">Enquanto isso, você pode <Link href="/acompanhar">acompanhar uma demanda</Link> com protocolo e e-mail.</p>
       <p className="row"><Link href="/conta" className="btn">Minha conta</Link><button className="btn" onClick={() => logout.mutate()}>Sair</button></p>
     </div>

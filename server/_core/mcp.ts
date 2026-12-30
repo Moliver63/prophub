@@ -9,6 +9,7 @@ import { calcBoleta } from "../../shared/boleta";
 import { institutionFeeByName } from "./hub/commissionRules";
 import { STAGES } from "../../shared/catalog";
 import { emitEvent } from "./integrations/notify";
+import { brand } from "../../shared/brand";
 
 /**
  * Servidor MCP (Model Context Protocol) sobre HTTP, JSON-RPC 2.0.
@@ -53,9 +54,9 @@ export async function mcpHandler(req: Request, res: Response) {
   const id = body.id ?? null;
   const reply = (result: unknown) => res.json({ jsonrpc: "2.0", id, result });
   const fail = (code: number, message: string) => res.json({ jsonrpc: "2.0", id, error: { code, message } });
-  if (!key) return res.status(401).set("WWW-Authenticate", 'Bearer realm="proposito-hub"').json({ jsonrpc: "2.0", id, error: { code: -32001, message: "Chave de API ausente ou inválida." } });
+  if (!key) return res.status(401).set("WWW-Authenticate", `Bearer realm="${brand.id}-hub"`).json({ jsonrpc: "2.0", id, error: { code: -32001, message: "Chave de API ausente ou inválida." } });
   switch (body.method) {
-    case "initialize": return reply({ protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "proposito-hub", version: "0.1.0" } });
+    case "initialize": return reply({ protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: `${brand.id}-hub`, version: "0.1.0" } });
     case "notifications/initialized": return res.status(202).end();
     case "ping": return reply({});
     case "tools/list": return reply({ tools: TOOLS.filter((t) => key.scopes.includes(t.scope) || (t.scope === "read" && key.scopes.includes("write"))).map((t) => ({ name: t.name, description: t.description, inputSchema: t.schema })) });

@@ -4,6 +4,7 @@ import { Field, useToast } from "../../components/ui";
 import { brl, num, parseNum } from "@shared/format";
 import { dt } from "../hub/parts";
 import { CURRENT_DEFAULTS, PTAX_REFERENCE_LABEL, type CalcBase, type PtaxReference } from "@shared/calcbase";
+import { brand } from "@shared/brand";
 
 /** Campos em texto na tela; vazio continua vazio (null) ao gravar. */
 type Pct = string;
@@ -80,7 +81,7 @@ export default function CalcBasePage() {
   return (
     <div>
       <h1 className="h2">Base de cálculo</h1>
-      <p className="muted small">Os percentuais que o site já usa, agora editáveis aqui. O spread padrão e a PTAX vazios valem o de hoje. O % sobre o spread de cada banco define a receita da Propósito. Cada mudança fica no histórico e vale para as operações novas. {d.version ? <>Versão {d.version}, salva por {d.updatedBy} em {dt(d.updatedAt as any)}.</> : "Ainda não salva: os valores mostrados são os de hoje."}</p>
+      <p className="muted small">Os percentuais que o site já usa, agora editáveis aqui. O spread padrão e a PTAX vazios valem o de hoje. O % sobre o spread de cada banco define a receita {brand.da} {brand.short}. Cada mudança fica no histórico e vale para as operações novas. {d.version ? <>Versão {d.version}, salva por {d.updatedBy} em {dt(d.updatedAt as any)}.</> : "Ainda não salva: os valores mostrados são os de hoje."}</p>
       <p className="muted small">Repartição (opcional, só informação): lucro da casa = spread × % da instituição × (1 − imposto da casa); base = lucro × (1 − desconto-base); fatias e comissão do parceiro saem da base. Quando tudo estiver preenchido, cada fechamento guarda essa repartição. A repartição não muda o custo do cliente nem a receita.</p>
 
       <form onSubmit={submit}>
@@ -118,7 +119,7 @@ export default function CalcBasePage() {
 
         <section className="card" style={{ marginTop: 16 }}>
           <h2 className="h3">Por instituição</h2>
-          <p className="muted small">% sobre o spread: a parte do spread que a instituição repassa à Propósito. É ela que define a receita de spread nas propostas e nos fechamentos novos. Não tem relação com IOF e IR, que são impostos. Tarifa: valor em reais por operação, guardado para conferência (ainda não entra na repartição).</p>
+          <p className="muted small">% sobre o spread: a parte do spread que a instituição repassa {brand.crase} {brand.short}. É ela que define a receita de spread nas propostas e nos fechamentos novos. Não tem relação com IOF e IR, que são impostos. Tarifa: valor em reais por operação, guardado para conferência (ainda não entra na repartição).</p>
           <div className="tablewrap"><table><thead><tr><th>Instituição</th><th>% sobre o spread</th><th>Tarifa (R$)</th></tr></thead><tbody>
             {d.cadastro.institutions.map((i) => <tr key={i.id}>
               <td><b>{i.name}</b>{!i.active && <span className="muted small"> (inativa)</span>}</td>

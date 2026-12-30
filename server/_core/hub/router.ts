@@ -35,6 +35,7 @@ import { env } from "../../env";
 import { getLayerSettings } from "../layers";
 import { cleanFxDetails } from "../../../shared/layers";
 import type { Profile } from "../../../shared/catalog";
+import { brand } from "../../../shared/brand";
 
 const str = (n: number) => z.string().trim().max(n);
 /** Camadas no câmbio: pessoa e dados complementares. Com a chave desligada o servidor ignora os dois. */
@@ -515,7 +516,7 @@ export const hubRouter = router({
     cambio: z.object({ spreadPct: z.number().min(0).max(30), feeBrl: z.number().min(0), feeForeign: z.number().min(0), settlementDays: z.number().int().min(0).max(10), validityMinutes: z.number().int().min(1).max(1440), cutoff: str(5).optional(), minAmount: z.number().min(0).optional(), maxAmount: z.number().min(0).optional(), currencies: z.array(z.string()).optional() }),
   })).mutation(async ({ input, ctx }) => {
     const [old] = input.id ? await db.select().from(partners).where(eq(partners.id, input.id)).limit(1) : [];
-    if (old && isHouse(old)) return fail("BAD_REQUEST", "O registro interno da mesa da Propósito não é editável aqui.");
+    if (old && isHouse(old)) return fail("BAD_REQUEST", `O registro interno da mesa ${brand.da} ${brand.short} não é editável aqui.`);
     const { iofPct: _i, irPct: _r, ...oldCambio } = ((old?.config as any)?.cambio ?? {}) as Record<string, unknown>;
     const config: Record<string, any> = { ...(old?.config ?? {}), cambio: { ...DEFAULT_PRICING, ...oldCambio, ...input.cambio } };
     // Modo de conexão e credenciais são do Master (tela Conexão). As credenciais salvas são preservadas aqui.

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { FieldDef } from "@shared/catalog";
 import { maskCnpj, maskCpf, maskMoney, maskPhone } from "../lib/mask";
+import { brand } from "@shared/brand";
 
 export function Field({ label, hint, children, className, style }: { label: string; hint?: string; children: ReactNode; className?: string; style?: React.CSSProperties }) {
   return (
@@ -32,7 +33,7 @@ export function useToast() {
   return { node: msg ? <div className="toast" role="status">{msg}</div> : null, show };
 }
 
-export const Logo = ({ className = "logo", dark = false }: { className?: string; dark?: boolean }) => <img className={className} src={dark ? "/logo-dark.png" : "/logo-white.png"} alt="Propósito Partners" width={1334} height={240} decoding="async" />;
+export const Logo = ({ className = "logo", dark = false }: { className?: string; dark?: boolean }) => <img className={className} src={dark ? "/logo-dark.png" : "/logo-white.png"} alt={brand.company} width={brand.logo.width} height={brand.logo.height} decoding="async" />;
 
 export const Mark = ({ className = "mark", dark = false }: { className?: string; dark?: boolean }) => <img className={className} src={dark ? "/mark-dark.png" : "/mark-white.png"} alt="" width={256} height={256} decoding="async" />;
 

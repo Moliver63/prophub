@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { trpc, errMsg } from "../lib/trpc";
 import { Field, Logo, Button } from "../components/ui";
 import { PASSWORD_MIN } from "@shared/staff";
+import { brand } from "@shared/brand";
 
 /** /esqueci-senha: pede o link por e-mail ou usuário. */
 export function ForgotPassword() {
@@ -21,7 +22,7 @@ export function ForgotPassword() {
         {sent ? <>
           <h1 style={{ fontSize: 22, marginBottom: 4 }}>Confira seu e-mail</h1>
           <p className="muted" role="status">{sent}</p>
-          <p className="muted small">O link vale por pouco tempo e só funciona uma vez. Se não chegar, fale com a equipe Propósito: o administrador pode gerar um link para você.</p>
+          <p className="muted small">O link vale por pouco tempo e só funciona uma vez. Se não chegar, fale com a equipe {brand.short}: o administrador pode gerar um link para você.</p>
           <Link href="/entrar" className="btn block" style={{ marginTop: 16 }}>Voltar para o login</Link>
         </> : <form onSubmit={submit}>
           <h1 style={{ fontSize: 22, marginBottom: 4 }}>Esqueci minha senha</h1>
@@ -91,7 +92,7 @@ export function ConfirmEmail({ token }: { token: string }) {
       <div className="card">
         <h1 style={{ fontSize: 22, marginBottom: 4 }}>Confirmar e-mail</h1>
         {state === "idle" && <>
-          <p className="muted small">Confirme que este e-mail é seu para ativar a conta no Propósito Hub.</p>
+          <p className="muted small">Confirme que este e-mail é seu para ativar a conta no {brand.hub}.</p>
           <Button className="primary block" style={{ marginTop: 16 }} loading={verify.isPending} onClick={run} type="button">Confirmar meu e-mail</Button>
         </>}
         {state === "ok" && <p className="okmsg" role="status">E-mail confirmado. Abrindo a sua área…</p>}

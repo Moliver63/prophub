@@ -24,6 +24,7 @@ import { useModules } from "../../lib/modules";
 import { isOpen, moduleForAdminPath } from "@shared/modules";
 import { isTeamRole, ROLE_SHORT } from "@shared/staff";
 import Hierarquia from "./Hierarquia";
+import { brand } from "@shared/brand";
 
 type Item = { to: string; label: string; icon: string; mod: string; master?: boolean; calcBase?: boolean; match?: (loc: string) => boolean };
 /** Mesma ordem e mesmos nomes das abas do CRM de origem. */
@@ -127,7 +128,7 @@ export default function Admin() {
   return (
     <div className="adm">
       <header className="adm-head">
-        <div className="adm-brand"><Link href="/" aria-label="Propósito Partners. Ir ao site"><Logo /></Link><h1>Plataforma Propósito Partners</h1></div>
+        <div className="adm-brand"><Link href="/" aria-label={`${brand.company}. Ir ao site`}><Logo /></Link><h1>Plataforma {brand.company}</h1></div>
         <div className="adm-user"><span>{me.data.email} · {ROLE_SHORT[me.data.role] ?? me.data.role}</span><Link href="/conta" className="adm-btn">Minha conta</Link><button type="button" className="adm-btn" onClick={() => logout.mutate()}>Sair</button></div>
       </header>
       {mods.show("site_ticker") && <div className="adm-bar"><MarketStrip /></div>}
@@ -139,7 +140,7 @@ export default function Admin() {
               <span className="nb-ico" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M10 3 5 8l5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
               <span className="nb-lbl">{collapsed ? "Expandir menu" : "Recolher menu"}</span>
             </button>
-            {MAIN.filter((i) => (!i.master || isMaster) && mods.show(i.mod)).map(btn)}
+            {MAIN.filter((i) => (i.mod !== "partnership" || brand.partnership) && (!i.master || isMaster) && mods.show(i.mod)).map(btn)}
             {HUB.some((i) => visible(i) && shows(i)) && <details className="nb-hub" open={hubOpen || collapsed} onToggle={(e) => { if (!collapsed) setHubOpen(e.currentTarget.open); }}>
               <summary>Hub financeiro</summary>
               <div className="nb-hub-list">{HUB.filter((i) => visible(i) && shows(i)).map(btn)}</div>

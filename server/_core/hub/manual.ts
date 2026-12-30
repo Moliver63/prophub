@@ -11,8 +11,9 @@ import { OPERATION_STATUS_LABEL, type OperationStatus } from "../../../shared/pr
 import { env } from "../../env";
 import { TEAM_ROLES } from "../../../shared/staff";
 import crypto from "node:crypto";
+import { brand } from "../../../shared/brand";
 
-export const HOUSE_NAME = "Mesa de câmbio Propósito";
+export const HOUSE_NAME = `Mesa de câmbio ${brand.short}`;
 const protocolOf = () => `CB-${new Date().getFullYear()}${String(new Date().getMonth() + 1).padStart(2, "0")}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
 /** Instituição interna usada nas propostas da própria equipe. Fica inativa, fora da consulta automática e da lista de instituições. */
@@ -81,7 +82,7 @@ export async function createManualRequest(inp: ManualRequestInput) {
   }
   await logEvent({ inquiryId: inq.id, label: "Pedido de cotação enviado à equipe (cotação online indisponível)", owner: "cliente", actor: inp.actor });
   await logEvent({ inquiryId: inq.id, stepKey: "proposta", label: "Equipe deve enviar a proposta com taxa, custos, prazo e validade", owner: "hub", mode: "manual", status: "pendente", actor: "hub" });
-  await db.insert(dataFlows).values({ clientId: client.id, inquiryId: inq.id, direction: "enviado", counterparty: "Equipe Propósito Partners", dataset: "Pedido de cotação de câmbio", fields: ["moeda", "valor", "finalidade", "cotação-alvo"], mode: "manual" });
+  await db.insert(dataFlows).values({ clientId: client.id, inquiryId: inq.id, direction: "enviado", counterparty: `Equipe ${brand.company}`, dataset: "Pedido de cotação de câmbio", fields: ["moeda", "valor", "finalidade", "cotação-alvo"], mode: "manual" });
   await notifyTeam(`Pedido de cotação de câmbio · ${inq.protocol}`, `${client.name} pediu cotação: ${p.direction === "saida" ? "envio" : "recebimento"} de ${p.currency} ${p.amountForeign.toLocaleString("pt-BR")}${p.purpose ? `, ${p.purpose}` : ""}${p.targetEffectiveRate ? `. Meta do cliente: R$ ${p.targetEffectiveRate.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}` : ""}.`, `/hub/consulta/${inq.id}`);
   await notifyCase(client.id, "Pedido de cotação registrado", `Protocolo ${inq.protocol}. A equipe vai responder com a proposta.`, `/hub/consulta/${inq.id}`, { client: false, advisor: true, channels: ["app"] });
   emitEvent("inquiry.manual_requested", { protocol: inq.protocol, product: "cambio", clientId: client.id });

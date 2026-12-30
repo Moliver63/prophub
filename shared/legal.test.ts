@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { legalDocs, contactLine, LEGAL_PATHS, COPYRIGHT_YEAR } from "./legal";
-import { PROPOSITO_ENTITIES } from "./contract";
+import { BRAND_ENTITIES } from "./contract";
 
 const docs = legalDocs();
 const all = (d: (typeof docs)[number]) => d.sections.flatMap((s) => [s.title, ...(s.paras ?? []), ...(s.items ?? []), ...(s.after ?? [])]).join("\n");
@@ -14,7 +14,7 @@ test("ids de seção únicos e títulos numerados", () => {
   for (const d of docs) { const ids = d.sections.map((s) => s.id); assert.equal(new Set(ids).size, ids.length, d.slug); for (const s of d.sections) assert.match(s.title, /^\d+\. /, s.title); }
 });
 test("identifica as empresas com CNPJ", () => {
-  for (const d of docs.filter((x) => x.slug !== "uso")) for (const e of PROPOSITO_ENTITIES) assert.ok(all(d).includes(e.cnpj), `${d.slug} ${e.cnpj}`);
+  for (const d of docs.filter((x) => x.slug !== "uso")) for (const e of BRAND_ENTITIES) assert.ok(all(d).includes(e.cnpj), `${d.slug} ${e.cnpj}`);
 });
 test("cita as leis que sustentam cada documento", () => {
   const t = all(docs[0]), p = all(docs[1]), u = all(docs[2]);

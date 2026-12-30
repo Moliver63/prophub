@@ -5,6 +5,7 @@ import {
   COMMISSION_SPLITS, DISTRIBUTION, SCORECARD_WEIGHTS, RATINGS, GOVERNANCE, BANDS, PARTNERSHIP_SOURCE,
   bandCounts, partnerFlags, share3, capitalTotal, type RatingTable, type CapitalTable,
 } from "@shared/partnership";
+import { brand } from "@shared/brand";
 
 const pct = (v: number | null | undefined, d = 2) => (v == null ? "—" : `${v.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d })}%`);
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
@@ -36,7 +37,7 @@ function Model() {
     <section className="card" style={{ marginTop: 16 }}>
       <h2 className="h3" style={{ marginTop: 0 }}>Comissão por operação</h2>
       <p className="muted small">Parte de quem originou a relação com o cliente, de quem geriu a entrega e do Grupo, por linha de negócio.</p>
-      <div className="tablewrap"><table><thead><tr><th>Linha de negócio</th><th className="n">Originador</th><th className="n">Gestor</th><th className="n">Propósito Partners</th></tr></thead>
+      <div className="tablewrap"><table><thead><tr><th>Linha de negócio</th><th className="n">Originador</th><th className="n">Gestor</th><th className="n">{brand.company}</th></tr></thead>
         <tbody>{COMMISSION_SPLITS.map((l) => <tr key={l.key}><th scope="row">{l.label}</th><td className="n">{l.originator}%</td><td className="n">{l.manager}%</td><td className="n">{l.firm}%</td></tr>)}</tbody></table></div>
     </section>
     <div className="grid2" style={{ marginTop: 16 }}>

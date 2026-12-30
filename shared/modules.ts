@@ -1,3 +1,4 @@
+import { brand } from "./brand";
 /**
  * Painel de manutenção: catálogo das abas do site e do painel, com liga e desliga.
  * Regras puras, sem I/O. Para incluir uma aba nova basta acrescentar um item ao catálogo.
@@ -35,7 +36,7 @@ export type ModuleDef = {
   usage?: { table?: string; crmKinds?: string[] };
 };
 
-export const MODULES: ModuleDef[] = [
+const ALL_MODULES: ModuleDef[] = [
   // Site público
   { key: "site_ticker", area: "site", label: "Faixa de cotações", help: "Cotações em movimento no topo do site e do painel." },
   { key: "site_solucoes", area: "site", label: "Soluções", help: "Seção de serviços na página inicial e no rodapé.", path: "/#solucoes" },
@@ -79,6 +80,8 @@ export const MODULES: ModuleDef[] = [
   { key: "hub_indicadores", area: "hub", label: "Indicadores", help: "Aprovação, percentual e comissões dos indicadores.", path: "/admin/indicadores", overlaps: ["crm_leads"], usage: { table: "indicators" } },
   { key: "integracoes", area: "hub", label: "Integrações", help: "Chaves de API e webhooks.", path: "/admin/integracoes", usage: { table: "api_keys" } },
 ];
+/** Partnership são as regras internas de sócios da Propósito: só existe na marca que liga essa tela. */
+export const MODULES = ALL_MODULES.filter((m) => m.key !== "partnership" || brand.partnership);
 
 export const MODULE_KEYS = MODULES.map((m) => m.key);
 export const moduleByKey = (key: string) => MODULES.find((m) => m.key === key);

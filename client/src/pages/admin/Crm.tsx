@@ -9,6 +9,7 @@ import { siteLink, type EditableKind } from "@shared/crmsync";
 import { CrmEditor, SourceTag } from "./CrmEditor";
 import { usePartnerMail } from "./PartnerMail";
 import { PIPE_STAGES, pipeWorkflowStage, pipeMatchesStatus, isDate, monthLabel, FINANCE_METRICS, financeAggregate, goalRows, goalTotals, scorecardRating, type GoalArea } from "@shared/crmview";
+import { brand } from "@shared/brand";
 
 type Rec = { id: number; ref: string; line: number | null; name: string | null; data: Record<string, any>; source?: string; manualKeys?: string[]; updatedBy?: string | null; updatedAt?: string | Date | null };
 /** Criar e editar registros num tipo da planilha. `edit(rec)` abre o formulário; `newBtn` vai no cabeçalho da aba. */
@@ -111,7 +112,7 @@ function Clientes() {
   const { f, page, setPage, set } = useFilters({ q: "", status: "", type: "" });
   const r = useRecs("client", f.q, { status: f.status, type: f.type }, page);
   const [open, setOpen] = useState<Rec | null>(null); const ed = useEditor("client");
-  return (<section className="card"><Head title="Base de clientes">{ed.newBtn}</Head><p className="muted">Cadastro Propósito na ordem da planilha. Quem fecha negócio pelo site entra aqui automaticamente. Clique em um cliente para ver todos os campos e editar.</p>
+  return (<section className="card"><Head title="Base de clientes">{ed.newBtn}</Head><p className="muted">Cadastro {brand.short} na ordem da planilha. Quem fecha negócio pelo site entra aqui automaticamente. Clique em um cliente para ver todos os campos e editar.</p>
     <div className="tools"><Search q={f.q} set={(v) => set("q", v)} ph="Nome, documento, e-mail ou responsável" /><Facet kind="client" k="status" label="Status" value={f.status} onChange={(v) => set("status", v)} /><Facet kind="client" k="type" label="Tipo" value={f.type} onChange={(v) => set("type", v)} /></div>
     <div className="tablewrap"><table><thead><tr><th>Cliente</th><th>Grupo / atuação</th><th>Responsável</th><th>Contato</th><th>Operado</th><th>Banco</th><th>Status</th></tr></thead><tbody>
       {(r.data?.rows ?? []).map((c) => { const d = c.data; return <tr key={c.id}><td className="name"><button className="linkbtn" onClick={() => setOpen(c)}><b>{d.name}</b></button><SourceTag r={c} /><span className="sub">{d.doc || "sem documento"}{c.line != null && ` · linha ${c.line}`}</span></td><td>{d.group || "—"}<span className="sub">{d.activity || ""}</span></td><td>{d.commercial || d.internal || "—"}<span className="sub">{[d.finder && "Indicador: " + d.finder, d.advisor && "Assessor: " + d.advisor].filter(Boolean).join(" · ")}</span></td><td>{d.contact || "—"}<span className="sub">{[d.phone, d.email].filter(Boolean).join(" · ")}</span></td><td>{d.operated || "—"}</td><td>{d.bank || d.bank2 || "—"}<span className="sub">{d.account}</span></td><td>{d.status ? <span className={`pill ${/aprov/i.test(d.status) ? "ok" : "warn"}`}>{d.status}</span> : "—"}</td></tr>; })}
@@ -353,7 +354,7 @@ function FileImport({ onDone }: { onDone: () => void }) {
     } catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (<section className="card"><h2>Importar arquivo completo do CRM</h2>
-    <p className="muted">Envie o <b>.html</b> da Plataforma Propósito Partners (ou um <b>.json</b> com os blocos). Metas, financeiro e cabeçalhos são sempre atualizados pela versão do arquivo. O arquivo tem dados pessoais: passa só pela memória do servidor e vai direto ao banco.</p>
+    <p className="muted">Envie o <b>.html</b> da Plataforma {brand.company} (ou um <b>.json</b> com os blocos). Metas, financeiro e cabeçalhos são sempre atualizados pela versão do arquivo. O arquivo tem dados pessoais: passa só pela memória do servidor e vai direto ao banco.</p>
     <div className="tools"><label>Arquivo<input ref={input} type="file" accept=".html,.htm,.json" /></label></div>
     <ModePick mode={mode} set={setMode} />
     <div className="tools"><button className="btn dark" disabled={busy} onClick={send}>{busy ? "Importando…" : "Importar para o banco"}</button></div>

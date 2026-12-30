@@ -4,6 +4,7 @@ import { Link } from "wouter";
 import { trpc, errMsg } from "../../lib/trpc";
 import { Button, Field } from "../../components/ui";
 import { MODULES, MODULE_STATES, STATE_LABEL, AREA_LABEL, MAINTENANCE_DEFAULT_MESSAGE, MAINTENANCE_MESSAGE_MAX, moduleByKey, stateOf, suggestion, type ModuleArea, type ModuleDef, type ModuleState } from "@shared/modules";
+import { brand } from "@shared/brand";
 
 const dateBR = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
 const STATE_HELP: Record<ModuleState, string> = {
@@ -110,7 +111,7 @@ export default function Manutencao() {
 
     <div className="card" style={{ marginTop: 16 }} role="region" aria-label="Compatibilização das abas">
       <h3 style={{ marginTop: 0 }}>Compatibilização</h3>
-      <p className="muted small">O painel tem duas origens de dados: a <b>Base CRM</b>, importada da planilha da Propósito, e o <b>hub financeiro</b>, alimentado pelo site. A Base CRM é o padrão: o que entra pelo site (demandas, consultas de câmbio, fechamentos) também aparece nas abas dela, marcado como Site. Por isso as telas do hub destes pares vêm ocultas. Elas continuam abrindo pelo botão Abrir no hub de cada card, para documentos, etapas e propostas.</p>
+      <p className="muted small">O painel tem duas origens de dados: a <b>Base CRM</b>, importada da planilha {brand.da} {brand.short}, e o <b>hub financeiro</b>, alimentado pelo site. A Base CRM é o padrão: o que entra pelo site (demandas, consultas de câmbio, fechamentos) também aparece nas abas dela, marcado como Site. Por isso as telas do hub destes pares vêm ocultas. Elas continuam abrindo pelo botão Abrir no hub de cada card, para documentos, etapas e propostas.</p>
       {tips.length > 0 && <div className="banner warn">{tips.map(({ m, tip }) => <div key={m.key} className="row between" style={{ gap: 8 }}><span><b>{m.label}</b>: {tip}</span><button type="button" className="btn sm" onClick={() => change(m, "oculto")}>Ocultar {m.label}</button></div>)}</div>}
       <div className="tablewrap"><table><thead><tr><th>Base CRM (planilha)</th><th>Uso</th><th>Hub financeiro (site)</th><th>Uso</th></tr></thead><tbody>
         {PAIRS.map(([a, b]) => { const [crm, hub] = a.area === "hub" ? [b, a] : [a, b]; return <tr key={crm.key + hub.key}>

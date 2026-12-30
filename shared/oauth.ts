@@ -1,3 +1,4 @@
+import { brand } from "./brand";
 /** Decisão pura do login com Google. Sem I/O: quem chama busca os dados e executa o resultado. */
 export type GoogleProfile = { sub: string; email: string; emailVerified: boolean; name: string };
 export type Known = { id: number; active: boolean };
@@ -36,7 +37,7 @@ export function decideGoogle(i: { profile: GoogleProfile; intent: "login" | "lin
 
 export const GOOGLE_ERRORS: Record<string, string> = {
   email_nao_verificado: "O Google não confirmou este e-mail. Use outra conta Google ou entre com e-mail e senha.",
-  conta_inativa: "Esta conta está desativada. Fale com a equipe Propósito.",
+  conta_inativa: `Esta conta está desativada. Fale com a equipe ${brand.short}.`,
   vinculo_outra_conta: "Este Google já está vinculado a outra conta do Hub.",
   google_ja_vinculado: "Sua conta já tem um Google vinculado. Desvincule antes de trocar.",
   cancelado: "O login com Google foi cancelado.",

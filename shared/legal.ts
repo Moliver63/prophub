@@ -1,5 +1,6 @@
-import { PROPOSITO_ENTITIES, PROPOSITO_ADDRESS } from "./contract";
+import { BRAND_ENTITIES, BRAND_ADDRESS } from "./contract";
 import { SERVICES } from "./catalog";
+import { brand } from "./brand";
 
 /**
  * Documentos legais do Propósito Hub Financeiro.
@@ -16,7 +17,7 @@ export interface LegalCtx { privacyEmail?: string | null; officer?: string | nul
 export interface LegalSection { id: string; title: string; paras?: string[]; items?: string[]; after?: string[] }
 export interface LegalDoc { slug: string; path: string; title: string; short: string; summary: string; sections: LegalSection[] }
 
-const entities = PROPOSITO_ENTITIES.map((e) => `${e.name}, CNPJ ${e.cnpj}`);
+const entities = BRAND_ENTITIES.map((e) => `${e.name}, CNPJ ${e.cnpj}`);
 const services = () => SERVICES.map((s) => s.label.toLowerCase()).join(", ");
 
 /** Canal para titulares e dúvidas. Usa o e-mail configurado e, sempre, o formulário do próprio Hub. */
@@ -34,12 +35,12 @@ export function legalDocs(c: LegalCtx = {}): LegalDoc[] {
 
   const termos: LegalDoc = {
     slug: "termos", path: LEGAL_PATHS.termos, title: "Termos de Uso", short: "Termos de Uso",
-    summary: "As regras para usar o Propósito Hub Financeiro: o que a plataforma faz, o que ela não faz, e os direitos e deveres de cada lado.",
+    summary: `As regras para usar o ${brand.site}: o que a plataforma faz, o que ela não faz, e os direitos e deveres de cada lado.`,
     sections: [
       { id: "quem-somos", title: "1. Quem somos e o que é o Hub", paras: [
-        "O Propósito Hub Financeiro (o Hub) é a plataforma de atendimento do grupo Propósito Partners, formado por:",
+        `O ${brand.site} (o Hub) é a plataforma de atendimento do grupo ${brand.company}, formado por:`,
       ], items: entities, after: [
-        `Neste documento, esse grupo é chamado de Propósito. A sede fica em ${PROPOSITO_ADDRESS}.`,
+        `Neste documento, esse grupo é chamado de ${brand.short}. A sede fica em ${BRAND_ADDRESS}.`,
         `O Hub reúne, em um só lugar, a abertura e o acompanhamento de demandas de ${services()}, além do hub de câmbio, do programa de indicadores e da área de parceiros e assessores.`,
       ] },
       { id: "aceite", title: "2. Aceite e quem pode usar", paras: [
@@ -47,12 +48,12 @@ export function legalDocs(c: LegalCtx = {}): LegalDoc[] {
         "O Hub é destinado a pessoas maiores de 18 anos e plenamente capazes, e a empresas por meio de quem tenha poderes para representá-las. Quem age em nome de uma empresa declara ter essa autorização.",
       ] },
       { id: "natureza", title: "3. O que fazemos e o que não fazemos", paras: [
-        "A Propósito conecta clientes a instituições financeiras e outros parceiros, organiza a documentação, acompanha as etapas e mantém você informado. A atuação é de intermediação e de apoio ao atendimento.",
-        "As operações são analisadas, aprovadas e contratadas pelas instituições financeiras e parceiros autorizados, que definem taxas, prazos, garantias e condições. A Propósito não garante aprovação, taxa, prazo, limite ou resultado de nenhuma operação.",
-        "Informações de simulação, cotação e prontidão são indicativas e podem mudar até a contratação. A análise de crédito, de cadastro e de prevenção à lavagem de dinheiro cabe a cada instituição e à própria Propósito, conforme a legislação aplicável.",
+        `${brand.A} ${brand.short} conecta clientes a instituições financeiras e outros parceiros, organiza a documentação, acompanha as etapas e mantém você informado. A atuação é de intermediação e de apoio ao atendimento.`,
+        `As operações são analisadas, aprovadas e contratadas pelas instituições financeiras e parceiros autorizados, que definem taxas, prazos, garantias e condições. ${brand.A} ${brand.short} não garante aprovação, taxa, prazo, limite ou resultado de nenhuma operação.`,
+        `Informações de simulação, cotação e prontidão são indicativas e podem mudar até a contratação. A análise de crédito, de cadastro e de prevenção à lavagem de dinheiro cabe a cada instituição e à própri${brand.a} ${brand.short}, conforme a legislação aplicável.`,
       ] },
       { id: "cadastro", title: "4. Cadastro, conta e acesso", paras: [
-        "Para acompanhar suas demandas em área restrita, você cria uma conta com e-mail e senha ou entra com sua conta Google. O Google apenas identifica você. Os perfis e permissões no Hub (cliente, indicador, correspondente, assessor, parceiro, assistente, sócio e administrador) são definidos pela Propósito.",
+        `Para acompanhar suas demandas em área restrita, você cria uma conta com e-mail e senha ou entra com sua conta Google. O Google apenas identifica você. Os perfis e permissões no Hub (cliente, indicador, correspondente, assessor, parceiro, assistente, sócio e administrador) são definidos ${brand.pela} ${brand.short}.`,
         "Cadastros feitos por conta própria ficam aguardando a aprovação da equipe antes de liberar o acesso completo. Perfis de equipe, assessor e parceiro entram por convite pessoal e intransferível.",
         "Você é responsável por informar dados verdadeiros e atualizados, por manter sua senha em segredo e por tudo o que for feito na sua conta. Se perceber uso indevido, avise a equipe imediatamente.",
         "Podemos recusar, suspender ou encerrar contas que descumpram estes Termos, a Política de Uso ou a lei, ou quando houver risco de fraude ou de segurança.",
@@ -67,16 +68,16 @@ export function legalDocs(c: LegalCtx = {}): LegalDoc[] {
         "As informações do Hub têm caráter informativo. Elas não são recomendação de investimento, oferta pública de valores mobiliários, nem aconselhamento jurídico, fiscal ou contábil. Decisões financeiras devem considerar o seu caso e, quando necessário, orientação profissional independente.",
       ] },
       { id: "custos", title: "7. Custos", paras: [
-        "Abrir uma demanda no Hub não tem custo. Qualquer remuneração da Propósito, das instituições ou de parceiros ligada a uma operação específica é informada antes da contratação, na forma da legislação e do contrato de cada operação.",
+        `Abrir uma demanda no Hub não tem custo. Qualquer remuneração ${brand.da} ${brand.short}, das instituições ou de parceiros ligada a uma operação específica é informada antes da contratação, na forma da legislação e do contrato de cada operação.`,
       ] },
       { id: "indicadores", title: "8. Indicadores, assessores e parceiros", paras: [
         "O programa de indicadores é regido por contrato próprio, aceito digitalmente no cadastro, que prevalece sobre estes Termos no que tratar das condições do programa. Assessores e parceiros usam o Hub conforme o convite recebido e devem respeitar a Política de Uso e o sigilo dos dados a que tiverem acesso.",
       ] },
       { id: "propriedade", title: "9. Direitos autorais e propriedade intelectual", paras: [
-        `© ${COPYRIGHT_YEAR} Propósito Partners. Todos os direitos reservados. Criação e desenvolvimento: ${CREATOR}.`,
+        `© ${COPYRIGHT_YEAR} ${brand.company}. Todos os direitos reservados. Criação e desenvolvimento: ${CREATOR}.`,
         "O Hub, o código, o design, os textos, as marcas, os logotipos e demais conteúdos são protegidos pela Lei de Direitos Autorais (Lei 9.610/1998), pela Lei do Software (Lei 9.609/1998) e pela Lei da Propriedade Industrial (Lei 9.279/1996). Nada neste documento transfere a você qualquer direito sobre eles.",
         "Você recebe uma licença limitada, pessoal, revogável e não exclusiva para usar o Hub conforme estes Termos. É proibido copiar, modificar, distribuir, fazer engenharia reversa (exceto nos limites permitidos em lei) ou usar nossas marcas sem autorização por escrito.",
-        "O conteúdo e os documentos que você envia continuam sendo seus. Você autoriza a Propósito a tratá-los e a compartilhá-los com as instituições que você pediu, apenas para a finalidade da sua demanda.",
+        `O conteúdo e os documentos que você envia continuam sendo seus. Você autoriza ${brand.a} ${brand.short} a tratá-los e a compartilhá-los com as instituições que você pediu, apenas para a finalidade da sua demanda.`,
       ] },
       { id: "uso", title: "10. Uso adequado", paras: [
         "O uso do Hub deve seguir a Política de Uso, que faz parte destes Termos. Fraude, documentos falsos, uso de contas de terceiros, tentativas de burlar a segurança e lavagem de dinheiro são proibidos.",
@@ -86,10 +87,10 @@ export function legalDocs(c: LegalCtx = {}): LegalDoc[] {
       ] },
       { id: "disponibilidade", title: "12. Disponibilidade e responsabilidade", paras: [
         "Trabalhamos para manter o Hub disponível e seguro, mas não prometemos funcionamento ininterrupto. Pode haver manutenções, falhas de terceiros (hospedagem, e-mail, Banco Central, internet) e eventos fora do nosso controle.",
-        "A Propósito responde pelos danos que causar nos termos da lei. Não respondemos por decisões das instituições financeiras, por dados incorretos informados por você, por uso indevido de credenciais causado por descuido do usuário, nem por prejuízos que decorram de eventos de força maior. Nada aqui limita direitos do consumidor garantidos pelo Código de Defesa do Consumidor (Lei 8.078/1990).",
+        `${brand.A} ${brand.short} responde pelos danos que causar nos termos da lei. Não respondemos por decisões das instituições financeiras, por dados incorretos informados por você, por uso indevido de credenciais causado por descuido do usuário, nem por prejuízos que decorram de eventos de força maior. Nada aqui limita direitos do consumidor garantidos pelo Código de Defesa do Consumidor (Lei 8.078/1990).`,
       ] },
       { id: "terceiros", title: "13. Links e serviços de terceiros", paras: [
-        "O Hub pode apontar para sites e serviços de terceiros, como o Google para o login. Eles têm regras próprias, e a Propósito não controla seu conteúdo nem suas práticas.",
+        `O Hub pode apontar para sites e serviços de terceiros, como o Google para o login. Eles têm regras próprias, e ${brand.a} ${brand.short} não controla seu conteúdo nem suas práticas.`,
       ] },
       { id: "comunicacoes", title: "14. Comunicações", paras: [
         "Enviamos avisos sobre sua conta e suas demandas por e-mail e, quando você informar e permitir, por WhatsApp. Mensagens de serviço, como andamento de demanda e segurança da conta, fazem parte do atendimento.",
@@ -98,7 +99,7 @@ export function legalDocs(c: LegalCtx = {}): LegalDoc[] {
         `Podemos atualizar estes Termos. A versão atual é a ${LEGAL_VERSION}, de ${LEGAL_UPDATED}. Quando a mudança for relevante, avisaremos no Hub ou por e-mail. Continuar usando o Hub depois do aviso significa concordar com a nova versão. Demandas já em andamento seguem as condições informadas na contratação.`,
       ] },
       { id: "foro", title: "16. Lei aplicável e foro", paras: [
-        "Estes Termos seguem as leis do Brasil. Fica eleito o foro da comarca de Porto Alegre, RS, ressalvado o direito do consumidor de propor ação no foro do seu domicílio.",
+        `Estes Termos seguem as leis do Brasil. Fica eleito o foro da comarca de ${brand.cityUf}, ressalvado o direito do consumidor de propor ação no foro do seu domicílio.`,
       ] },
       { id: "contato", title: "17. Contato", paras: [contact] },
     ],
@@ -109,7 +110,7 @@ export function legalDocs(c: LegalCtx = {}): LegalDoc[] {
     summary: "Quais dados pessoais tratamos, para quê, com quem compartilhamos, por quanto tempo guardamos e como você exerce seus direitos, conforme a LGPD.",
     sections: [
       { id: "controlador", title: "1. Quem é responsável pelos seus dados", paras: [
-        `O controlador dos dados pessoais tratados no Hub é o grupo Propósito Partners (a Propósito), com sede em ${PROPOSITO_ADDRESS}, formado por:`,
+        `O controlador dos dados pessoais tratados no Hub é o grupo ${brand.company} (${brand.a} ${brand.short}), com sede em ${BRAND_ADDRESS}, formado por:`,
       ], items: entities, after: [officer, contact] },
       { id: "dados", title: "2. Quais dados coletamos", paras: ["Coletamos só o que é necessário para atender você. Os dados variam conforme o que você usa."], items: [
         "Cadastro e conta: nome, e-mail, telefone, CPF ou CNPJ, tipo de perfil e senha. A senha é guardada apenas na forma de hash, nunca em texto.",
@@ -205,10 +206,10 @@ export function legalDocs(c: LegalCtx = {}): LegalDoc[] {
         "usar robôs, scripts ou coleta automatizada de dados em volume que prejudique o serviço ou que copie conteúdo do Hub;",
         "enviar vírus, arquivos maliciosos, spam, ameaças, conteúdo ofensivo ou que viole direitos de terceiros;",
         "apresentar a PTAX ou qualquer informação do Hub a terceiros como cotação comercial executável, promessa de aprovação ou recomendação de investimento;",
-        "usar as marcas e o nome da Propósito sem autorização, ou se passar por integrante da equipe.",
+        `usar as marcas e o nome ${brand.da} ${brand.short} sem autorização, ou se passar por integrante da equipe.`,
       ] },
       { id: "conteudo", title: "4. Documentos e informações que você envia", paras: [
-        "Envie apenas o que for pedido para a sua demanda, em formatos e tamanhos aceitos pelo formulário. Documentos de terceiros, como sócios e avalistas, só podem ser enviados com a autorização deles. Você autoriza a Propósito a tratar esse conteúdo para analisar a demanda e a compartilhá-lo com as instituições que você escolheu.",
+        `Envie apenas o que for pedido para a sua demanda, em formatos e tamanhos aceitos pelo formulário. Documentos de terceiros, como sócios e avalistas, só podem ser enviados com a autorização deles. Você autoriza ${brand.a} ${brand.short} a tratar esse conteúdo para analisar a demanda e a compartilhá-lo com as instituições que você escolheu.`,
       ] },
       { id: "contas", title: "5. Contas, senhas e convites", paras: [
         "Use uma senha única e longa (recomendamos 10 caracteres ou mais) e não a reutilize em outros serviços. O login com Google deve usar uma conta Google que seja sua. Convites de equipe, assessoria e parceria são pessoais e valem para o e-mail para o qual foram enviados. Se perder o controle de uma conta ou de um dispositivo, troque a senha e avise a equipe.",
