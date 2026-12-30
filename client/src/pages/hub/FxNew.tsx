@@ -18,7 +18,7 @@ export default function FxNew() {
   const cur = trpc.hub.currencies.useQuery();
   const [f, setF] = useState({ clientId: 0, direction: "saida" as "saida" | "entrada", currency: "USD", amount: "", purpose: FX_PURPOSES[0] as string, target: "", consent: false, share: true });
   const [err, setErr] = useState("");
-  // Camadas (FEATURE_CAMADAS): pessoa física ou jurídica antes do resto, com os campos que a demanda já tem.
+  // Camadas: pessoa física ou jurídica antes do resto, com os campos que a demanda já tem.
   const layers = useLayers();
   const [person, setPerson] = useState<Profile | null>(null);
   const [details, setDetails] = useState<Record<string, string>>({});

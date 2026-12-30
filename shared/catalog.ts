@@ -9,7 +9,7 @@ export type Profile = "PF" | "PJ";
 export type ServiceKey =
   | "credito" | "home_equity" | "cambio" | "consorcio"
   | "seguros" | "ma" | "derivativos" | "fidc"
-  // produtos da navegação por camadas: só entram na abertura de pedidos com FEATURE_CAMADAS=1
+  // produtos da navegação por camadas: só entram na abertura de pedidos com o interruptor ligado (Admin > Manutenção)
   | "auto_equity" | "credito_imobiliario" | "credito_pessoal"
   | "desconto_duplicatas" | "capital_giro" | "giro_estoque_imobiliario";
 

@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { and, asc, desc, eq, sql, ilike, or, type SQL } from "drizzle-orm";
 import { db } from "../../db";
-import { crmRecords, crmDatasets, crmImports, auditLog } from "../../schema";
+import { crmRecords, crmDatasets, crmImports, auditLog, demands, hubClients, inquiries } from "../../schema";
+import { getLayerSettings } from "../layers";
+import { demandDoc, type DemandLike } from "../../../shared/crmsync";
+import { peopleByDoc } from "../../../shared/layers";
 import crypto from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { router, staffProcedure, masterProcedure, audit } from "../trpc";
@@ -58,6 +61,20 @@ export const crmRouter = router({
       const r = (f.rows ?? f)[0]; sums = { total: Number(r.total), net: Number(r.net), gross: Number(r.gross) };
     }
     return { total: tot.n, rows: rows.map((r) => ({ id: r.id, ref: r.ref, line: r.line, name: r.name, data: r.data, source: r.source, manualKeys: r.manualKeys, updatedBy: r.updatedBy, updatedAt: r.updatedAt })), sums };
+  }),
+
+  /** Pessoa de cada cartão do Pipeline, pelo CPF ou CNPJ. Devolve só PF ou PJ por cartão, nunca o documento. Camadas desligadas: vazio. */
+  pipePeople: staffProcedure.query(async () => {
+    if (!(await getLayerSettings()).on) return {};
+    const cards = await db.select({ id: crmRecords.id, ref: crmRecords.ref, name: crmRecords.name }).from(crmRecords).where(eq(crmRecords.kind, "pipe"));
+    const base = await db.select({ name: crmRecords.name, doc: sql<string | null>`${crmRecords.data}->>'doc'` }).from(crmRecords).where(eq(crmRecords.kind, "client"));
+    const hub = await db.select({ id: hubClients.id, name: hubClients.name, doc: hubClients.document }).from(hubClients);
+    const ds = await db.select({ id: demands.id, payload: demands.payload }).from(demands);
+    const is = await db.select({ id: inquiries.id, clientId: inquiries.clientId }).from(inquiries);
+    const docs = new Map<string, string | null>(); const hubDoc = new Map(hub.map((h) => [h.id, h.doc]));
+    for (const d of ds) docs.set(`site:demand:${d.id}`, demandDoc(d as unknown as DemandLike));
+    for (const i of is) docs.set(`site:inquiry:${i.id}`, hubDoc.get(i.clientId) ?? null);
+    return peopleByDoc(cards.map((c) => ({ ...c, doc: docs.get(c.ref) })), [...base, ...hub]);
   }),
 
   facets: staffProcedure.input(z.object({ kind: z.enum(KINDS), key: z.enum(FILTER_KEYS) })).query(async ({ input }) => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { SERVICE_BY_KEY, type Profile, type ServiceKey } from "@shared/catalog";
-import { FAMILY_BY_KEY, PERSON_LABEL, familiesFor, productsFor, type FamilyKey } from "@shared/layers";
+import type { Profile, ServiceKey } from "@shared/catalog";
+import { FAMILY_BY_KEY, PERSON_LABEL, familiesFor, layerText, productsFor, type FamilyKey } from "@shared/layers";
 
 /** Pergunta PF ou PJ, sem nada marcado de início. Usada na demanda e na consulta de câmbio. */
 export function PersonChoice({ value, onChange }: { value: Profile | null; onChange: (p: Profile) => void }) {
@@ -41,7 +41,7 @@ export function LayerPicker({ person, onPerson, family, onFamily, services, onSe
     <div className="grid2" role="radiogroup" aria-label="Categoria do consórcio">{categories.map((c) => <button key={c} type="button" role="radio" aria-checked={category === c} className={`layer-opt ${category === c ? "on" : ""}`} onClick={() => { if (!services.includes("consorcio")) onServices([...services, "consorcio"]); onCategory(c); }}><b>{c}</b></button>)}</div></>;
   else if (productsFor(person, family).length === 1) body = head(FAMILY_BY_KEY[family].label, "Já está no seu pedido. Continue para informar os detalhes ou adicione outro serviço.");
   else body = <>{head(`Qual ${FAMILY_BY_KEY[family].label.toLowerCase()}?`, "Marque um ou mais.")}
-    <div className="grid2">{productsFor(person, family).map((k) => { const s = SERVICE_BY_KEY[k]; return (
+    <div className="grid2">{productsFor(person, family).map((k) => { const s = layerText(k); return (
       <label key={k} className={`check ${services.includes(k) ? "on" : ""}`}><input type="checkbox" checked={services.includes(k)} onChange={() => toggle(k)} /><span><b>{s.label}</b><br /><span className="small muted">{s.short}</span></span></label>); })}</div></>;
 
   return (
@@ -53,7 +53,7 @@ export function LayerPicker({ person, onPerson, family, onFamily, services, onSe
       </nav>}
       {body}
       {services.length > 0 && <div className="layer-picked"><p className="lab" style={{ margin: 0 }}>No seu pedido</p>
-        <ul>{services.map((k) => <li key={k}><span>{SERVICE_BY_KEY[k].label}{k === "consorcio" && category ? `: ${category}` : ""}</span><button type="button" className="linkbtn" aria-label={`Tirar ${SERVICE_BY_KEY[k].label}`} onClick={() => { drop(k); if (person && family && productsFor(person, family).length === 1 && productsFor(person, family)[0] === k) onFamily(null); }}>Tirar</button></li>)}</ul>
+        <ul>{services.map((k) => <li key={k}><span>{layerText(k).label}{k === "consorcio" && category ? `: ${category}` : ""}</span><button type="button" className="linkbtn" aria-label={`Tirar ${layerText(k).label}`} onClick={() => { drop(k); if (person && family && productsFor(person, family).length === 1 && productsFor(person, family)[0] === k) onFamily(null); }}>Tirar</button></li>)}</ul>
         {family && <button type="button" className="btn sm" onClick={() => onFamily(null)}>Adicionar outro serviço</button>}</div>}
     </div>
   );

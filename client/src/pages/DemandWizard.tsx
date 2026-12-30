@@ -27,7 +27,7 @@ export default function DemandWizard() {
   const [token, setToken] = useState("");
   const [done, setDone] = useState<{ protocol: string } | null>(null);
   const [error, setError] = useState("");
-  // Camadas (FEATURE_CAMADAS): com a chave desligada nada daqui aparece nem muda o formulário.
+  // Camadas: com o interruptor desligado nada daqui aparece nem muda o formulário.
   const layers = useLayers();
   const [person, setPerson] = useState<Profile | null>(null);
   const [family, setFamily] = useState<FamilyKey | null>(null);

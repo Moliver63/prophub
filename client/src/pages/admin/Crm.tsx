@@ -126,7 +126,7 @@ function Detail({ title, rows, onClose, rec, onEdit }: { title: string; rows: [s
     <dl className="crm-dl">{rows.filter(([, v]) => v != null && v !== "").map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{String(v)}</dd></div>)}</dl></div></div>;
 }
 
-/* ---------- Pipeline: filtros por camada (FEATURE_CAMADAS) ---------- */
+/* ---------- Pipeline: filtros por camada ---------- */
 function PipeLayers({ all, pick, set }: { all: PipeLayer[]; pick: PipePick; set: (k: PipePick) => void }) {
   const o = useMemo(() => pipeOptions(all, pick), [all, pick]);
   const btn = (key: string, on: boolean, label: string, n: number, to: PipePick) => <button key={key} type="button" aria-pressed={on} className={`btn ${on ? "dark" : ""}`} onClick={() => set(to)}>{label} <span className="pipe-count">{n}</span></button>;
@@ -146,7 +146,8 @@ function Pipeline() {
   const [open, setOpen] = useState<Rec | null>(null); const ed = useEditor("pipe");
   const recs = [...(all.data?.rows ?? []), ...(more.data?.rows ?? [])] as Rec[];
   const areas = useMemo(() => { const m = new Map<string, number>(); recs.forEach((r) => m.set(r.data.area, (m.get(r.data.area) ?? 0) + 1)); return [...m]; }, [recs.length]);
-  const layerOf = useMemo(() => new Map(layers.on ? recs.map((r) => [r.id, pipeLayer(r.data)] as const) : []), [layers.on, all.data, more.data]);
+  const people = trpc.crm.pipePeople.useQuery(undefined, { enabled: layers.on });
+  const layerOf = useMemo(() => new Map(layers.on ? recs.map((r) => [r.id, pipeLayer(r.data, people.data?.[r.id] ?? null)] as const) : []), [layers.on, all.data, more.data, people.data]);
   const layerList = useMemo(() => [...layerOf.values()], [layerOf]);
   const rows = recs.filter((r) => (layers.on ? matchesPick(layerOf.get(r.id)!, pick) : !area || r.data.area === area) && pipeMatchesStatus(r.data, status));
   const stages = status === "closed" ? ["Encerrado / declinado"] : status === "all" ? PIPE_STAGES : PIPE_STAGES.slice(0, -1);

@@ -1,18 +1,28 @@
 /**
  * Navegação por camadas: pessoa > família > produto (pedido do Rodrigo, 30/12/2026).
- * Regras puras, sem I/O. Só entram em uso com FEATURE_CAMADAS=1. Testes em layers.test.ts.
+ * Regras puras, sem I/O. Só entram em uso com o interruptor ligado (Admin > Manutenção). Testes em layers.test.ts.
  * Mudar o que cada pessoa vê é mudar FAMILIES: nenhuma tela tem lista própria.
  */
 import { ALL_SERVICES, SERVICE_BY_KEY, type FieldDef, type Profile, type ServiceKey } from "./catalog";
 import { norm } from "./crmview";
+
+/** Interruptores do Master. Guardados em app_settings (chave "layers"); ver server/_core/layers.ts. */
+export interface LayerSettings { on: boolean; implementos: boolean }
+export const IMPLEMENTOS = "Implementos";
+/** Só aceita verdadeiro ou falso de fato; qualquer outra coisa conta como não salvo. */
+export function normalizeLayers(v: unknown): Partial<LayerSettings> {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>; const out: Partial<LayerSettings> = {};
+  if (typeof o.on === "boolean") out.on = o.on; if (typeof o.implementos === "boolean") out.implementos = o.implementos;
+  return out;
+}
 
 export type FamilyKey = "credito" | "cambio" | "consorcio" | "derivativos" | "seguros" | "ma" | "fidc";
 export interface Family { key: FamilyKey; label: string; short: string; products: Partial<Record<Profile, ServiceKey[]>> }
 
 export const FAMILIES: Family[] = [
   { key: "credito", label: "Crédito", short: "Com garantia, pessoal ou para a empresa.", products: {
-    PF: ["auto_equity", "home_equity", "credito_imobiliario", "credito_pessoal"],
-    PJ: ["desconto_duplicatas", "capital_giro", "giro_estoque_imobiliario"],
+    PF: ["auto_equity", "home_equity", "credito_imobiliario", "credito_pessoal", "credito"],
+    PJ: ["desconto_duplicatas", "capital_giro", "giro_estoque_imobiliario", "home_equity", "credito"],
   } },
   { key: "cambio", label: "Câmbio", short: "Enviar ou receber dinheiro do exterior.", products: { PF: ["cambio"], PJ: ["cambio"] } },
   { key: "consorcio", label: "Consórcio", short: "Carta de crédito para bens e serviços.", products: { PF: ["consorcio"], PJ: ["consorcio"] } },
@@ -24,11 +34,15 @@ export const FAMILIES: Family[] = [
 export const FAMILY_BY_KEY = Object.fromEntries(FAMILIES.map((f) => [f.key, f])) as Record<FamilyKey, Family>;
 export const PERSON_LABEL: Record<Profile, string> = { PF: "Pessoa física", PJ: "Pessoa jurídica" };
 
+/** Nas camadas o "Crédito" de hoje vira a saída para quem não achou a linha. O código e o nome no pedido não mudam. */
+const LAYER_TEXT: Partial<Record<ServiceKey, { label: string; short: string }>> = { credito: { label: "Outras linhas de crédito", short: "Não achou a sua? Conte o que você precisa." } };
+export const layerText = (k: ServiceKey) => LAYER_TEXT[k] ?? { label: SERVICE_BY_KEY[k].label, short: SERVICE_BY_KEY[k].short };
+
 export const familiesFor = (p: Profile) => FAMILIES.filter((f) => (f.products[p]?.length ?? 0) > 0);
 export const productsFor = (p: Profile, family: FamilyKey) => FAMILY_BY_KEY[family].products[p] ?? [];
 export const isLayered = (p: Profile, s: ServiceKey) => familiesFor(p).some((f) => f.products[p]!.includes(s));
 
-/** Família de um código, inclusive o "credito" genérico, que saiu da abertura mas segue nos links e nos pedidos antigos. */
+/** Família de um código. */
 export function familyOf(s: ServiceKey): FamilyKey {
   return FAMILIES.find((f) => f.key === s || Object.values(f.products).some((l) => l!.includes(s)))!.key;
 }
@@ -37,7 +51,8 @@ export function familyOf(s: ServiceKey): FamilyKey {
 export function openFromLink(p: Profile, s: ServiceKey): { family: FamilyKey | null; services: ServiceKey[] } {
   const family = familyOf(s);
   if (!productsFor(p, family).length) return { family: null, services: [] };
-  return { family, services: isLayered(p, s) ? [s] : [] };
+  // o link "Crédito" leva à família: quem chega por ele ainda vai escolher a linha
+  return { family, services: isLayered(p, s) && s !== "credito" ? [s] : [] };
 }
 
 /* ---------- consórcio ---------- */
@@ -73,15 +88,24 @@ export interface PipeLayer { person: Profile | null; items: PipeItem[] }
 const BY_LABEL = new Map(ALL_SERVICES.map((s) => [norm(s.label), s.key]));
 const item = (s: ServiceKey): PipeItem => ({ family: familyOf(s), product: SERVICE_BY_KEY[s].label });
 
+/** Pessoa pelo CPF ou CNPJ, só com os números: 11 é PF, 14 é PJ. Qualquer outro tamanho não classifica. */
+export function docPerson(doc: unknown): Profile | null {
+  const n = String(doc ?? "").replace(/\D/g, "").length;
+  return n === 11 ? "PF" : n === 14 ? "PJ" : null;
+}
 /**
- * Pessoa do cartão. O do site traz (PF) ou (PJ) no andamento. O da planilha não tem o dado: só é PJ quando o nome
- * termina com o tipo societário. Nos demais fica sem informação, em vez de chutar.
+ * Pessoa de cada cartão do Pipeline. Usa o documento do próprio pedido; se não houver, o do cliente de mesmo nome
+ * nos cadastros. Mesmo nome com CPF e com CNPJ fica sem classificação. Devolve só PF ou PJ, nunca o documento.
  */
-export function pipePerson(d: { name?: unknown; details?: unknown }): Profile | null {
-  const m = /^(?:Demanda|Consulta|Pedido de cotação) \S+ \((PF|PJ)\)/.exec(String(d.details ?? ""));
-  if (m) return m[1] as Profile;
-  const n = norm(d.name);
-  return /\b(LTDA|EIRELI|EPP)\b/.test(n) || /\bS A$/.test(n) ? "PJ" : null;
+export function peopleByDoc(cards: { id: number; name?: unknown; doc?: unknown }[], clients: { name?: unknown; doc?: unknown }[]): Record<number, Profile> {
+  const byName = new Map<string, Profile | "ambos">();
+  for (const c of clients) {
+    const p = docPerson(c.doc), k = norm(c.name); if (!p || !k) continue;
+    const cur = byName.get(k); byName.set(k, cur && cur !== p ? "ambos" : p);
+  }
+  const out: Record<number, Profile> = {};
+  for (const c of cards) { const p = docPerson(c.doc) ?? byName.get(norm(c.name)); if (p === "PF" || p === "PJ") out[c.id] = p; }
+  return out;
 }
 
 export function pipeItems(d: { area?: unknown; product?: unknown }): PipeItem[] {
@@ -113,7 +137,7 @@ export function pipeItems(d: { area?: unknown; product?: unknown }): PipeItem[] 
   }
   return [{ family: "outros", product: String(d.area ?? "").trim() || "Sem área" }];
 }
-export const pipeLayer = (d: Record<string, any>): PipeLayer => ({ person: pipePerson(d), items: pipeItems(d) });
+export const pipeLayer = (d: Record<string, any>, person: Profile | null = null): PipeLayer => ({ person, items: pipeItems(d) });
 
 export interface PipePick { person: "" | Profile | "sem"; family: "" | PipeFamily; product: string }
 export const NO_PICK: PipePick = { person: "", family: "", product: "" };

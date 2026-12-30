@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ALL_SERVICES, DOC_GROUPS, LAYERED_SERVICES, SERVICES, SERVICE_BY_KEY, buildChecklist, extraFieldsFor } from "./catalog";
-import { FAMILIES, NO_PICK, cleanFxDetails, consorcioCategories, familiesFor, familyOf, fxFields, matchesPick, openFromLink, pipeItems, pipeLayer, pipeOptions, pipePerson, productsFor, withCategories } from "./layers";
+import { FAMILIES, NO_PICK, cleanFxDetails, consorcioCategories, familiesFor, familyOf, fxFields, matchesPick, openFromLink, pipeItems, pipeLayer, pipeOptions, docPerson, layerText, normalizeLayers, peopleByDoc, productsFor, withCategories } from "./layers";
 import { legalDocs } from "./legal";
 
 test("catálogo de hoje não muda: os 8 códigos seguem iguais e os novos ficam fora de SERVICES", () => {
@@ -12,11 +12,21 @@ test("catálogo de hoje não muda: os 8 códigos seguem iguais e os novos ficam 
 });
 
 test("camadas do pedido do Rodrigo", () => {
-  assert.deepEqual(productsFor("PF", "credito"), ["auto_equity", "home_equity", "credito_imobiliario", "credito_pessoal"]);
-  assert.deepEqual(productsFor("PJ", "credito"), ["desconto_duplicatas", "capital_giro", "giro_estoque_imobiliario"]);
+  assert.deepEqual(productsFor("PF", "credito"), ["auto_equity", "home_equity", "credito_imobiliario", "credito_pessoal", "credito"]);
+  assert.deepEqual(productsFor("PJ", "credito"), ["desconto_duplicatas", "capital_giro", "giro_estoque_imobiliario", "home_equity", "credito"]);
   assert.deepEqual(familiesFor("PF").map((f) => f.key), ["credito", "cambio", "consorcio", "derivativos", "seguros"]);
   assert.deepEqual(familiesFor("PJ").map((f) => f.key), ["credito", "cambio", "consorcio", "derivativos", "seguros", "ma", "fidc"]);
   for (const f of FAMILIES) for (const p of ["PF", "PJ"] as const) for (const k of f.products[p] ?? []) assert.ok(SERVICE_BY_KEY[k].profiles.includes(p), `${k} atende ${p}`);
+});
+
+test("nenhum produto de hoje some nas camadas", () => {
+  for (const s of SERVICES) for (const p of s.profiles) assert.ok(familiesFor(p).some((f) => f.products[p]!.includes(s.key)), `${s.key} aparece para ${p}`);
+  assert.equal(layerText("credito").label, "Outras linhas de crédito"); assert.equal(SERVICE_BY_KEY.credito.label, "Crédito");
+});
+
+test("interruptor salvo: só aceita verdadeiro ou falso de fato", () => {
+  assert.deepEqual(normalizeLayers(null), {}); assert.deepEqual(normalizeLayers({ on: "1", implementos: 0, x: true }), {});
+  assert.deepEqual(normalizeLayers({ on: false, implementos: true }), { on: false, implementos: true });
 });
 
 test("todo produto de hoje tem família, e nenhum campo novo é obrigatório", () => {
@@ -32,7 +42,7 @@ test("todo produto de hoje tem família, e nenhum campo novo é obrigatório", (
 
 test("link antigo abre a camada certa", () => {
   assert.deepEqual(openFromLink("PF", "home_equity"), { family: "credito", services: ["home_equity"] });
-  assert.deepEqual(openFromLink("PJ", "home_equity"), { family: "credito", services: [] });
+  assert.deepEqual(openFromLink("PJ", "home_equity"), { family: "credito", services: ["home_equity"] });
   assert.deepEqual(openFromLink("PF", "credito"), { family: "credito", services: [] });
   assert.deepEqual(openFromLink("PF", "ma"), { family: null, services: [] });
 });
@@ -52,11 +62,14 @@ test("câmbio: campos da demanda por pessoa, sem conta bancária e sem obrigató
   assert.deepEqual(cleanFxDetails("PJ", { volume_mensal: " 100 ", conjuge: "x", banco: "001", lixo: "y", pep: "" }), { volume_mensal: "100" });
 });
 
-test("pipeline: pessoa só quando o dado existe", () => {
-  assert.equal(pipePerson({ name: "Ana", details: "Demanda PP-1 (PF) aberta pelo site." }), "PF");
-  assert.equal(pipePerson({ name: "Ana", details: "Consulta CB-1 (PJ) aberta no hub de câmbio." }), "PJ");
-  assert.equal(pipePerson({ name: "Exemplo Comércio Ltda." }), "PJ"); assert.equal(pipePerson({ name: "Exemplo S/A" }), "PJ");
-  assert.equal(pipePerson({ name: "Maria Sá" }), null); assert.equal(pipePerson({ name: "Grupo Exemplo", details: "conversa (PF)" }), null);
+test("pipeline: pessoa só pelo CPF ou CNPJ, nunca pelo nome", () => {
+  assert.equal(docPerson("000.000.000-00"), "PF"); assert.equal(docPerson("00000000000"), "PF"); assert.equal(docPerson("00.000.000/0000-00"), "PJ");
+  for (const d of [null, undefined, "", "N/A", "123", "0000000000", "0000000000000"]) assert.equal(docPerson(d), null);
+  const clients = [{ name: "Ação Exemplo", doc: "00.000.000/0000-00" }, { name: "Ana", doc: "000.000.000-00" }, { name: "Dupla", doc: "00000000000" }, { name: "dupla", doc: "00000000000000" }, { name: "Vazia", doc: "" }];
+  assert.deepEqual(peopleByDoc([
+    { id: 1, name: "ACAO  EXEMPLO" }, { id: 2, name: "Ana" }, { id: 3, name: "Dupla" }, { id: 4, name: "Vazia" }, { id: 5, name: "Sem Cadastro Comércio Ltda" },
+    { id: 6, name: "Ana", doc: "00000000000000" }, { id: 7, name: null },
+  ], clients), { 1: "PJ", 2: "PF", 6: "PJ" }, "nome com Ltda não classifica; o documento do pedido vale antes do nome; nome com CPF e CNPJ fica sem classificação");
 });
 
 test("pipeline: família e produto a partir do texto da planilha e do site", () => {
@@ -72,7 +85,7 @@ test("pipeline: família e produto a partir do texto da planilha e do site", () 
 });
 
 test("pipeline: filtro por camada soma certo e nenhum cartão se perde", () => {
-  const all = [{ name: "A Ltda", area: "Corporate", product: "Capital de Giro" }, { name: "B", area: "Home Equity", product: "HE" }, { name: "C", area: "Consórcio", product: "CONSÓRCIO" }].map(pipeLayer);
+  const all = [{ name: "A", area: "Corporate", product: "Capital de Giro" }, { name: "B", area: "Home Equity", product: "HE" }, { name: "C", area: "Consórcio", product: "CONSÓRCIO" }].map((d, i) => pipeLayer(d, i === 0 ? "PJ" : null));
   const o = pipeOptions(all, NO_PICK);
   assert.deepEqual(o.people, { all: 3, PF: 0, PJ: 1, sem: 2 }); assert.equal(all.filter((l) => matchesPick(l, NO_PICK)).length, 3);
   assert.deepEqual(pipeOptions(all, { person: "sem", family: "credito", product: "" }).products.map((x) => x.label), ["Home Equity"]);

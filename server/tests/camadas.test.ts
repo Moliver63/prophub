@@ -1,4 +1,4 @@
-/** Chave das camadas (FEATURE_CAMADAS) no servidor: desligada recusa e ignora tudo que é novo; ligada aceita. Dados de teste. */
+/** Interruptor das camadas no servidor (valor inicial em FEATURE_CAMADAS, depois o que o Master salvou): desligada recusa e ignora tudo que é novo; ligada aceita. Dados de teste. */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path";
@@ -6,13 +6,13 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prophub-camadas-"));
 process.env.PGLITE_PATH = path.join(dir, "db"); process.env.JWT_SECRET ??= "test-secret-test-secret-1234567890"; process.env.FX_REF_OVERRIDE = "USD=5.30";
 delete process.env.DATABASE_URL; delete process.env.RESEND_API_KEY;
 const saved = process.env.FEATURE_CAMADAS; const flag = (v?: string) => { if (v == null) delete process.env.FEATURE_CAMADAS; else process.env.FEATURE_CAMADAS = v; };
-let M: any; let cli: any; let staff: any; let clientId: number;
+let M: any; let cli: any; let staff: any; let eq: any; let clientId: number;
 const call = (u: any) => M.appRouter.createCaller({ req: { ip: "127.0.0.1", headers: {} } as any, res: { cookie() {} } as any, user: u });
 const demand = (profile: string, services: string[], details = {}) => call(null).public.createDemand({ profile, services, details, contactName: "Teste Camadas", contactEmail: "teste@gmail.com", contactPhone: "51999990000" });
 const wait = () => new Promise((r) => setTimeout(r, 400));
 
 before(async () => {
-  const d: any = await import("../db"); await d.initDb(); const s: any = await import("../schema"); const r: any = await import("../_core/router");
+  const d: any = await import("../db"); await d.initDb(); const s: any = await import("../schema"); const r: any = await import("../_core/router"); eq = (await import("drizzle-orm")).eq;
   M = { db: d.db, s, appRouter: r.appRouter };
   const mk = async (email: string, role: string) => (await M.db.insert(s.users).values({ email, name: email, passwordHash: "x", role, approved: true, emailVerifiedAt: new Date() }).returning())[0];
   cli = await mk("c@camadas.local", "cliente"); staff = await mk("m@camadas.local", "master");
@@ -44,8 +44,9 @@ test("ligada: abre os produtos novos para a pessoa certa e o pedido chega ao Pip
   assert.equal(Number(row.amount), 150000);
   const pipe = (await M.db.select().from(M.s.crmRecords)).find((x: any) => x.ref === `site:demand:${row.id}`);
   assert.equal(pipe.data.area, "Capital de giro"); assert.match(pipe.data.details, /\(PJ\)/);
-  const { pipeLayer } = await import("../../shared/layers");
-  assert.deepEqual(pipeLayer(pipe.data), { person: "PJ", items: [{ family: "credito", product: "Capital de giro" }] });
+  const { pipeItems } = await import("../../shared/layers");
+  assert.deepEqual(pipeItems(pipe.data), [{ family: "credito", product: "Capital de giro" }]);
+  assert.ok((await demand("PJ", ["home_equity", "credito"])).protocol, "produtos de hoje seguem abertos a PJ");
   // desligar depois não esconde o pedido
   flag("0"); const view = await call(staff).admin.demand({ id: row.id }); assert.ok(view.view.docs.length > 0);
 });
@@ -61,4 +62,36 @@ test("ligada: câmbio exige a pessoa, guarda só os campos dela e não os expõe
   for (const l of [(await call(cli).hub.overview()).inquiries, await call(staff).hub.adminInquiries()]) assert.ok(l.every((x: any) => !("details" in x.params)));
   const pipe = (await M.db.select().from(M.s.crmRecords)).find((x: any) => x.ref === `site:inquiry:${r.id}`);
   assert.match(pipe.data.details, /^Pedido de cotação \S+ \(PF\) enviado/);
+});
+
+test("pessoa no Pipeline: CPF ou CNPJ do pedido ou do cadastro, sem devolver o documento", async () => {
+  flag("1");
+  const rec = async (kind: string, name: string, data = {}) => (await M.db.insert(M.s.crmRecords).values({ kind, ref: `t:${kind}:${name}`, name, data: { name, ...data } }).returning())[0].id;
+  await rec("client", "Cliente Um", { doc: "00.000.000/0000-00" }); await rec("client", "Cliente Dois", { doc: "000.000.000-00" });
+  const a = await rec("pipe", "CLIENTE UM"), b = await rec("pipe", "Cliente Dois"), c = await rec("pipe", "Outro Comércio Ltda");
+  const d = await call(null).public.createDemand({ profile: "PJ", services: ["credito"], kyc: { cnpj: "00.000.000/0000-00" }, contactName: "Contato", contactEmail: "teste@gmail.com", contactPhone: "51999990000", companyOrPerson: "Empresa Nova" }); await wait();
+  const site = (await M.db.select().from(M.s.crmRecords)).find((x: any) => x.ref === `site:demand:${d.id}`);
+  const r = await call(staff).crm.pipePeople();
+  assert.equal(r[a], "PJ"); assert.equal(r[b], "PF"); assert.equal(r[c], undefined, "Ltda no nome não classifica"); assert.equal(r[site.id], "PJ");
+  assert.ok(Object.values(r).every((v) => v === "PF" || v === "PJ"));
+  flag("0"); assert.deepEqual(await call(staff).crm.pipePeople(), {});
+});
+
+test("interruptor: só o Master, vale mais que a variável, registra quem e quando", async () => {
+  flag("0");
+  await assert.rejects(call(cli).admin.layers(), (e: any) => e.code === "FORBIDDEN"); await assert.rejects(call(cli).admin.setLayers({ field: "on", value: true }), (e: any) => e.code === "FORBIDDEN");
+  assert.deepEqual(await call(staff).admin.layers(), { settings: { on: false, implementos: true }, history: { on: [], implementos: [] } });
+  await call(staff).admin.setLayers({ field: "on", value: true }); await call(staff).admin.setLayers({ field: "on", value: true });
+  let c = await call(null).public.config(); assert.equal(c.camadas, true); assert.deepEqual(c.consorcioExtras, ["Implementos"]);
+  assert.ok((await demand("PF", ["auto_equity"])).protocol);
+  await call(staff).admin.setLayers({ field: "implementos", value: false });
+  c = await call(null).public.config(); assert.equal(c.camadas, true); assert.deepEqual(c.consorcioExtras, []);
+  let p = await call(staff).admin.layers();
+  assert.equal(p.history.on.length, 1, "clique repetido não duplica o registro"); assert.equal(p.history.on[0].by, "m@camadas.local"); assert.ok(Math.abs(Date.now() - Date.parse(p.history.on[0].at)) < 60_000);
+  assert.deepEqual(p.history.implementos.map((x: any) => x.on), [false]);
+  flag("1"); await call(staff).admin.setLayers({ field: "on", value: false });
+  assert.equal((await call(null).public.config()).camadas, false, "o que o Master salvou vale mais que FEATURE_CAMADAS=1");
+  await assert.rejects(demand("PF", ["auto_equity"]), /indisponível/);
+  p = await call(staff).admin.layers(); assert.deepEqual(p.history.on.map((x: any) => x.on), [false, true]);
+  const logs = await M.db.select().from(M.s.auditLog).where(eq(M.s.auditLog.entity, "layers")); assert.equal(logs.length, 3); assert.deepEqual(logs[0].meta, { de: "desligado", para: "ligado" });
 });

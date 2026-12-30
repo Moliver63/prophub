@@ -32,6 +32,7 @@ import { partnershipRouter } from "./partnership";
 import { syncDemand, syncClosing } from "./crm/sync";
 import { canImportCrm } from "../../shared/staff";
 import { calcBaseRouter, canEditCalcBase } from "./hub/calcbase";
+import { getLayerSettings, saveLayerSetting, layerPanel, categoryExtras } from "./layers";
 import { getModuleSettings, saveModuleSettings, moduleUsage } from "./modules";
 import { MODULE_STATES, MAINTENANCE_MESSAGE_MAX, canSetState, moduleByKey } from "../../shared/modules";
 import { RESET_MINUTES_SELF, RESET_HOURS_ADMIN, RESET_REASON, RESET_REQUEST_MESSAGE, resetState, maskEmail, canAdminChangeEmail } from "../../shared/passwordreset";
@@ -291,7 +292,7 @@ const publicRouter = router({
   ticker: publicProcedure.query(() => getTicker()),
   ptaxPanel: publicProcedure.input(z.object({ symbol: z.enum(SYMBOLS), days: z.number().int().min(2).max(400) })).query(({ input }) => getPanel(input.symbol, input.days)),
   ptaxOn: publicProcedure.input(z.object({ symbol: z.enum(SYMBOLS), date: z.string().length(10) })).query(({ input }) => getOnDate(input.symbol, input.date)),
-  config: publicProcedure.query(() => ({ google: googleEnabled(), turnstile: !!env.turnstileSecret, ga4: env.ga4 || null, services: SERVICES.length, privacyEmail: env.privacyEmail || null, privacyOfficer: env.privacyOfficer || null, camadas: env.featureCamadas, consorcioExtras: env.featureCamadas ? env.consorcioExtras : [] })),
+  config: publicProcedure.query(async () => { const layers = await getLayerSettings(); return ({ google: googleEnabled(), turnstile: !!env.turnstileSecret, ga4: env.ga4 || null, services: SERVICES.length, privacyEmail: env.privacyEmail || null, privacyOfficer: env.privacyOfficer || null, camadas: layers.on, consorcioExtras: categoryExtras(layers) }); }),
   indicatorByCode: publicProcedure.input(z.object({ code: str(20) })).query(async ({ input }) => {
     const [i] = await db.select({ code: indicators.code, status: indicators.status }).from(indicators).where(eq(indicators.code, input.code.toUpperCase())).limit(1);
     return i && i.status === "ativo" ? { code: i.code } : null;
@@ -316,8 +317,8 @@ const publicRouter = router({
     input.contactEmail = normalizeEmail(input.contactEmail);
     if (input.contactPhone) input.contactPhone = normalizePhoneBR(input.contactPhone) ?? input.contactPhone;
     const services = [...new Set(input.services)];
-    // produtos das camadas só entram com a chave ligada
-    const open = env.featureCamadas ? ALL_SERVICES : SERVICES;
+    // produtos das camadas só entram com o interruptor ligado
+    const open = (await getLayerSettings()).on ? ALL_SERVICES : SERVICES;
     const unsupported = services.filter((s) => !open.find((x) => x.key === s)?.profiles.includes(input.profile));
     if (unsupported.length) throw new TRPCError({ code: "BAD_REQUEST", message: `Serviço indisponível para ${input.profile}: ${unsupported.join(", ")}.` });
     let indicatorId: number | null = null;
@@ -682,6 +683,9 @@ const adminRouter = router({
     await audit(ctx.user.email, input.on ? "admin.maintenance.on" : "admin.maintenance.off", "module", "site", input.message ? { mensagem: input.message } : undefined);
     return settings;
   }),
+  /** Interruptores das camadas: só o Master vê e muda. Cada mudança fica na auditoria. */
+  layers: masterProcedure.query(() => layerPanel()),
+  setLayers: masterProcedure.input(z.object({ field: z.enum(["on", "implementos"]), value: z.boolean() })).mutation(({ input, ctx }) => saveLayerSetting(input.field, input.value, ctx.user.email)),
   /** O Master libera ou retira a importação da Base CRM para um analista. */
   setCanImport: masterProcedure.input(z.object({ id: z.number(), allow: z.boolean() })).mutation(async ({ input, ctx }) => {
     const [t] = await db.select().from(users).where(eq(users.id, input.id)).limit(1);
