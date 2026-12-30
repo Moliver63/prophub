@@ -1,9 +1,10 @@
+import { brand } from "@shared/brand";
 /** Manual da conexão com a API oficial, escrito para quem não é técnico. Os nomes na Meta podem aparecer em inglês ou português. */
 const Ext = ({ href, children }: { href: string; children: string }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>;
 
 export default function GroupsManual() {
   return (<div className="manual">
-    <div className="banner warn"><b>Leia antes de começar.</b> Use um número de telefone novo, só para o sistema. Ao entrar na API oficial, o número deixa de servir para grupos no aplicativo do WhatsApp. Não use o seu número do dia a dia. Faça tudo com a conta da empresa Propósito Partners na Meta.</div>
+    <div className="banner warn"><b>Leia antes de começar.</b> Use um número de telefone novo, só para o sistema. Ao entrar na API oficial, o número deixa de servir para grupos no aplicativo do WhatsApp. Não use o seu número do dia a dia. Faça tudo com a conta da empresa {brand.company} na Meta.</div>
     <div className="banner"><b>Enquanto a conta não é aprovada, nada para.</b> Os grupos continuam na aba Grupos: você cria no celular e o sistema cuida do resto.</div>
 
     <div className="card"><h3>Criar o grupo no celular (funciona hoje, sem aprovação)</h3><ol>
@@ -26,7 +27,7 @@ export default function GroupsManual() {
       <p className="small muted">Cumprir os critérios permite pedir a Conta Comercial Oficial, mas não garante a aprovação.</p></div>
 
     <div className="card"><h3>Passo 1. Verificar a empresa na Meta</h3><ol>
-      <li>Abra <Ext href="https://business.facebook.com/settings">business.facebook.com/settings</Ext> e escolha a Propósito Partners no canto superior.</li>
+      <li>Abra <Ext href="https://business.facebook.com/settings">business.facebook.com/settings</Ext> e escolha {brand.a} {brand.company} no canto superior.</li>
       <li>No menu, clique em <b>Central de Segurança</b> (Security Center).</li>
       <li>Clique em <b>Iniciar verificação</b> e envie CNPJ e comprovante. O nome precisa ser igual ao do documento.</li>
       <li>Aguarde o e-mail de aprovação.</li></ol>
@@ -42,7 +43,7 @@ export default function GroupsManual() {
 
     <div className="card"><h3>Passo 3. Criar o app e pegar o ID do número</h3><ol>
       <li>Abra <Ext href="https://developers.facebook.com/apps">developers.facebook.com/apps</Ext> e clique em <b>Criar app</b>.</li>
-      <li>Escolha o caso de uso do WhatsApp e ligue o app à Propósito Partners.</li>
+      <li>Escolha o caso de uso do WhatsApp e ligue o app {brand.crase} {brand.company}.</li>
       <li>No menu do app, abra <b>WhatsApp</b> → <b>Configuração da API</b> (API Setup).</li>
       <li>Clique em <b>Adicionar número de telefone</b>, informe o número novo e digite o código recebido por SMS ou ligação.</li>
       <li>Escolha o número no campo "De" (From) e copie o <b>ID do número de telefone</b> (Phone number ID). São só dígitos.</li></ol>
@@ -50,7 +51,7 @@ export default function GroupsManual() {
 
     <div className="card"><h3>Passo 4. Gerar o token (a senha do sistema)</h3><ol>
       <li>Em <Ext href="https://business.facebook.com/settings">Configurações do negócio</Ext>, clique em <b>Usuários do sistema</b> (System Users).</li>
-      <li>Clique em <b>Adicionar</b>, dê o nome "propositohub" e escolha <b>Administrador</b>.</li>
+      <li>Clique em <b>Adicionar</b>, dê o nome "{brand.id}hub" e escolha <b>Administrador</b>.</li>
       <li>Clique no nome criado → <b>Atribuir ativos</b>. Marque o app com <b>Gerenciar app</b> e a conta do WhatsApp com controle total.</li>
       <li>Recarregue a página e espere alguns minutos.</li>
       <li>Clique em <b>Gerar token</b>, escolha o app e a validade mais longa (ou "nunca expira").</li>

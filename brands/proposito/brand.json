@@ -1,0 +1,32 @@
+{
+  "id": "proposito",
+  "company": "Propósito Partners",
+  "short": "Propósito",
+  "hub": "Propósito Hub",
+  "slogan": "Cuidamos do que é seu e do que ainda será",
+  "gender": "f",
+  "city": "Porto Alegre",
+  "state": "RS",
+  "address": "Rua Antonio Carlos Berta 475, salas 801/802/803, bairro Jardim Europa, Porto Alegre, RS, CEP 91.340-020",
+  "entities": [
+    { "name": "PROPÓSITO PARTNERS LTDA", "cnpj": "37.943.332/0001-10" },
+    { "name": "PROPÓSITO PARTNERS CONSULTORIA E PARTICIPAÇÕES LTDA", "cnpj": "41.363.040/0001-85" },
+    { "name": "PROPOSITO PARTNERS CONSULTORIA DE VALORES MOBILIÁRIOS LTDA", "cnpj": "50.552.078/0001-97" },
+    { "name": "PROPÓSITO PARTNERS CORRETORA DE SEGUROS LTDA", "cnpj": "67.087.994/0001-04" }
+  ],
+  "signatories": [
+    { "name": "Rodrigo Ribeiro Madke", "role": "CEO" },
+    { "name": "Luis Eduardo Pires Valente", "role": null }
+  ],
+  "payers": "Propósito Partners Consultoria e Participações Ltda e Propósito Partners Ltda (Corban)",
+  "website": "https://www.proposito.partners",
+  "mailFrom": "Propósito Hub <nao-responder@propositohub.com.br>",
+  "masterEmail": "master@propositopartners.local",
+  "color": "#000f2e",
+  "theme": {},
+  "logo": { "width": 1334, "height": 240 },
+  "quotePdf": { "file": "server/assets/contrato-cotacao-v1.pdf", "name": "Contrato de Cotacao Proposito Hub v1.pdf" },
+  "partnership": true,
+  "whiteLabelDemo": true,
+  "legalReviewed": true
+}

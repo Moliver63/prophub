@@ -6,9 +6,10 @@ import MarketStrip from "./MarketStrip";
 import { Icon } from "./icons";
 import { SERVICES } from "@shared/catalog";
 import { LEGAL_PATHS, COPYRIGHT_YEAR, CREATOR } from "@shared/legal";
-import { PROPOSITO_ENTITIES, PROPOSITO_ADDRESS } from "@shared/contract";
+import { BRAND_ENTITIES, BRAND_ADDRESS } from "@shared/contract";
 import { useModules, MaintenanceNotice } from "../lib/modules";
 import { areaLinks, homeOf } from "../lib/areas";
+import { brand } from "@shared/brand";
 
 /** Menu da conta no topo: atalhos da área, Minha conta e Sair, para qualquer perfil logado. */
 function AccountMenu({ name, links, onLogout, busy }: { name: string; links: { to: string; label: string }[]; onLogout: () => void; busy: boolean }) {
@@ -90,7 +91,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
       {mods.show("site_ticker") && <Ticker />}
       <header ref={headRef} className={`header ${open ? "open" : ""}`}>
         <div className="wrap bar">
-          <Link href="/" className="brand" aria-label="Propósito Partners, Hub Financeiro. Página inicial"><Logo /><span className="brand-sub">Hub Financeiro</span></Link>
+          <Link href="/" className="brand" aria-label={`${brand.company}, Hub Financeiro. Página inicial`}><Logo /><span className="brand-sub">Hub Financeiro</span></Link>
           <nav className="nav" aria-label="Principal">{navItems.map(nav)}</nav>
           <div className="actions">
             {me.data ? <AccountMenu name={me.data.name} links={links} onLogout={() => logout.mutate()} busy={logout.isPending} /> : <Link href={dest} className="btn sm ghost-light">Entrar</Link>}
@@ -115,7 +116,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
           <div className="cols">
             <div className="brandcol">
               <Logo />
-              <p>Propósito Hub Financeiro é a plataforma de atendimento da Propósito Partners. Porto Alegre, RS. Atendimento a empresas e pessoas físicas.</p>
+              <p>{brand.site} é a plataforma de atendimento {brand.da} {brand.company}. {brand.cityUf}. Atendimento a empresas e pessoas físicas.</p>
             </div>
             {!down && mods.show("site_solucoes") && mods.show("site_demanda") && <div><h2 className="fh">Soluções</h2>{SERVICES.map((s) => <Link key={s.key} href={`/demanda?servico=${s.key}`}>{s.label}</Link>)}</div>}
             <div><h2 className="fh">Acessos</h2>
@@ -127,8 +128,8 @@ export function PublicLayout({ children }: { children: ReactNode }) {
             </div>
           </div>
           <p className="small legal">Confidencial. Os dados enviados seguem a LGPD e o sigilo bancário aplicável às operações. As condições de cada operação são definidas pelas instituições financeiras. A PTAX exibida é referência oficial do Banco Central e não é cotação comercial executável.</p>
-          <p className="small legal-ids">{PROPOSITO_ENTITIES.map((e) => `${e.name} (CNPJ ${e.cnpj})`).join(" · ")}. {PROPOSITO_ADDRESS}.</p>
-          <p className="small rights"><span>© {COPYRIGHT_YEAR} Propósito Partners. Todos os direitos reservados.</span><span>Criação e desenvolvimento: {CREATOR}.</span></p>
+          <p className="small legal-ids">{BRAND_ENTITIES.map((e) => `${e.name} (CNPJ ${e.cnpj})`).join(" · ")}. {BRAND_ADDRESS}.</p>
+          <p className="small rights"><span>© {COPYRIGHT_YEAR} {brand.company}. Todos os direitos reservados.</span><span>Criação e desenvolvimento: {CREATOR}.</span></p>
         </div>
       </footer>
     </>

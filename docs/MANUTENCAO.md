@@ -31,3 +31,6 @@ No rodapé, "Área do cliente" e "Área do parceiro" levavam ao mesmo lugar e vi
 - Navegador: `client/src/lib/modules.tsx` (`useModules`, `ModuleGate`, `MaintenanceNotice`).
 - Auditoria: `admin.module.set` (de, para), `admin.maintenance.on` e `admin.maintenance.off`.
 - Abas do painel desligadas não têm bloqueio no servidor (a Base CRM usa uma consulta comum a várias abas). O acesso ao painel já é só da equipe.
+
+## White label (demonstração)
+Cartão que mostra o site público com a marca de um interessado, só na aba do Master. Detalhes em docs/WHITE_LABEL.md.

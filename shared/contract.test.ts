@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CONTRACT_VERSION, PROPOSITO_ENTITIES, contractPlainText, isCompanyDocument } from "./contract";
+import { CONTRACT_VERSION, BRAND_ENTITIES, contractPlainText, isCompanyDocument } from "./contract";
 
 const party = { legalName: "Empresa Exemplo Ltda", document: "11.222.333/0001-81", address: "Rua A, 1", pixKey: "chave-exemplo", commissionPct: 10 };
 
 test("modelo de dez/2026: quatro empresas, versão nova", () => {
-  assert.equal(PROPOSITO_ENTITIES.length, 4);
-  assert.ok(PROPOSITO_ENTITIES.some((e) => /CORRETORA DE SEGUROS/.test(e.name)));
+  assert.equal(BRAND_ENTITIES.length, 4);
+  assert.ok(BRAND_ENTITIES.some((e) => /CORRETORA DE SEGUROS/.test(e.name)));
   assert.equal(CONTRACT_VERSION, "2026.12-digital");
 });
 test("texto: PJ, conta PJ, resultado líquido e signatários", () => {
@@ -17,7 +17,7 @@ test("texto: PJ, conta PJ, resultado líquido e signatários", () => {
   assert.match(t, /valor bruto menos impostos menos despesas/);
   assert.match(t, /relacionados pela PARTE1/);
   assert.match(t, /Rodrigo Ribeiro Madke \(CEO\) e Luis Eduardo Pires Valente/);
-  for (const e of PROPOSITO_ENTITIES) assert.ok(t.includes(e.cnpj));
+  for (const e of BRAND_ENTITIES) assert.ok(t.includes(e.cnpj));
 });
 test("CPF recebe a redação genérica", () => {
   assert.equal(isCompanyDocument("123.456.789-09"), false);

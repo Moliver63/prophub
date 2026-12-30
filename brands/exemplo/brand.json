@@ -1,0 +1,28 @@
+{
+  "id": "exemplo",
+  "company": "Grupo Modelo Câmbio",
+  "short": "Modelo",
+  "hub": "Modelo Hub",
+  "slogan": "Frase da empresa de exemplo",
+  "gender": "m",
+  "city": "Cidade Exemplo",
+  "state": "SC",
+  "address": "Rua Exemplo 100, Centro, Cidade Exemplo, SC, CEP 00.000-000",
+  "entities": [{ "name": "EMPRESA FICTÍCIA DE TESTE LTDA", "cnpj": "00.000.000/0000-00" }],
+  "signatories": [{ "name": "Nome de Exemplo", "role": "Diretor" }],
+  "payers": "Empresa Fictícia de Teste Ltda",
+  "website": null,
+  "mailFrom": "Modelo Hub <nao-responder@modelohub.example>",
+  "masterEmail": "master@modelohub.example",
+  "color": "#0f3b2e",
+  "theme": {
+    "--navy-950": "#08241c", "--navy-900": "#0f3b2e", "--navy-800": "#17503f", "--navy-700": "#216652",
+    "--hero-glow": "#2c7a62", "--top-btn": "#1c5a47", "--top-btn-line": "#5fa48c", "--top-btn-on": "#24705a", "--side-on": "#24705a", "--side-accent": "#8fdcc0", "--blue": "#1f7a5c", "--blue-600": "#17604a", "--blue-50": "#e5f3ed",
+    "--brass": "#b0653a", "--brass-50": "#f6e8de", "--brass-ink": "#7d4322", "--focus": "#1f7a5c"
+  },
+  "logo": { "width": 1334, "height": 240 },
+  "quotePdf": null,
+  "partnership": false,
+  "whiteLabelDemo": false,
+  "legalReviewed": false
+}

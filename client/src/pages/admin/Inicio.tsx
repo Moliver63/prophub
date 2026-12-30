@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import { Logo } from "../../components/ui";
 import { trpc } from "../../lib/trpc";
+import { brand } from "@shared/brand";
 
 /** Tudo que falta preencher ou decidir. Some conforme cada item é resolvido. */
 function PendingList() {
@@ -26,8 +27,8 @@ export default function Inicio({ waiting = 0, fxWaiting = 0, isMaster = false }:
     {isMaster && <PendingList />}
     <section className="home-brand" aria-labelledby="home-slogan">
       <Logo className="home-logo" dark />
-      <h2 id="home-slogan">Cuidamos do que é seu e do que ainda será</h2>
-      <a className="home-site" href="https://www.proposito.partners" target="_blank" rel="noopener noreferrer">Visitar o site da Propósito Partners</a>
+      <h2 id="home-slogan">{brand.slogan}</h2>
+      {brand.website && <a className="home-site" href={brand.website} target="_blank" rel="noopener noreferrer">Visitar o site {brand.da} {brand.company}</a>}
     </section>
     </>
   );

@@ -1,4 +1,5 @@
 /** Disparo de e-mail para parceiros e instituições, um por destinatário. Só Master. O endereço vem sempre do cadastro. */
+import { brand } from "../../shared/brand";
 import fs from "node:fs";
 import path from "node:path";
 import { and, desc, eq, gte, inArray } from "drizzle-orm";
@@ -47,9 +48,10 @@ export function renderPartnerMail(subject: string, body: string, to: Pick<Target
 }
 
 function contractAttachment() {
-  const file = path.resolve("server/assets/contrato-cotacao-v1.pdf");
+  if (!brand.quotePdf) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O PDF do padrão de integração ainda não foi cadastrado para esta empresa. Envie sem o anexo." });
+  const file = path.resolve(brand.quotePdf.file);
   if (!fs.existsSync(file)) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "O PDF do contrato não foi encontrado no servidor." });
-  return [{ filename: "Contrato de Cotacao Proposito Hub v1.pdf", content: fs.readFileSync(file).toString("base64") }];
+  return [{ filename: brand.quotePdf.name, content: fs.readFileSync(file).toString("base64") }];
 }
 
 /** Respostas voltam para a caixa de entrada; sem endereço configurado, voltam para quem enviou. */

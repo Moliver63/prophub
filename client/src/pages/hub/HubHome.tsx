@@ -6,6 +6,7 @@ import { StatusPill, ago } from "./parts";
 import { fx, num } from "@shared/format";
 import { MyDemandsCard } from "./MyDemands";
 import { VerifyBanner } from "../../components/VerifyBanner";
+import { brand } from "@shared/brand";
 
 export default function HubHome() {
   const [, go] = useLocation();
@@ -26,7 +27,7 @@ export default function HubHome() {
         <div className="row"><Link href="/portal" className="btn">Minhas demandas</Link><Link href="/hub/alertas" className="btn">Alertas e preferências</Link><Link href="/hub/cambio/nova" className="btn primary">Nova consulta de câmbio</Link></div>
       </div>
       <VerifyBanner />
-      {d && !isPro && d.clients.length === 0 && <p className="banner" role="status">Assim que você confirmar o e-mail, o seu cadastro com a equipe Propósito aparece aqui.</p>}
+      {d && !isPro && d.clients.length === 0 && <p className="banner" role="status">Assim que você confirmar o e-mail, o seu cadastro com a equipe {brand.short} aparece aqui.</p>}
       {d && (
         <div className="hub-products" aria-label="Produtos">
           {d.products.map((p) => p.active

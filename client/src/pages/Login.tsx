@@ -6,6 +6,7 @@ import { Field, Logo, Button, GoogleG } from "../components/ui";
 import { homeOf } from "../lib/areas";
 import { GOOGLE_ERRORS } from "@shared/oauth";
 import { ROLE_LABEL } from "@shared/staff";
+import { brand } from "@shared/brand";
 
 export default function Login() {
   const [, go] = useLocation();
@@ -102,7 +103,7 @@ export default function Login() {
               <div className="choice"><b>Quero ser indicador</b><span className="small muted">Indico clientes e recebo comissão. O cadastro exige contrato e aprovação da equipe.</span>
                 <Link href="/indicador?google=1" className="btn block">Continuar como indicador</Link></div>
               <p className="small muted legal-note">Ao continuar, você concorda com os <Link href="/termos-de-uso">Termos de Uso</Link> e com a <Link href="/politica-de-privacidade">Política de Privacidade</Link>.</p>
-              <p className="small muted" style={{ margin: 0 }}>Assessores, parceiros e equipe entram por convite da Propósito. Se você já recebeu acesso, volte, entre com e-mail e senha e vincule o Google em Minha conta.</p>
+              <p className="small muted" style={{ margin: 0 }}>Assessores, parceiros e equipe entram por convite {brand.da} {brand.short}. Se você já recebeu acesso, volte, entre com e-mail e senha e vincule o Google em Minha conta.</p>
             </div>
             {err && <p className="err" role="alert">{err}</p>}
             <p className="small" style={{ textAlign: "center", margin: "12px 0 0" }}><button type="button" className="linkbtn" onClick={cancelGoogle}>Cancelar</button></p>

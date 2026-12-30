@@ -3,6 +3,7 @@ import { SERVICES } from "@shared/catalog";
 import { OFFER_KIND_LABEL, OFFER_KIND_HELP } from "@shared/products";
 import { Icon } from "../components/icons";
 import { useModules } from "../lib/modules";
+import { brand } from "@shared/brand";
 
 const KINDS = ["simulacao", "proposta", "contratada"] as const;
 
@@ -15,7 +16,7 @@ export default function Home() {
       <section className="hero">
         <div className="wrap grid">
           <div>
-            <span className="eyebrow on-dark">Propósito Hub Financeiro</span>
+            <span className="eyebrow on-dark">{brand.site}</span>
             <h1 className="display">Conectamos você às soluções financeiras <em>certas</em>.</h1>
             <p className="lead">Crédito, câmbio, consórcios, seguros e operações estruturadas em uma única plataforma. Solicite sua operação, envie os documentos e acompanhe cada etapa.</p>
             {ctas("lg")}
@@ -63,7 +64,7 @@ export default function Home() {
           <article className="aud">
             <span className="aud-icon"><Icon name="briefcase" /></span>
             <h3>Parceiro profissional</h3>
-            <p>Assessores e escritórios que encaminham clientes e acompanham as operações deles pela plataforma. O acesso é liberado pela equipe Propósito.</p>
+            <p>Assessores e escritórios que encaminham clientes e acompanham as operações deles pela plataforma. O acesso é liberado pela equipe {brand.short}.</p>
             <p className="aud-note small">Personalização com a marca do parceiro (white label) ainda está em avaliação e não faz parte do site hoje.</p>
             <div className="aud-actions"><Link href="/entrar" className="btn">Entrar na área do parceiro</Link></div>
           </article>

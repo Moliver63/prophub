@@ -21,6 +21,7 @@ import { HOUSE_NAME, isHouse } from "./manual";
 import { closingGateError, taxGateError, getFxRules } from "./bank";
 import { bankSharePct, splitForClosingTx } from "./calcbase";
 import { exemptError, type TaxExempt } from "../../../shared/fxbank";
+import { brand } from "../../../shared/brand";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type User = typeof users.$inferSelect;
@@ -149,7 +150,7 @@ export async function saveProposal(inp: ProposalSave, user: User) {
     }
     await tx.update(caseEvents).set({ status: "feito", at: now }).where(and(eq(caseEvents.inquiryId, inq.id), eq(caseEvents.stepKey, "proposta"), eq(caseEvents.status, "pendente")));
     await tx.insert(caseEvents).values({ inquiryId: inq.id, operationId: opId, stepKey: "proposta", label: `Proposta versão ${ver.version} enviada: taxa ${fmtRate(inp.clientRate)}, válida até ${fmtDate(validUntil)}`, owner: manual ? "hub" : "parceiro", mode: "manual", actor: user.email });
-    await tx.insert(dataFlows).values({ clientId: inq.clientId, inquiryId: inq.id, direction: "recebido", counterparty: manual ? "Equipe Propósito Partners" : inst.name, dataset: "Proposta de câmbio", fields: ["taxa", "IOF", "IR", "tarifas", "prazo", "validade"], mode: "manual" });
+    await tx.insert(dataFlows).values({ clientId: inq.clientId, inquiryId: inq.id, direction: "recebido", counterparty: manual ? `Equipe ${brand.company}` : inst.name, dataset: "Proposta de câmbio", fields: ["taxa", "IOF", "IR", "tarifas", "prazo", "validade"], mode: "manual" });
     return { inq, version: ver, renewed: !!prevSameOffer || !!last, validUntil, manual, instName: inst.name };
   });
   return out;

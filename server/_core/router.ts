@@ -1,3 +1,4 @@
+import { brand } from "../../shared/brand";
 import crypto from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -58,7 +59,7 @@ async function issuePasswordReset(userId: number, ms: number, requestedBy: numbe
   await db.insert(passwordResets).values({ userId, tokenHash: sha256(token), expiresAt: new Date(Date.now() + ms), requestedBy });
   return `${baseUrl()}/redefinir-senha/${token}`;
 }
-const resetMail = (name: string, link: string, validity: string, byTeam: boolean) => mailLayout("Criar uma nova senha", `<p>Olá, ${escHtml(name.split(" ")[0])}. ${byTeam ? "A equipe Propósito gerou um link para você criar uma nova senha no Propósito Hub." : "Recebemos um pedido para criar uma nova senha da sua conta no Propósito Hub."}</p><p><a href="${link}">Criar nova senha</a></p><p style="color:#5b6b82;font-size:13px">O link vale por ${validity} e só pode ser usado uma vez. Se você não pediu, ignore este e-mail: sua senha atual continua valendo.</p>`);
+const resetMail = (name: string, link: string, validity: string, byTeam: boolean) => mailLayout("Criar uma nova senha", `<p>Olá, ${escHtml(name.split(" ")[0])}. ${byTeam ? `A equipe ${brand.short} gerou um link para você criar uma nova senha no ${brand.hub}.` : `Recebemos um pedido para criar uma nova senha da sua conta no ${brand.hub}.`}</p><p><a href="${link}">Criar nova senha</a></p><p style="color:#5b6b82;font-size:13px">O link vale por ${validity} e só pode ser usado uma vez. Se você não pediu, ignore este e-mail: sua senha atual continua valendo.</p>`);
 /** Link de confirmação de e-mail do cadastro próprio, 48 horas, uso único. Links anteriores ainda não usados deixam de valer. */
 const VERIFY_HOURS = 48;
 async function issueEmailVerification(u: { id: number; name: string; email: string }) {
@@ -66,7 +67,7 @@ async function issueEmailVerification(u: { id: number; name: string; email: stri
   const token = crypto.randomBytes(32).toString("hex");
   await db.insert(emailVerifications).values({ userId: u.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + VERIFY_HOURS * 3600_000) });
   const link = `${baseUrl()}/confirmar-email/${token}`;
-  await sendMail(u.email, "Confirme seu e-mail no Propósito Hub", mailLayout("Confirme seu e-mail", `<p>Olá, ${escHtml(u.name.split(" ")[0])}. Para ativar sua conta no Propósito Hub, confirme que este e-mail é seu.</p><p><a href="${link}">Confirmar e-mail</a></p><p style="color:#5b6b82;font-size:13px">O link vale por ${VERIFY_HOURS} horas. Se você não pediu esta conta, ignore esta mensagem.</p>`)).catch(() => null);
+  await sendMail(u.email, `Confirme seu e-mail no ${brand.hub}`, mailLayout("Confirme seu e-mail", `<p>Olá, ${escHtml(u.name.split(" ")[0])}. Para ativar sua conta no ${brand.hub}, confirme que este e-mail é seu.</p><p><a href="${link}">Confirmar e-mail</a></p><p style="color:#5b6b82;font-size:13px">O link vale por ${VERIFY_HOURS} horas. Se você não pediu esta conta, ignore esta mensagem.</p>`)).catch(() => null);
   return link;
 }
 /** Mesma resposta exista ou não a conta: não revela quem tem cadastro. */
@@ -95,7 +96,7 @@ const authRouter = router({
     const [dup] = await db.select().from(users).where(eq(users.email, email)).limit(1);
     if (dup) {
       // avisa o dono do e-mail, sem contar a quem tentou que a conta existe
-      if (dup.active && !tooManyTries(`signupdup:${email}`, 2, 60 * 60_000)) await sendMail(email, "Tentativa de cadastro com o seu e-mail", mailLayout("Você já tem conta", `<p>Olá, ${escHtml(dup.name.split(" ")[0])}. Alguém tentou criar uma conta no Propósito Hub com este e-mail, que já tem cadastro.</p><p>Se foi você, <a href="${baseUrl()}/entrar">entre com a sua senha</a> ou use <a href="${baseUrl()}/esqueci-senha">Esqueci minha senha</a>. Se não foi, ignore esta mensagem.</p>`)).catch(() => null);
+      if (dup.active && !tooManyTries(`signupdup:${email}`, 2, 60 * 60_000)) await sendMail(email, "Tentativa de cadastro com o seu e-mail", mailLayout("Você já tem conta", `<p>Olá, ${escHtml(dup.name.split(" ")[0])}. Alguém tentou criar uma conta no ${brand.hub} com este e-mail, que já tem cadastro.</p><p>Se foi você, <a href="${baseUrl()}/entrar">entre com a sua senha</a> ou use <a href="${baseUrl()}/esqueci-senha">Esqueci minha senha</a>. Se não foi, ignore esta mensagem.</p>`)).catch(() => null);
       return { checkEmail: true as const, message: SIGNUP_MESSAGE };
     }
     const [u] = await db.insert(users).values({ email, name: input.name, phone: input.phone, passwordHash: hashPassword(input.password), role: "cliente", approved: false }).returning();
@@ -132,7 +133,7 @@ const authRouter = router({
     const [u] = await db.select().from(users).where(id.includes("@") ? eq(users.email, id) : eq(users.username, id)).limit(1);
     if (u && u.active) {
       const link = await issuePasswordReset(u.id, RESET_MINUTES_SELF * 60_000, null);
-      await sendMail(u.email, "Criar uma nova senha no Propósito Hub", resetMail(u.name, link, `${RESET_MINUTES_SELF} minutos`, false)).catch(() => null);
+      await sendMail(u.email, `Criar uma nova senha no ${brand.hub}`, resetMail(u.name, link, `${RESET_MINUTES_SELF} minutos`, false)).catch(() => null);
       await audit(u.email, "password.reset.request", "user", u.id);
     }
     return { ok: true, message: RESET_REQUEST_MESSAGE };
@@ -143,7 +144,7 @@ const authRouter = router({
     const st = resetState(r);
     if (st !== "valido") return { valid: false as const, reason: RESET_REASON[st] };
     const [u] = await db.select().from(users).where(eq(users.id, r.userId)).limit(1);
-    if (!u || !u.active) return { valid: false as const, reason: "Esta conta está desativada. Fale com a equipe Propósito." };
+    if (!u || !u.active) return { valid: false as const, reason: `Esta conta está desativada. Fale com a equipe ${brand.short}.` };
     return { valid: true as const, email: maskEmail(u.email), username: u.username };
   }),
   /** Grava a nova senha, invalida o link e já abre a sessão. */
@@ -158,7 +159,7 @@ const authRouter = router({
     await db.delete(passwordResets).where(and(eq(passwordResets.userId, u.id), sql`${passwordResets.usedAt} is null`));
     resetTries(`reset:${u.email}`); if (u.username) resetTries(`reset:${u.username}`);
     await audit(u.email, "password.reset", "user", u.id, r.requestedBy ? { via: "link da equipe" } : { via: "esqueci minha senha" });
-    await sendMail(u.email, "Sua senha do Propósito Hub foi alterada", mailLayout("Senha alterada", `<p>Olá, ${escHtml(u.name.split(" ")[0])}. A senha da sua conta acabou de ser alterada.</p><p style="color:#5b6b82;font-size:13px">Se não foi você, fale com a equipe Propósito imediatamente.</p>`)).catch(() => null);
+    await sendMail(u.email, `Sua senha do ${brand.hub} foi alterada`, mailLayout("Senha alterada", `<p>Olá, ${escHtml(u.name.split(" ")[0])}. A senha da sua conta acabou de ser alterada.</p><p style="color:#5b6b82;font-size:13px">Se não foi você, fale com a equipe ${brand.short} imediatamente.</p>`)).catch(() => null);
     setSession(ctx.res, signSession(nu.id, nu.role, nu.sessionVersion)); // as outras sessões abertas caem
     return { role: u.role, approved: u.approved, home: homeFor(u.role) };
   }),
@@ -391,6 +392,7 @@ const indicatorRouter = router({
     legalName: str(160).min(2), document: str(30).min(11), address: str(240).optional(), pixKey: str(120).min(3),
     accept: z.literal(true), signerName: str(160).min(2), turnstile: str(2000).optional(),
   })).mutation(async ({ input, ctx }) => {
+    if (!brand.legalReviewed) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "O contrato de indicador ainda está em revisão. O cadastro abre quando o texto for aprovado." });
     if (!(await verifyTurnstile(input.turnstile, ctx.req.ip))) throw new TRPCError({ code: "FORBIDDEN", message: "Não foi possível validar o envio." });
     const gp = input.viaGoogle ? readPending(ctx.req) : null;
     if (input.viaGoogle && (!gp || gp.typ !== "signup")) throw new TRPCError({ code: "BAD_REQUEST", message: "O login com Google expirou. Comece de novo." });
@@ -659,7 +661,7 @@ const adminRouter = router({
     await db.delete(passwordResets).where(and(eq(passwordResets.userId, t.id), sql`${passwordResets.usedAt} is null`)); // links enviados ao e-mail antigo deixam de valer
     resetTries(`adminemail:${ctx.user.id}`);
     await audit(ctx.user.email, "admin.user.email", "user", t.id, { from: t.email, to: email });
-    const note = (to: string) => sendMail(to, "E-mail de login alterado no Propósito Hub", mailLayout("E-mail de login alterado", `<p>Olá, ${escHtml(t.name.split(" ")[0])}. O e-mail de login da sua conta passou a ser <b>${escHtml(email)}</b>. A senha não mudou.</p><p style="color:#5b6b82;font-size:13px">Se você não esperava essa mudança, fale com a equipe Propósito.</p>`)).catch(() => null);
+    const note = (to: string) => sendMail(to, `E-mail de login alterado no ${brand.hub}`, mailLayout("E-mail de login alterado", `<p>Olá, ${escHtml(t.name.split(" ")[0])}. O e-mail de login da sua conta passou a ser <b>${escHtml(email)}</b>. A senha não mudou.</p><p style="color:#5b6b82;font-size:13px">Se você não esperava essa mudança, fale com a equipe ${brand.short}.</p>`)).catch(() => null);
     await note(t.email); await note(email);
     return { ok: true, email };
   }),
@@ -669,7 +671,7 @@ const adminRouter = router({
     if (!t) throw new TRPCError({ code: "NOT_FOUND", message: "Conta não encontrada." });
     if (!t.active) throw new TRPCError({ code: "BAD_REQUEST", message: "Reative a conta antes de gerar um link de nova senha." });
     const link = await issuePasswordReset(t.id, RESET_HOURS_ADMIN * 3600_000, ctx.user.id);
-    const mail = await sendMail(t.email, "Criar uma nova senha no Propósito Hub", resetMail(t.name, link, `${RESET_HOURS_ADMIN} horas`, true)).catch(() => null) as any;
+    const mail = await sendMail(t.email, `Criar uma nova senha no ${brand.hub}`, resetMail(t.name, link, `${RESET_HOURS_ADMIN} horas`, true)).catch(() => null) as any;
     await audit(ctx.user.email, "admin.password.reset", "user", t.id, { email: t.email });
     return { link, email: t.email, emailed: !!mail && mail.ok === true && !mail.dev, hours: RESET_HOURS_ADMIN };
   }),
@@ -716,7 +718,7 @@ const adminRouter = router({
     await audit(ctx.user.email, "admin.approve", "user", t.id, { role: input.role, ...(isImportRole(input.role) ? { canImport: input.canImport } : {}), ...(input.role === "cliente" && input.advisorId ? { assessor: input.advisorId } : {}) });
     const first = t.name.split(" ")[0];
     const body = input.role === "cliente" ? "A equipe aprovou o seu cadastro. Já é possível consultar câmbio, acompanhar suas demandas e criar alertas." : `A equipe aprovou o seu cadastro com o perfil <b>${ROLE_LABEL[input.role]}</b>.`;
-    await sendMail(t.email, "Seu acesso ao Propósito Hub foi liberado", mailLayout("Acesso liberado", `<p>Olá, ${first}. ${body}</p><p><a href="${env.appUrl.replace(/\/$/, "")}/entrar">Entrar no Propósito Hub</a></p>`)).catch(() => null);
+    await sendMail(t.email, `Seu acesso ao ${brand.hub} foi liberado`, mailLayout("Acesso liberado", `<p>Olá, ${first}. ${body}</p><p><a href="${env.appUrl.replace(/\/$/, "")}/entrar">Entrar no ${brand.hub}</a></p>`)).catch(() => null);
     return { ok: true };
   }),
   /** Recusa com motivo opcional. A pessoa recebe e-mail e, ao tentar entrar, vê o motivo em vez de um erro genérico. O Master pode reconsiderar. */
@@ -728,7 +730,7 @@ const adminRouter = router({
     await db.update(users).set({ active: false, rejectedAt: new Date(), rejectReason: reason, sessionVersion: sql`${users.sessionVersion} + 1` }).where(eq(users.id, t.id));
     await audit(ctx.user.email, "admin.reject", "user", t.id, reason ? { reason } : undefined);
     const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
-    await sendMail(t.email, "Seu cadastro no Propósito Hub", mailLayout("Cadastro não aprovado", `<p>Olá, ${esc(t.name.split(" ")[0])}. A equipe não conseguiu aprovar o seu cadastro agora.${reason ? ` Motivo informado: ${esc(reason)}.` : ""}</p><p>Se acha que houve engano, responda a este e-mail ou abra uma demanda pelo site que a equipe reavalia.</p>`)).catch(() => null);
+    await sendMail(t.email, `Seu cadastro no ${brand.hub}`, mailLayout("Cadastro não aprovado", `<p>Olá, ${esc(t.name.split(" ")[0])}. A equipe não conseguiu aprovar o seu cadastro agora.${reason ? ` Motivo informado: ${esc(reason)}.` : ""}</p><p>Se acha que houve engano, responda a este e-mail ou abra uma demanda pelo site que a equipe reavalia.</p>`)).catch(() => null);
     return { ok: true };
   }),
   /** Volta um cadastro recusado para a fila de aprovação (a pessoa passa a conseguir entrar e vê a tela de espera). */
@@ -750,7 +752,7 @@ const adminRouter = router({
     const token = crypto.randomBytes(32).toString("hex");
     const [inv] = await db.insert(staffInvites).values({ email, role: input.role, tokenHash: crypto.createHash("sha256").update(token).digest("hex"), expiresAt: new Date(Date.now() + INVITE_DAYS * 86400_000), invitedBy: ctx.user.id }).returning();
     const link = `${env.appUrl.replace(/\/$/, "")}/convite/${token}`;
-    const mail = await sendMail(email, "Convite para a equipe do Propósito Hub", mailLayout("Você foi convidado", `<p>${ctx.user.name} convidou você para o Propósito Hub Financeiro como <b>${ROLE_LABEL[input.role]}</b>.</p><p><a href="${link}">Aceitar convite</a></p><p style="color:#5b6b82;font-size:13px">O link vale por ${INVITE_DAYS} dias e só pode ser usado uma vez. Você pode aceitar com e-mail e senha ou com a conta Google deste e-mail.</p>`)).catch(() => null) as any;
+    const mail = await sendMail(email, `Convite para a equipe do ${brand.hub}`, mailLayout("Você foi convidado", `<p>${ctx.user.name} convidou você para o ${brand.site} como <b>${ROLE_LABEL[input.role]}</b>.</p><p><a href="${link}">Aceitar convite</a></p><p style="color:#5b6b82;font-size:13px">O link vale por ${INVITE_DAYS} dias e só pode ser usado uma vez. Você pode aceitar com e-mail e senha ou com a conta Google deste e-mail.</p>`)).catch(() => null) as any;
     await audit(ctx.user.email, "admin.invite", "invite", inv.id, { email, role: input.role });
     return { id: inv.id, link, emailed: !!mail && mail.ok === true && !mail.dev };
   }),

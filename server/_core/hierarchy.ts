@@ -8,6 +8,7 @@ import { router, masterProcedure, audit } from "./trpc";
 import { sendMail, mailLayout } from "./integrations/notify";
 import { HIERARCHY_PRESETS, HIERARCHY_ROLES, LINK_TARGET_ROLES, ROTATION_AVAILABLE, canBeLinked, canReceiveClients, normalizeSettings, ranking, validateOrder, type HierarchyRole, type HierarchySettings } from "../../shared/hierarchy";
 import { ROLE_SHORT } from "../../shared/staff";
+import { brand } from "../../shared/brand";
 
 /**
  * Hierarquia dos perfis (mapa a partir do Master) e vínculo cliente → assessor. Só o Master vê e muda.
@@ -56,7 +57,7 @@ export async function linkUserToAdvisor(userId: number, advisorId: number | null
 
 async function notifyAdvisor(a: { email: string; name: string }, clientName: string) {
   const link = `${env.appUrl.replace(/\/$/, "")}/hub`;
-  await sendMail(a.email, "Novo cliente na sua carteira", mailLayout("Novo cliente na sua carteira", `<p>Olá, ${esc(a.name.split(" ")[0])}. O Master vinculou <b>${esc(clientName)}</b> à sua carteira no Propósito Hub.</p><p><a href="${link}">Abrir a área do assessor</a></p>`)).catch(() => null);
+  await sendMail(a.email, "Novo cliente na sua carteira", mailLayout("Novo cliente na sua carteira", `<p>Olá, ${esc(a.name.split(" ")[0])}. O Master vinculou <b>${esc(clientName)}</b> à sua carteira no ${brand.hub}.</p><p><a href="${link}">Abrir a área do assessor</a></p>`)).catch(() => null);
 }
 
 export const hierarchyRouter = router({

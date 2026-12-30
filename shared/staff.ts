@@ -1,3 +1,4 @@
+import { brand } from "./brand";
 /**
  * Perfis do Hub. A chave interna "analista" continua no banco e no código (contas, convites e auditoria antigos
  * seguem valendo sem migração); na tela ela se chama Assistente desde 23/12/2026.
@@ -57,8 +58,8 @@ export function accountState(u: { role: string; active: boolean; approved: boole
 }
 /** Mensagem do login para conta inativa. Só é mostrada depois que a senha confere, então não revela contas a quem não é dono. */
 export function inactiveLoginMessage(u: { rejectedAt?: string | Date | null; rejectReason?: string | null }): string {
-  if (u.rejectedAt) return `Seu cadastro não foi aprovado.${u.rejectReason ? ` Motivo informado: ${u.rejectReason}.` : ""} Se acha que houve engano, fale com a equipe Propósito.`;
-  return "Esta conta está desativada. Fale com a equipe Propósito.";
+  if (u.rejectedAt) return `Seu cadastro não foi aprovado.${u.rejectReason ? ` Motivo informado: ${u.rejectReason}.` : ""} Se acha que houve engano, fale com a equipe ${brand.short}.`;
+  return `Esta conta está desativada. Fale com a equipe ${brand.short}.`;
 }
 /** Só cadastro de cliente que ainda aguarda decisão pode ser aprovado ou recusado. */
 export function canDecide(u: { role: string; active: boolean; approved: boolean }): string | null {

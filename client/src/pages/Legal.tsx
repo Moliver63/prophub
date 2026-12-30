@@ -2,12 +2,13 @@ import { useEffect } from "react";
 import { Link } from "wouter";
 import { trpc } from "../lib/trpc";
 import { legalDocs, LEGAL_VERSION, LEGAL_UPDATED, LEGAL_UPDATED_ISO } from "@shared/legal";
+import { brand } from "@shared/brand";
 
 export default function Legal({ slug }: { slug: "termos" | "privacidade" | "uso" }) {
   const cfg = trpc.public.config.useQuery();
   const docs = legalDocs({ privacyEmail: cfg.data?.privacyEmail, officer: cfg.data?.privacyOfficer });
   const doc = docs.find((d) => d.slug === slug)!;
-  useEffect(() => { const prev = document.title; document.title = `${doc.title} | Propósito Hub Financeiro`; return () => { document.title = prev; }; }, [doc.title]);
+  useEffect(() => { const prev = document.title; document.title = `${doc.title} | ${brand.site}`; return () => { document.title = prev; }; }, [doc.title]);
   return (
     <div className="wrap legal-page">
       <header className="page-head">

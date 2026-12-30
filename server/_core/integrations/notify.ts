@@ -3,6 +3,7 @@ import { and, eq, lte } from "drizzle-orm";
 import { env } from "../../env";
 import { db } from "../../db";
 import { webhooks, outbox, mailLog } from "../../schema";
+import { brand } from "../../../shared/brand";
 
 /** E-mail transacional via Resend. Sem chave, só registra no log (modo desenvolvimento). */
 async function logMail(toEmail: string, subject: string, status: "enviado" | "falhou" | "simulado", providerId?: string | null, error?: string | null) {
@@ -38,7 +39,7 @@ export async function whatsappNotify(text: string) {
   } catch { return { ok: false }; }
 }
 
-export const mailLayout = (title: string, body: string) => `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:auto;color:#192943"><div style="background:#000f2e;color:#fff;padding:18px 22px;font-size:14px;letter-spacing:.12em">PROPÓSITO · HUB FINANCEIRO</div><div style="padding:22px;border:1px solid #dce4ed;border-top:0"><h2 style="margin:0 0 12px;font-size:20px">${title}</h2>${body}</div></div>`;
+export const mailLayout = (title: string, body: string) => `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:auto;color:#192943"><div style="background:${brand.color};color:#fff;padding:18px 22px;font-size:14px;letter-spacing:.12em">${brand.SHORT} · HUB FINANCEIRO</div><div style="padding:22px;border:1px solid #dce4ed;border-top:0"><h2 style="margin:0 0 12px;font-size:20px">${title}</h2>${body}</div></div>`;
 
 /**
  * Eventos para CRM, ERP e automações. Cada evento vira linhas na fila (outbox), uma por webhook interessado,
