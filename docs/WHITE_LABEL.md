@@ -30,3 +30,10 @@ Textos legais, contrato de indicador, e-mails, grupos de WhatsApp e telas usam e
 - A lista de produtos e as regras de câmbio são as mesmas para todas.
 
 `brands/exemplo` é uma empresa fictícia, só para teste. Não publique como empresa real.
+
+## Demonstração no painel da Propósito
+Admin > Manutenção > White label (só o Master). Ele digita nome, cores e logo de um interessado e vê o site público com essa marca.
+- Vale só para a aba dele (`sessionStorage`). Não vai ao servidor e não muda nada para os clientes.
+- Nada é enviado: o navegador recusa qualquer gravação e só deixa passar as consultas públicas (`shared/branddemo.ts`).
+- Login, painel, hub e conta não abrem, porque mostrariam dados reais.
+- Não cria a empresa. Isso continua sendo uma instalação própria, como acima.

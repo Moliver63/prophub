@@ -5,6 +5,7 @@ import { trpc, errMsg } from "../../lib/trpc";
 import { Button, Field } from "../../components/ui";
 import { MODULES, MODULE_STATES, STATE_LABEL, AREA_LABEL, MAINTENANCE_DEFAULT_MESSAGE, MAINTENANCE_MESSAGE_MAX, moduleByKey, stateOf, suggestion, type ModuleArea, type ModuleDef, type ModuleState } from "@shared/modules";
 import { brand } from "@shared/brand";
+import WhiteLabel from "./WhiteLabel";
 
 const dateBR = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
 const STATE_HELP: Record<ModuleState, string> = {
@@ -108,6 +109,7 @@ export default function Manutencao() {
     </div>
 
     <Layers />
+    {brand.whiteLabelDemo && <WhiteLabel />}
 
     <div className="card" style={{ marginTop: 16 }} role="region" aria-label="Compatibilização das abas">
       <h3 style={{ marginTop: 0 }}>Compatibilização</h3>

@@ -23,5 +23,6 @@
   "logo": { "width": 1334, "height": 240 },
   "quotePdf": null,
   "partnership": false,
+  "whiteLabelDemo": false,
   "legalReviewed": false
 }

@@ -7,6 +7,9 @@ import { ModuleGate } from "./lib/modules";
 import PtaxPanel from "./components/PtaxPanel";
 import CookieNotice, { readChoice, type CookieChoice } from "./components/CookieNotice";
 import { trpc } from "./lib/trpc";
+import { demo } from "@shared/brand";
+import { demoOpens } from "@shared/branddemo";
+import { DemoBar, DemoClosed } from "./components/Demo";
 
 /** Telas carregadas sob demanda: a página inicial e o login vêm no primeiro download; o resto chega quando a pessoa abre. */
 const DemandWizard = lazy(() => import("./pages/DemandWizard"));
@@ -64,9 +67,12 @@ function Analytics() {
 }
 
 export default function App() {
+  const [loc] = useLocation();
+  if (demo && !demoOpens(loc)) return <><DemoClosed /><DemoBar /></>;
   return (
     <>
-      <ScrollTop /><PwGate /><Analytics /><PtaxPanel />
+      {demo && <DemoBar />}
+      <ScrollTop /><PwGate />{!demo && <Analytics />}<PtaxPanel />
       <Suspense fallback={<Loading />}>
       <Switch>
         <Route path="/entrar" component={Login} />

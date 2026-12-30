@@ -778,3 +778,12 @@ tr.reversed td { color: var(--muted); text-decoration: line-through; text-decora
 .pipe-layers .btn.dark:hover { background: var(--navy-900); color: #fff; }
 .layer-log { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
 .layer-sub { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+
+/* ===== Demonstração de white label ===== */
+#white-label { scroll-margin-top: 72px; }
+.wl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin-top: 12px; }
+.wl-grid input[type="color"] { width: 100%; min-height: 44px; padding: 4px; cursor: pointer; }
+@media (max-width: 640px) { .wl-grid { grid-template-columns: 1fr; } }
+.logo-text { display: inline-block; max-width: 240px; font: 600 20px/1.15 var(--font); letter-spacing: -.01em; color: #fff; }
+.logo-text.dark { color: var(--navy-900); }
+.demo-bar { position: sticky; top: 0; z-index: 90; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 16px; padding: 8px 16px; background: #fbefd5; color: #5c3b00; font-size: 14px; }

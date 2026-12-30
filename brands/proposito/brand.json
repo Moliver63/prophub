@@ -27,5 +27,6 @@
   "logo": { "width": 1334, "height": 240 },
   "quotePdf": { "file": "server/assets/contrato-cotacao-v1.pdf", "name": "Contrato de Cotacao Proposito Hub v1.pdf" },
   "partnership": true,
+  "whiteLabelDemo": true,
   "legalReviewed": true
 }

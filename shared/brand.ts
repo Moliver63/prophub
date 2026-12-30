@@ -4,6 +4,8 @@
  * Marca pedida e não encontrada, ou com dado faltando, derruba a montagem e a subida: nunca cai na marca de outra empresa.
  * No navegador entra só a marca escolhida (vite.config.ts troca __BRAND__), nunca a lista das outras.
  */
+import { demoBrand, readDemo } from "./branddemo";
+
 export interface BrandData {
   id: string; company: string; short: string; hub: string; slogan: string; gender: "f" | "m"; city: string; state: string; address: string;
   entities: { name: string; cnpj: string }[]; signatories: { name: string; role: string | null }[];
@@ -19,6 +21,8 @@ export interface BrandData {
   quotePdf: { file: string; name: string } | null;
   /** tela Partnership: regras internas de sócios da Propósito */
   partnership: boolean;
+  /** cartão White label em Manutenção, para demonstrar o sistema com a marca de um interessado */
+  whiteLabelDemo: boolean;
   /** textos legais e contrato revisados pelo jurídico da empresa. Falso: o cadastro de indicador não aceita contrato. */
   legalReviewed: boolean;
 }
@@ -39,7 +43,7 @@ export function brandProblems(b: any, id: string): string[] {
   if (!(b.logo?.width > 0 && b.logo?.height > 0)) out.push("logo sem largura e altura");
   if (b.website !== null && !/^https:\/\/[^\s"<>]+$/.test(b.website ?? "")) out.push("website deve ser https ou null");
   if (b.quotePdf !== null && !(b.quotePdf?.file && b.quotePdf?.name)) out.push("quotePdf incompleto (use null se não tiver)");
-  for (const k of ["partnership", "legalReviewed"]) if (typeof b[k] !== "boolean") out.push(`${k} deve ser true ou false`);
+  for (const k of ["partnership", "whiteLabelDemo", "legalReviewed"]) if (typeof b[k] !== "boolean") out.push(`${k} deve ser true ou false`);
   return out;
 }
 
@@ -66,4 +70,7 @@ export function brandWords(b: BrandData) {
 }
 
 declare const __BRAND__: BrandData | undefined;
-export const brand = brandWords(typeof __BRAND__ !== "undefined" ? __BRAND__ : readBrand(process.env.BRAND || "proposito"));
+const installed: BrandData = typeof __BRAND__ !== "undefined" ? __BRAND__ : readBrand(process.env.BRAND || "proposito");
+/** Demonstração de white label: só nesta aba do navegador do Master. No servidor é sempre null. */
+export const demo = readDemo();
+export const brand = brandWords(demo ? demoBrand(demo) : installed);
